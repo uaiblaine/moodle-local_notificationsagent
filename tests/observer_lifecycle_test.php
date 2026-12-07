@@ -111,6 +111,68 @@ final class observer_lifecycle_test extends \advanced_testcase {
     }
 
     /**
+     * Deleting an activity pauses and tells only the owners of the active rules of its course that name it. A rule of
+     * another course whose column and parameters name the module (a rule saved before conditions were bound to their
+     * course), one whose column names it while its parameters name something else (a crafted restore), an action of
+     * another course that names it, and a rule of the course whose parameters name something else stay active and
+     * mail nobody; the rule of the course naming the module is the control.
+     *
+     * @return void
+     */
+    public function test_deleting_an_activity_pauses_only_the_rules_of_its_course_that_name_it(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $other = $generator->create_course();
+        $deleted = $generator->create_module('assign', ['course' => $course->id]);
+        $othercm = $generator->create_module('assign', ['course' => $other->id]);
+        $cmid = (int) $deleted->cmid;
+        $owners = [];
+        foreach (['own', 'naming', 'crafted', 'action', 'stale'] as $name) {
+            $owners[$name] = (int) $generator->create_user()->id;
+        }
+        $addcondition = function (int $ruleid, int $column, int $named) use ($DB): void {
+            $DB->insert_record('notificationsagent_condition', (object) [
+                'ruleid' => $ruleid,
+                'pluginname' => 'activityavailable',
+                'type' => 'condition',
+                'parameters' => json_encode(['cmid' => $named]),
+                'cmid' => $column,
+                'complementary' => 0,
+            ]);
+        };
+        $rules = [
+            'own' => $this->create_rule($course->id, $owners['own'], 'Own', [], []),
+            'naming' => $this->create_rule($other->id, $owners['naming'], 'Naming', [], []),
+            'crafted' => $this->create_rule($other->id, $owners['crafted'], 'Crafted', [], []),
+            'action' => $this->create_rule($other->id, $owners['action'], 'Action', [], [
+                'forummessage' => '{"title":"T","message":{"text":"M"},"cmid":' . $cmid . '}',
+            ]),
+            'stale' => $this->create_rule($course->id, $owners['stale'], 'Stale', [], []),
+        ];
+        $addcondition($rules['own'], $cmid, $cmid);
+        $addcondition($rules['naming'], $cmid, $cmid);
+        $addcondition($rules['crafted'], $cmid, (int) $othercm->cmid);
+        $addcondition($rules['stale'], $cmid, 99999990);
+        notificationsagent::invalidate_conditions_cache();
+
+        $sink = $this->redirectMessages();
+        \core_courseformat\formatactions::cm($course->id)->delete($cmid);
+        $messages = $sink->get_messages();
+        $sink->close();
+
+        $status = fn(int $ruleid): int => (int) $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]);
+        $this->assertEquals(rule::PAUSE_RULE, $status($rules['own']));
+        foreach (['naming', 'crafted', 'action', 'stale'] as $name) {
+            $this->assertEquals(rule::RESUME_RULE, $status($rules[$name]), $name);
+        }
+        $this->assertSame([$owners['own']], array_map(fn($message) => (int) $message->useridto, $messages));
+    }
+
+    /**
      * Deleting a user removes that user's history, counts, triggers and caches, and nobody else's.
      *
      * @return void

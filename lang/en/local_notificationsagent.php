@@ -46,6 +46,7 @@ $string['assign'] = 'Select';
 $string['assignassign'] = 'Assign: ';
 $string['assigncancel'] = 'Cancel';
 $string['assignforced'] = 'Assign rule as forced';
+$string['assignlocked'] = 'Another change to the assignment of this rule is in progress. Try again in a moment.';
 $string['assignsave'] = 'Save changes';
 $string['assignselectcourses'] = 'Select courses';
 $string['assignselectedinfo'] = '{$a->courses} courses and {$a->categories} categories selected';

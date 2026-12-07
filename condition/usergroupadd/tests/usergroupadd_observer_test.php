@@ -248,4 +248,71 @@ final class usergroupadd_observer_test extends \advanced_testcase {
                 'Testing as a editingteacher' => ['editingteacher'],
         ];
     }
+
+    /**
+     * Create an active rule of a course with one usergroupadd condition whose column and parameters are given.
+     *
+     * @param int $courseid The course the rule belongs to.
+     * @param int $column The value of the condition's cmid column.
+     * @param int $parametersgroup The group the parameters name.
+     * @param int $ownerid The rule's owner.
+     * @return int The rule id.
+     */
+    private function create_rule_with_condition(int $courseid, int $column, int $parametersgroup, int $ownerid): int {
+        global $DB;
+
+        $dataform = new \StdClass();
+        $dataform->title = 'Rule ' . $courseid . ' ' . $column;
+        $dataform->type = 1;
+        $dataform->courseid = $courseid;
+        $dataform->timesfired = 2;
+        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0, 'runtime_seconds' => 30];
+        $ruleid = (new rule())->create($dataform);
+        $DB->set_field('notificationsagent_rule', 'createdby', $ownerid, ['id' => $ruleid]);
+        $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'type' => 'condition',
+            'pluginname' => usergroupadd::NAME,
+            'parameters' => json_encode(['cmid' => $parametersgroup]),
+            'cmid' => $column,
+        ]);
+
+        return (int) $ruleid;
+    }
+
+    /**
+     * Deleting a group pauses and tells only the owners of the active rules of its course whose column and
+     * parameters both name it. A rule of another course whose column names the group (one saved before groups
+     * were bound to the course, or a crafted restore), and a rule of the course whose parameters name something
+     * else, stay active and send nothing; the rule of the course naming the group is the control.
+     */
+    public function test_deleting_a_group_pauses_only_the_rules_of_its_course_that_name_it(): void {
+        global $DB;
+        self::setUser(2);
+        $other = self::getDataGenerator()->create_course();
+        $othergroup = $this->getDataGenerator()->create_group(['courseid' => $other->id]);
+        $ownerid = (int) self::getDataGenerator()->create_user()->id;
+        $foreignownerid = (int) self::getDataGenerator()->create_user()->id;
+        $staleownerid = (int) self::getDataGenerator()->create_user()->id;
+        $id = (int) self::$group->id;
+
+        $own = $this->create_rule_with_condition((int) self::$course->id, $id, $id, $ownerid);
+        $naming = $this->create_rule_with_condition((int) $other->id, $id, $id, $foreignownerid);
+        $crafted = $this->create_rule_with_condition((int) $other->id, $id, (int) $othergroup->id, $foreignownerid);
+        $stale = $this->create_rule_with_condition((int) self::$course->id, $id, 99999990, $staleownerid);
+
+        $sink = $this->redirectMessages();
+        groups_delete_group($id);
+        $messages = $sink->get_messages();
+        $sink->close();
+
+        $status = fn(int $ruleid): int => (int) $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]);
+        $this->assertEquals(rule::PAUSE_RULE, $status($own));
+        $this->assertEquals(rule::RESUME_RULE, $status($naming));
+        $this->assertEquals(rule::RESUME_RULE, $status($crafted));
+        $this->assertEquals(rule::RESUME_RULE, $status($stale));
+        $recipients = array_map(fn($message) => (int) $message->useridto, $messages);
+        $this->assertSame([$ownerid], $recipients);
+    }
 }

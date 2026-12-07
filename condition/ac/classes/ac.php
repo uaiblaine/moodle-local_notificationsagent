@@ -110,12 +110,16 @@ class ac extends notificationconditionplugin {
         if ($ownerid <= 0 || (int) $courseid <= 0) {
             return false;
         }
-        $owner = \core_user::get_user($ownerid);
-        if (!$owner || $owner->deleted || $owner->suspended) {
+        $coursecontext = \context_course::instance((int) $courseid, IGNORE_MISSING);
+        if (!$coursecontext) {
             return false;
         }
 
-        return rule::availability_allowed(\context_course::instance((int) $courseid), $ownerid);
+        return rule::owner_is_live_in_course(
+            $ownerid,
+            $coursecontext,
+            fn($above) => has_capability('local/notificationsagent:managecourserule', $above, $ownerid)
+        ) && rule::availability_allowed($coursecontext, $ownerid);
     }
 
     /** Estimate next time when this condition will be true.

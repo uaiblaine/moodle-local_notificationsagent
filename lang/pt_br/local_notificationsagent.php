@@ -44,6 +44,7 @@ $string['assign'] = 'Selecionar';
 $string['assignassign'] = 'Atribuir: ';
 $string['assigncancel'] = 'Cancelar';
 $string['assignforced'] = 'Atribuir a regra como obrigatória';
+$string['assignlocked'] = 'Outra alteração na atribuição desta regra está em andamento. Tente novamente em instantes.';
 $string['assignsave'] = 'Salvar alterações';
 $string['assignselectcourses'] = 'Selecionar cursos';
 $string['assignselectedinfo'] = '{$a->courses} cursos e {$a->categories} categorias selecionados';

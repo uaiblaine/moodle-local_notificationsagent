@@ -65,51 +65,50 @@ class local_notificationsagent_observer {
         course_modinfo::purge_course_module_cache($courseid, $cmid);
         rebuild_course_cache($courseid, false, true);
 
-        // A condition on the deleted module, and the availability conditions of the rules that apply to its
-        // course: an 'ac' condition of another course reads modules and grade items this course does not have.
-        $sql = 'SELECT mnc.id, mnc.ruleid AS ruleid, mnc.pluginname, mnc.cmid
-                  FROM {notificationsagent_condition} mnc
-                  JOIN {notificationsagent_rule} nr ON nr.id = mnc.ruleid AND nr.deleted = 0 AND nr.status = :active
-                 WHERE (mnc.cmid = :cmid) OR (pluginname = :acname)';
-        $dataobj = $DB->get_records_sql($sql, [
-                'active' => rule::RESUME_RULE,
-                'cmid' => $cmid,
-                'acname' => ac::NAME,
-        ]);
-        $courserules = null;
-        foreach ($dataobj as $data) {
-            if ((int) $data->cmid !== $cmid) {
-                $courserules ??= broken_rule::rules_applying_to_course($courseid);
-                if (!isset($courserules[(int) $data->ruleid])) {
+        // Only the active rules that apply to the module's course can be broken by its deletion: a rule of another
+        // course names modules this course does not have, and a crafted or older row may carry a column that
+        // names this module while its parameters name something else. A condition names the module in its column
+        // and its parameters; an 'ac' condition names modules inside its tree, so every one of the course's is
+        // validated.
+        $courserules = broken_rule::rules_applying_to_course($courseid);
+        if ($courserules) {
+            $candidates = broken_rule::conditions_naming(null, $courseid, $cmid);
+            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($courserules), SQL_PARAMS_NAMED, 'rule');
+            $candidates += $DB->get_records_select(
+                'notificationsagent_condition',
+                "pluginname = :acname AND ruleid {$insql}",
+                ['acname' => ac::NAME] + $inparams,
+                '',
+                'id, ruleid, parameters, pluginname'
+            );
+            foreach ($candidates as $data) {
+                if (isset($broken[$data->ruleid])) {
                     continue;
                 }
+                $subplugin = notificationplugin::create_instance(
+                    $data->id,
+                    notificationplugin::TYPE_CONDITION,
+                    $data->pluginname,
+                    $data->ruleid
+                );
+                if (!$subplugin->validation($courseid)) {
+                    $broken[$data->ruleid] = true;
+                }
             }
-            if (isset($broken[$data->ruleid])) {
-                continue;
-            }
-            $subplugin = notificationplugin::create_instance(
-                $data->id,
-                notificationplugin::TYPE_CONDITION,
-                $data->pluginname,
-                $data->ruleid
-            );
-            if (!$subplugin->validation($courseid)) {
-                $broken[$data->ruleid] = true;
-            }
-        }
 
-        // An action that posts to or names the deleted module keeps its id only in its parameters.
-        $actions = $DB->get_records_sql(
-            'SELECT na.id, na.ruleid, na.parameters
-               FROM {notificationsagent_action} na
-               JOIN {notificationsagent_rule} nr ON nr.id = na.ruleid AND nr.deleted = 0 AND nr.status = :active
-              WHERE ' . $DB->sql_like('na.parameters', ':cmidlike'),
-            ['active' => rule::RESUME_RULE, 'cmidlike' => '%' . $DB->sql_like_escape((string) $cmid) . '%']
-        );
-        foreach ($actions as $action) {
-            $parameters = json_decode($action->parameters ?? '', true);
-            if (is_array($parameters) && (int) ($parameters[notificationplugin::UI_ACTIVITY] ?? 0) === $cmid) {
-                $broken[$action->ruleid] = true;
+            // An action that posts to or names the deleted module keeps its id only in its parameters.
+            $actions = $DB->get_records_select(
+                'notificationsagent_action',
+                "ruleid {$insql} AND " . $DB->sql_like('parameters', ':cmidlike'),
+                ['cmidlike' => '%' . $DB->sql_like_escape((string) $cmid) . '%'] + $inparams,
+                '',
+                'id, ruleid, parameters'
+            );
+            foreach ($actions as $action) {
+                $parameters = json_decode($action->parameters ?? '', true);
+                if (is_array($parameters) && (int) ($parameters[notificationplugin::UI_ACTIVITY] ?? 0) === $cmid) {
+                    $broken[$action->ruleid] = true;
+                }
             }
         }
 

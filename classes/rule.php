@@ -2866,6 +2866,30 @@ class rule {
         return has_capability('local/notificationsagent:managecourserule', $context, $userid);
     }
 
+
+    /**
+     * Whether a rule's owner may still act in the course in the rule's name when the rule runs, not when it was saved.
+     *
+     * The account must be there (not deleted, suspended or set to "nologin"). A role held in the course outlives a
+     * suspended or ended enrolment, so an owner whose right comes only from the course must also be an active
+     * participant of it; one who holds it above the course (a category manager, the administrator) needs no
+     * enrolment. The conditions and the actions that run in the owner's name both ask this, so the two cannot
+     * drift apart.
+     *
+     * @param int $ownerid The rule's owner.
+     * @param \context_course $coursecontext The course the rule runs in.
+     * @param callable $holdsabove Receives the course's parent context, answers whether the owner holds the right there.
+     * @return bool
+     */
+    public static function owner_is_live_in_course(int $ownerid, \context_course $coursecontext, callable $holdsabove): bool {
+        $owner = $ownerid > 0 ? \core_user::get_user($ownerid, 'id, deleted, suspended, auth') : false;
+        if (!$owner || !empty($owner->deleted) || !empty($owner->suspended) || $owner->auth === 'nologin') {
+            return false;
+        }
+
+        return $holdsabove($coursecontext->get_parent_context()) || is_enrolled($coursecontext, $ownerid, '', true);
+    }
+
     /**
      * Refuses a user to whom the plugin is closed in a course ({@see self::use_allowed()}).
      *
@@ -3301,7 +3325,8 @@ class rule {
      *
      * The time, the activity, and the days, hours and minutes of a period: the form and the import write
      * numbers there, so anything else is a forged post or a hand-edited backup, refused before a subplugin
-     * reads it. Parameters that are not a JSON object or list are refused too: every subplugin writes one.
+     * reads it. Parameters that are not a JSON object or list are refused too: every subplugin writes one. A condition whose
+     * {@code cmid} column differs from the activity its parameters name is refused as well.
      *
      * @param notificationplugin $plugin The element, with the parameters to write.
      * @return bool
@@ -3333,6 +3358,17 @@ class rule {
             if (!$integer) {
                 return false;
             }
+        }
+
+        // The observers of a deleted group or event find a condition by its column, and decide whether it is
+        // broken from its parameters: the two name the same item in every save and every remap of a restore.
+        if (
+            $plugin instanceof notificationconditionplugin
+            && $plugin->get_cmid() !== null
+            && array_key_exists(notificationplugin::UI_ACTIVITY, $parameters)
+            && (int) $plugin->get_cmid() !== (int) $parameters[notificationplugin::UI_ACTIVITY]
+        ) {
+            return false;
         }
 
         return true;

@@ -132,8 +132,7 @@ abstract class notificationactionplugin extends notificationplugin {
         if (!$coursecontext || $ownerid <= 0) {
             return false;
         }
-        $owner = \core_user::get_user($ownerid, 'id, deleted, suspended, auth');
-        if (!$owner || !empty($owner->deleted) || !empty($owner->suspended) || $owner->auth === 'nologin') {
+        if (!rule::owner_is_live_in_course($ownerid, $coursecontext, fn($above) => $this->check_capability($above, $ownerid))) {
             return false;
         }
         if (!$this->check_capability($target ?? $coursecontext, $ownerid)) {
@@ -147,8 +146,7 @@ abstract class notificationactionplugin extends notificationplugin {
             return false;
         }
 
-        return $this->check_capability($coursecontext->get_parent_context(), $ownerid)
-            || is_enrolled($coursecontext, $ownerid, '', true);
+        return true;
     }
 
     /**

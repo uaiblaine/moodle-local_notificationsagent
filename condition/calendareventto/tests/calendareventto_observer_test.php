@@ -254,4 +254,87 @@ final class calendareventto_observer_test extends \advanced_testcase {
 
         $this->assertEquals(rule::PAUSE_RULE, $rule->get_status());
     }
+
+    /**
+     * Create an active rule of a course with one condition whose column and parameters are given, owned by a user.
+     *
+     * @param int $courseid The course the rule belongs to.
+     * @param int $column The value of the condition's cmid column.
+     * @param string $parameters The condition's parameters.
+     * @param int $ownerid The rule's owner.
+     * @return int The rule id.
+     */
+    private function create_rule_with_condition(int $courseid, int $column, string $parameters, int $ownerid): int {
+        global $DB;
+
+        $dataform = new \StdClass();
+        $dataform->title = 'Rule ' . $courseid . ' ' . $column;
+        $dataform->type = 1;
+        $dataform->courseid = $courseid;
+        $dataform->timesfired = 2;
+        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0, 'runtime_seconds' => 30];
+        $ruleid = (new rule())->create($dataform);
+        $DB->set_field('notificationsagent_rule', 'createdby', $ownerid, ['id' => $ruleid]);
+        $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'type' => 'condition',
+            'pluginname' => calendareventto::NAME,
+            'parameters' => $parameters,
+            'cmid' => $column,
+        ]);
+
+        return (int) $ruleid;
+    }
+
+    /**
+     * Deleting a calendar event pauses and tells only the owners of the active rules of its course whose column and
+     * parameters both name it. A rule of another course whose column names the event (one saved before the event
+     * was bound to its course, or a crafted restore), and a rule of the course whose parameters name something
+     * else, stay active and send nothing; the rule of the course naming the event is the control.
+     */
+    public function test_deleting_an_event_pauses_only_the_rules_of_its_course_that_name_it(): void {
+        global $DB;
+        self::setUser(2);
+        $other = self::getDataGenerator()->create_course();
+        $otherevent = self::getDataGenerator()->create_event([
+            'timestart' => self::COURSE_DATESTART,
+            'timeduration' => self::DURATION,
+            'eventtype' => 'course',
+            'courseid' => $other->id,
+        ]);
+        $ownerid = (int) self::getDataGenerator()->create_user()->id;
+        $foreignownerid = (int) self::getDataGenerator()->create_user()->id;
+        $staleownerid = (int) self::getDataGenerator()->create_user()->id;
+        $id = (int) self::$calendarevent->id;
+        $named = json_encode(['time' => 60, 'cmid' => $id]);
+
+        $own = $this->create_rule_with_condition((int) self::$course->id, $id, $named, $ownerid);
+        $naming = $this->create_rule_with_condition((int) $other->id, $id, $named, $foreignownerid);
+        $crafted = $this->create_rule_with_condition(
+            (int) $other->id,
+            $id,
+            json_encode(['time' => 60, 'cmid' => (int) $otherevent->id]),
+            $foreignownerid
+        );
+        $stale = $this->create_rule_with_condition(
+            (int) self::$course->id,
+            $id,
+            json_encode(['time' => 60, 'cmid' => 99999990]),
+            $staleownerid
+        );
+
+        $sink = $this->redirectMessages();
+        \calendar_event::load($id)->delete();
+        $messages = $sink->get_messages();
+        $sink->close();
+
+        $status = fn(int $ruleid): int => (int) $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]);
+        $this->assertEquals(rule::PAUSE_RULE, $status($own));
+        $this->assertEquals(rule::RESUME_RULE, $status($naming));
+        $this->assertEquals(rule::RESUME_RULE, $status($crafted));
+        $this->assertEquals(rule::RESUME_RULE, $status($stale));
+        $recipients = array_map(fn($message) => (int) $message->useridto, $messages);
+        $this->assertSame([$ownerid], $recipients);
+    }
 }

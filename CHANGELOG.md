@@ -122,6 +122,13 @@ SEC-14):
   identity placeholders are empty in forum posts, the report and messages to readers who may not
   see them; privacy providers skip non-course contexts; the subplugin manager takes only the two
   subplugin types; the import checks the upload; the report link needs `viewassistantreport`.
+- From the review of those fixes:
+  - Deleting an activity, a calendar event or a group pauses only the rules of that course whose
+    conditions name it, and mails only their owners. A restore refuses a condition whose stored
+    id differs from the one in its parameters.
+  - Assigning a rule's contexts runs under a lock per rule, and a concurrent change is refused.
+  - The availability condition asks the same owner checks as the actions: a `nologin` owner, or
+    one whose course enrolment is no longer active, no longer runs it.
 
 Other:
 

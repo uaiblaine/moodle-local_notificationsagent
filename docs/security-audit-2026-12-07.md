@@ -347,3 +347,74 @@ Behaviour changes an administrator would notice:
   been run.
 - **SEC-14.9's `MOODLE_INTERNAL` guard is refuted and not added.** `lib.php` holds only functions, and the fleet rule is that a file whose only
   top-level constructs are functions or a class omits the guard (the sniff warns, and warnings fail the build).
+
+## Diff read of the fix (2026-12-07)
+
+A read of the fix's diff found three low findings (siblings of SEC-07, SEC-08, SEC-09 and SEC-11) and two informational ones. F1-F3 are fixed; F4 and F5 are not.
+
+### F1 (low) The delete observers of events and groups judge every course's rules
+
+`calendarstart`, `calendareventto` and `usergroupadd` selected every rule's condition by the `cmid` column, paused the rule and mailed its owner the course
+name of the event's course when validation failed. The restore wrote the column raw and nothing compared it with the parameters, so a crafted backup (or a
+rule saved before SEC-07) could make course B's owner receive course A's name when A's item was deleted.
+
+- **Fix.** The three observers ask `broken_rule::conditions_naming()`: active rules that apply to the event's course (`rules_applying_to_course()`), whose
+  column and whose parameters both name the deleted item, one notice per rule. `rule::parameters_well_formed()` (so `restore_verdict()`, the resume and
+  `stored_elements_well_formed()`) refuses a condition whose column differs from the `cmid` its parameters carry. Every writer of the column
+  (`convert_parameters()` of the 13 conditions that set it) writes the same number in both, and the remap in `update_after_restore()` rewrites both, so the
+  comparison made after the remap passes a legitimate restore; a null column is not compared.
+- **Tests.** `calendarstart_observer_test::test_deleting_an_event_pauses_only_the_rules_of_its_course_that_name_it`, the same name in
+  `calendareventto_observer_test`, `usergroupadd_observer_test::test_deleting_a_group_pauses_only_the_rules_of_its_course_that_name_it` (control: the rule of
+  the course naming the item is paused and its owner mailed; a rule of another course naming it by column and parameters, one naming it by column only, and a
+  rule of the course whose parameters name something else stay active and mail nobody), and
+  `backup_restore_test::test_restore_refuses_a_condition_whose_column_differs_from_its_parameters` (control: the legitimate group rule is restored and remapped;
+  the file as written keeps the other rule, paused).
+- **Gates.** `SEC_F1_conditions_naming_ignores_course_scope`, `SEC_F1_conditions_naming_ignores_parameters`, `SEC_F1_restore_keeps_column_parameter_mismatch`.
+
+### F2 (low) The assignment checks its right before taking any lock
+
+`rule_assignment::set_assigned_contexts()` ran `require_targets_allowed()` and read the default row before its transaction, so two assigners racing could
+re-insert a target the second one had no right over.
+
+- **Fix.** The check, the default-row read and the replacement run under a core lock per rule (`ruleassign_<ruleid>` of the `local_notificationsagent` lock
+  type); a caller that cannot have it gets `assignlocked` and writes nothing.
+- **Test.** `rule_assignment_test::test_an_assignment_waits_for_the_lock_of_the_rule` (a refusing lock factory through `$CFG->lock_factory`; the rows are
+  unchanged; control: the free lock writes). Contention across processes is not proven.
+- **Gate.** `SEC_F2_assignment_without_lock`.
+
+### F3 (low) `ac` judges the owner more loosely than the actions
+
+`ac::owner_may_use_availability()` rejected only a missing, deleted or suspended owner; the actions also reject `nologin` and ask an active enrolment when the
+right comes only from the course role.
+
+- **Fix.** One rule, `rule::owner_is_live_in_course()`, called by `notificationactionplugin::owner_may_execute()` and by `ac`; each passes the check of its own
+  right above the course.
+- **Tests.** `ac_test::test_evaluate_refuses_a_nologin_owner` and `ac_test::test_evaluate_refuses_an_owner_whose_enrolment_is_not_active` (the capability is
+  asserted true first, with a suspended and with an ended enrolment; the reactivated owner is the control).
+- **Gates.** `SEC_F3_ac_skips_owner_liveness`, `SEC_F3_action_skips_owner_liveness`; the existing `SEC09_owner_*`, `R4_owner_enrolment_not_asked` and
+  `SEC06_ac_evaluate_suspended_owner` now point at `classes/rule.php`, where the code moved, and the first and the last two also name the `ac` tests.
+
+### F4 (info, not fixed) Restore's template flags use `managesiterule` only
+
+The restore decides a template's flags with `managesiterule`, while `require_create_allowed()` allows a template in the site course only. Admin-only in
+practice.
+
+### F5 (info, not fixed) A clone's `usermessageagent` validation judges the source owner
+
+The clone's validation of the recipient reads the source rule's owner, while the run-time gate (`owner_may_execute()`) refuses by the clone's owner. The clone
+can be accepted and then refused at run time.
+
+### F1b (low) The module-deleted observer judges every course's conditions and actions
+
+`local_notificationsagent_observer::course_module_deleted()` selected the conditions by the `cmid` column of any rule (the earlier round scoped only its `ac`
+rows) and the actions by a parameter match of any active rule, then paused each rule and mailed its owner the deleted module's course name.
+
+- **Fix.** It asks the rules that apply to the module's course (`broken_rule::rules_applying_to_course()`) first. The conditions come from
+  `broken_rule::conditions_naming(null, ...)` (column and parameters both name the module, any subplugin), plus the `ac` conditions of those rules, which name
+  modules inside their tree and stay validated as the earlier round left them. The actions are read from those rules only and must name the module in the
+  `cmid` parameter. One notice per rule.
+- **Test.** `observer_lifecycle_test::test_deleting_an_activity_pauses_only_the_rules_of_its_course_that_name_it`, through core's `cm()->delete()`: the rule of the
+  course naming the module is paused and mailed (control); a rule of another course naming it, one with only the column naming it, an action of another course
+  naming it and a rule of the course whose parameters name something else stay active and mail nobody. The two earlier tests of the observer still hold.
+- **Gates.** `SEC_F1_cm_deleted_drops_condition_candidates`, `SEC_F1_cm_deleted_actions_ignore_course`, `SEC_F1_cm_deleted_ac_ignores_course`; the F1 gates
+  `SEC_F1_conditions_naming_ignores_course_scope` and `SEC_F1_conditions_naming_ignores_parameters` redden this test too.

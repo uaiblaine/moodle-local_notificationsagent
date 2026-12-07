@@ -750,6 +750,69 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A restored condition whose cmid column names another item than its parameters is not kept: the observers of a
+     * deleted group find a condition by the column, so a rule could be paused, and its owner told a course name,
+     * for a group of another course. The rule that names a group of the course in both places is restored and
+     * remapped (control), and the unforged file keeps the foreign-group rule too, paused.
+     *
+     * @return void
+     */
+    public function test_restore_refuses_a_condition_whose_column_differs_from_its_parameters(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('pauseafterrestore', 0, 'local_notificationsagent');
+        $generator = $this->getDataGenerator();
+        $course = $this->create_course_with_rules();
+        $other = $generator->create_course();
+        $owngroup = $generator->create_group(['courseid' => $course->id]);
+        $foreigngroup = $generator->create_group(['courseid' => $other->id]);
+        $anotherforeign = $generator->create_group(['courseid' => $other->id]);
+        foreach (['Own group' => $owngroup, 'Foreign group' => $foreigngroup] as $name => $group) {
+            $this->setUser($this->teacher);
+            $ruleid = $this->create_rule((int) $course->id, $name);
+            $this->setAdminUser();
+            $DB->insert_record('notificationsagent_condition', [
+                'ruleid' => $ruleid,
+                'pluginname' => 'usergroupadd',
+                'type' => 'condition',
+                'parameters' => json_encode(['cmid' => (int) $group->id]),
+                'cmid' => (int) $group->id,
+                'complementary' => 0,
+            ]);
+            $DB->insert_record('notificationsagent_action', [
+                'ruleid' => $ruleid,
+                'pluginname' => 'messageagent',
+                'type' => 'action',
+                'parameters' => '{}',
+            ]);
+        }
+
+        $newcourseid = $this->restore_as(get_admin(), $course, function (string $xml) use ($foreigngroup, $anotherforeign): string {
+            return str_replace(
+                '<cmid>' . $foreigngroup->id . '</cmid>',
+                '<cmid>' . $anotherforeign->id . '</cmid>',
+                $xml
+            );
+        });
+        $names = $this->get_rule_names($newcourseid);
+        $this->assertContains('Own group', $names);
+        $this->assertNotContains('Foreign group', $names);
+        $newgroupid = (int) $DB->get_field('groups', 'id', ['courseid' => $newcourseid, 'name' => $owngroup->name], MUST_EXIST);
+        $own = $this->get_rule_record($newcourseid, 'Own group');
+        $column = (int) $DB->get_field('notificationsagent_condition', 'cmid', ['ruleid' => $own->id], MUST_EXIST);
+        $this->assertSame($newgroupid, $column);
+        $this->assert_no_orphan_children();
+
+        // Control: the file as written keeps the rule that names a group the restore did not bring, paused.
+        $newcourseid = $this->restore_as(get_admin(), $course);
+        $names = $this->get_rule_names($newcourseid);
+        $this->assertContains('Foreign group', $names);
+        $this->assertEquals(rule::PAUSE_RULE, $this->get_rule_record($newcourseid, 'Foreign group')->status);
+    }
+
+    /**
      * Gives the teacher rule of a course an availability tree on a quiz of the course.
      *
      * @param \stdClass $course

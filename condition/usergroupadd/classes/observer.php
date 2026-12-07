@@ -37,7 +37,6 @@ use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_usergroupadd\usergroupadd;
-use local_notificationsagent\helper\helper;
 
 /**
  * Event handler for usergroupadd subplugin.
@@ -78,26 +77,18 @@ class notificationscondition_usergroupadd_observer {
      * @param \core\event\group_deleted $event
      */
     public static function group_deleted(\core\event\group_deleted $event) {
-        global $DB;
+        $objectid = (int) $event->objectid;
+        $courseid = (int) $event->courseid;
 
-        $groupid = $event->objectid;
-
-        $sql = 'SELECT mnc.id, mnc.ruleid AS ruleid
-                  FROM {notificationsagent_condition} mnc
-                 WHERE mnc.pluginname = :name
-                   AND mnc.cmid = :cmid';
-
-        $dataobj = $DB->get_records_sql($sql, [
-                'name' => usergroupadd::NAME,
-                'cmid' => $groupid,
-        ]);
-
-        foreach ($dataobj as $data) {
+        $broken = [];
+        foreach (broken_rule::conditions_naming(usergroupadd::NAME, $courseid, $objectid) as $data) {
+            if (isset($broken[$data->ruleid])) {
+                continue;
+            }
             $subplugin = new usergroupadd($data->ruleid, $data->id);
-            $result = $subplugin->validation($event->courseid);
-            if (!$result) {
-                broken_rule::pause((int) $data->ruleid);
-                helper::broken_rule_notify($event->courseid, $data->ruleid);
+            if (!$subplugin->validation($courseid)) {
+                $broken[$data->ruleid] = true;
+                broken_rule::pause_and_notify((int) $data->ruleid, $courseid);
             }
         }
     }

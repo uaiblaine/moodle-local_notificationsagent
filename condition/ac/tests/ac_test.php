@@ -419,6 +419,63 @@ final class ac_test extends \advanced_testcase {
     }
 
     /**
+     * An owner set to "nologin" runs no availability, as an action of the owner would not run: the account keeps
+     * managecourserule, so only the account check refuses; the same owner set back to a login method is the control.
+     */
+    public function test_evaluate_refuses_a_nologin_owner(): void {
+        global $DB;
+        $json = '{"op":"&","c":[{"op":"&","c":[{"type":"profile","sf":"firstname","op":"isequalto","v":"Fernando"}]},'
+            . '{"op":"!|","c":[]}],"showc":[true,true]}';
+        self::$context->set_params($json);
+        $coursecontext = \context_course::instance(self::$coursetest->id);
+
+        $DB->set_field('user', 'auth', 'nologin', ['id' => self::$owner->id]);
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $coursecontext, self::$owner->id));
+        $this->assertFalse(self::$subplugin->evaluate(self::$context));
+
+        $DB->set_field('user', 'auth', 'manual', ['id' => self::$owner->id]);
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+    }
+
+    /**
+     * An owner whose managecourserule comes only from a course role runs no availability once the enrolment is
+     * suspended or ended, although the role (and so the capability) outlives it; reactivated, the same owner runs it.
+     */
+    public function test_evaluate_refuses_an_owner_whose_enrolment_is_not_active(): void {
+        global $DB;
+        $json = '{"op":"&","c":[{"op":"&","c":[{"type":"profile","sf":"firstname","op":"isequalto","v":"Fernando"}]},'
+            . '{"op":"!|","c":[]}],"showc":[true,true]}';
+        self::$context->set_params($json);
+        $coursecontext = \context_course::instance(self::$coursetest->id);
+        $above = $coursecontext->get_parent_context();
+        $this->assertFalse(has_capability('local/notificationsagent:managecourserule', $above, self::$owner->id));
+
+        $enrolment = $DB->get_record_sql(
+            'SELECT ue.* FROM {user_enrolments} ue JOIN {enrol} e ON e.id = ue.enrolid
+              WHERE e.courseid = :courseid AND ue.userid = :userid',
+            ['courseid' => self::$coursetest->id, 'userid' => self::$owner->id],
+            MUST_EXIST
+        );
+        $states = [
+            'suspended' => ['status' => ENROL_USER_SUSPENDED, 'timeend' => 0],
+            'ended' => ['status' => ENROL_USER_ACTIVE, 'timeend' => time() - DAYSECS],
+        ];
+        foreach ($states as $name => $fields) {
+            $DB->update_record('user_enrolments', (object) (['id' => $enrolment->id] + $fields));
+            $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $coursecontext, self::$owner->id), $name);
+            $this->assertFalse(is_enrolled($coursecontext, self::$owner->id, '', true), $name);
+            $this->assertFalse(self::$subplugin->evaluate(self::$context), $name);
+
+            $DB->update_record('user_enrolments', (object) [
+                'id' => $enrolment->id,
+                'status' => ENROL_USER_ACTIVE,
+                'timeend' => 0,
+            ]);
+            $this->assertTrue(self::$subplugin->evaluate(self::$context), $name);
+        }
+    }
+
+    /**
      * A persisted rule of the course with one availability condition that is true for the course's student.
      *
      * @param int $ownerid The rule's owner.

@@ -42,6 +42,11 @@ use local_notificationsagent\rule;
  */
 class rule_assignment {
     /**
+     * Seconds an assignment waits for the lock of the rule.
+     */
+    private const LOCK_TIMEOUT = 10;
+
+    /**
      * Get the categories and courses assigned to a rule.
      *
      * @param int $ruleid Rule id
@@ -57,49 +62,63 @@ class rule_assignment {
      *
      * The rule keeps its own default row, the course it belongs to (the site course for a template or a
      * site rule): the owner's pages find their rule there, so an assignment adds targets beside it and
-     * never moves it. Repeated ids are written once, and the rows are replaced in one transaction.
+     * never moves it. Repeated ids are written once, and the rows are replaced in one transaction, under a lock
+     * of the rule: the check, the default row and the write see one state, and a caller that cannot have the lock
+     * writes nothing.
      *
      * @param int $ruleid Rule id
      * @param array $categories Category ids
      * @param array $courses Course ids
+     * @throws \moodle_exception assignlocked when another assignment of the rule holds the lock
      */
     public static function set_assigned_contexts(int $ruleid, array $categories = [], array $courses = []): void {
         global $DB;
 
-        self::require_targets_allowed($ruleid, $categories, $courses);
-        $instance = rule::create_instance($ruleid);
-        $default = (int) $instance->get_default_context() ?: (int) SITEID;
-        $categories = array_values(array_unique(array_map('intval', $categories)));
-        $courses = array_values(array_diff(array_unique(array_map('intval', $courses)), [$default]));
-
-        $transaction = $DB->start_delegated_transaction();
-        $DB->delete_records('notificationsagent_context', ['ruleid' => $ruleid]);
-        $instance->set_default_context($default);
-
-        if (!empty($categories)) {
-            $paramscat = [];
-            foreach ($categories as $category) {
-                $paramscat[] = [
-                    'ruleid' => $ruleid,
-                    'contextid' => CONTEXT_COURSECAT,
-                    'objectid' => $category,
-                ];
-            }
-            $DB->insert_records('notificationsagent_context', $paramscat);
+        // Two assigners racing each read the rows the other is about to replace: the check of what each may add or
+        // remove, the default row and the replacement are one step under a lock of the rule.
+        $lock = \core\lock\lock_config::get_lock_factory('local_notificationsagent')
+            ->get_lock('ruleassign_' . $ruleid, self::LOCK_TIMEOUT);
+        if (!$lock) {
+            throw new \moodle_exception('assignlocked', 'local_notificationsagent');
         }
+        try {
+            self::require_targets_allowed($ruleid, $categories, $courses);
+            $instance = rule::create_instance($ruleid);
+            $default = (int) $instance->get_default_context() ?: (int) SITEID;
+            $categories = array_values(array_unique(array_map('intval', $categories)));
+            $courses = array_values(array_diff(array_unique(array_map('intval', $courses)), [$default]));
 
-        if (!empty($courses)) {
-            $paramscourse = [];
-            foreach ($courses as $course) {
-                $paramscourse[] = [
-                    'ruleid' => $ruleid,
-                    'contextid' => CONTEXT_COURSE,
-                    'objectid' => $course,
-                ];
+            $transaction = $DB->start_delegated_transaction();
+            $DB->delete_records('notificationsagent_context', ['ruleid' => $ruleid]);
+            $instance->set_default_context($default);
+
+            if (!empty($categories)) {
+                $paramscat = [];
+                foreach ($categories as $category) {
+                    $paramscat[] = [
+                        'ruleid' => $ruleid,
+                        'contextid' => CONTEXT_COURSECAT,
+                        'objectid' => $category,
+                    ];
+                }
+                $DB->insert_records('notificationsagent_context', $paramscat);
             }
-            $DB->insert_records('notificationsagent_context', $paramscourse);
+
+            if (!empty($courses)) {
+                $paramscourse = [];
+                foreach ($courses as $course) {
+                    $paramscourse[] = [
+                        'ruleid' => $ruleid,
+                        'contextid' => CONTEXT_COURSE,
+                        'objectid' => $course,
+                    ];
+                }
+                $DB->insert_records('notificationsagent_context', $paramscourse);
+            }
+            $transaction->allow_commit();
+        } finally {
+            $lock->release();
         }
-        $transaction->allow_commit();
 
         notificationsagent::invalidate_conditions_cache();
     }
