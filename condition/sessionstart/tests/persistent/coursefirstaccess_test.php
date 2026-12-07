@@ -35,18 +35,17 @@
 namespace notificationscondition_sessionstart\persistent;
 
 use notificationscondition_activitystudentend\persistent\cmlastaccess;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test coursefirstaccess
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_sessionstart\persistent\coursefirstaccess::class)]
+#[Group('notificationsagent')]
 final class coursefirstaccess_test extends \advanced_testcase {
     /**
      * Test define properties.
-     *
-     * @covers \notificationscondition_sessionstart\persistent\coursefirstaccess::define_properties
-     *
      */
     public function test_define_properties(): void {
         // Test persistant.

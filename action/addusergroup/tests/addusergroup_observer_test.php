@@ -37,12 +37,14 @@ namespace notificationsaction_addusergroup;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\rule;
 use notificationsaction_addusergroup\addusergroup;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the addusergroup observer action.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_addusergroup_observer::class)]
+#[Group('notificationsagent')]
 final class addusergroup_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -120,8 +122,6 @@ final class addusergroup_observer_test extends \advanced_testcase {
 
     /**
      * Check if the group has been deleted.
-     *
-     * @covers       \notificationsaction_addusergroup_observer::group_deleted
      */
     public function test_group_deleted(): void {
         global $DB;

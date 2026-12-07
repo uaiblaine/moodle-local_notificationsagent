@@ -93,7 +93,10 @@ class itemgraded extends notificationconditionplugin {
             return false;
         }
 
-        if (isset($usergrade->items[0]->grades[$userid]->grade)) {
+        if (
+            isset($usergrade->items[0]->grades[$userid]->grade)
+            && self::is_grade_visible_to($usergrade->items[0], $usergrade->items[0]->grades[$userid], $courseid, $userid)
+        ) {
             $gradeisachieved = notificationsagent::evaluate_expression(
                 $params->{self::UI_OP},
                 $usergrade->items[0]->grades[$userid]->grade,
@@ -106,6 +109,28 @@ class itemgraded extends notificationconditionplugin {
         }
 
         return $meetcondition;
+    }
+
+    /**
+     * Whether the person the grade is about may see it, by core's rule for hidden grades.
+     *
+     * The grade of a hidden item, a hidden grade or one hidden until a later date counts as not graded
+     * unless that person holds moodle/grade:viewhidden, as in core's user report. The rule's actions can
+     * message that person whoever wrote the rule, so a rule must not reveal what the gradebook hides from them.
+     *
+     * @param \stdClass $item Item entry of grade_get_grades()
+     * @param \stdClass $grade The user's entry of that item
+     * @param int $courseid Course id
+     * @param int $userid User the grade is about
+     * @return bool
+     */
+    private static function is_grade_visible_to(\stdClass $item, \stdClass $grade, int $courseid, int $userid): bool {
+        // Core folds the item's hidden state into the grade's (grade_grade::is_hidden()), so the item test is a floor.
+        if (empty($item->hidden) && empty($grade->hidden)) {
+            return true;
+        }
+
+        return has_capability('moodle/grade:viewhidden', \context_course::instance($courseid), $userid);
     }
 
     /**
@@ -152,7 +177,7 @@ class itemgraded extends notificationconditionplugin {
             $this->get_name_ui(self::UI_GRADE),
             '',
             [
-                        'class' => 'mr-2', 'size' => '7',
+                        'class' => 'me-2', 'size' => '7',
                         'placeholder' => get_string('condition_grade', 'local_notificationsagent'),
                 ]
         );
@@ -181,6 +206,10 @@ class itemgraded extends notificationconditionplugin {
                 $item->iteminstance,
                 $courseid
             );
+            // A grade item can outlive its module (a deletion in progress, a broken course): nothing to pick.
+            if (!$cm) {
+                continue;
+            }
             $listactivities[$cm->id] = format_string($item->get_name(true));
         }
 

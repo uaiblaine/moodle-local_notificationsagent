@@ -43,4 +43,3 @@ $string['pluginname'] = 'Condición relativa a la fecha del primer acceso a un c
 $string['privacy:metadata'] = 'El plugin de sessionstart no almacena ningún dato personal.';
 $string['sessionstart_crontask'] = 'sessionstart cron task';
 $string['subtype'] = 'sessionstart';
-

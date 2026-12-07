@@ -37,14 +37,18 @@ namespace local_notificationsagent\external;
 use local_notificationsagent\rule;
 use external_api;
 use require_login_exception;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Testing external share  rule
- *
- * @group notificationsagent
- * @runTestsInSeparateProcesses
- *
  */
+#[CoversClass(\local_notificationsagent\external\check_rule_context::class)]
+#[Group('notificationsagent')]
+#[RunTestsInSeparateProcesses]
 final class check_rule_context_test extends \advanced_testcase {
     /**
      * @var rule
@@ -99,9 +103,9 @@ final class check_rule_context_test extends \advanced_testcase {
 
     /**
      * Settin up test context
-     * @runInSeparateProcess
      * @return void
      */
+    #[RunInSeparateProcess]
     public function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
@@ -119,18 +123,14 @@ final class check_rule_context_test extends \advanced_testcase {
     /**
      *  Testing exectute check rule context
      *
-     * @covers       \local_notificationsagent\external\check_rule_context::execute
-     * @covers       \local_notificationsagent\external\check_rule_context::execute_returns
-     * @covers       \local_notificationsagent\external\check_rule_context::execute_parameters
-     * @dataProvider dataprovider
-     * @runInSeparateProcess
-     *
      * @param int $user
      * @param int $useinstance
      * @param string $expected
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
+    #[RunInSeparateProcess]
     public function test_execute($user, $useinstance, $expected): void {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
@@ -196,7 +196,7 @@ final class check_rule_context_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance'],
+                'No instance' => [1, 0, 'nopermissions'],
                 'Permissions' => [2, 1, ''],
                 'No Permissions' => [0, 1, 'nopermissions'],
         ];

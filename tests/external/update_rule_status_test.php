@@ -36,13 +36,17 @@ namespace local_notificationsagent\external;
 
 use local_notificationsagent\rule;
 use external_api;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Testing external update rule status
- *
- * @group notificationsagent
- * @runTestsInSeparateProcesses
  */
+#[CoversClass(\local_notificationsagent\external\update_rule_status::class)]
+#[Group('notificationsagent')]
+#[RunTestsInSeparateProcesses]
 final class update_rule_status_test extends \advanced_testcase {
     /**
      * @var rule
@@ -110,11 +114,6 @@ final class update_rule_status_test extends \advanced_testcase {
     /**
      *  Testing execute update rule status test
      *
-     * @covers       \local_notificationsagent\external\update_rule_status::execute
-     * @covers       \local_notificationsagent\external\update_rule_status::execute_returns
-     * @covers       \local_notificationsagent\external\update_rule_status::execute_parameters
-     * @dataProvider dataprovider
-     *
      * @param int $user
      * @param int $useinstance
      * @param string $expected
@@ -122,6 +121,7 @@ final class update_rule_status_test extends \advanced_testcase {
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($user, $useinstance, $expected, $status): void {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
@@ -173,7 +173,7 @@ final class update_rule_status_test extends \advanced_testcase {
             $this->assertEquals("Course or activity not accessible. (Not enrolled)", $e->getMessage());
         }
 
-        if ($user == 2) {
+        if ($user == 2 && $expected === '') {
             $this->assertEmpty($result['warnings']);
         } else if ((isset($result['warnings'][0]['warningcode']))) {
             $this->assertEquals($expected, $result['warnings'][0]['warningcode']);
@@ -187,8 +187,9 @@ final class update_rule_status_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance', rule::RESUME_RULE],
-                'Permissions resume' => [2, 1, '', rule::RESUME_RULE],
+                'No instance' => [1, 0, 'nopermissions', rule::RESUME_RULE],
+                // The fixture's condition names no subplugin, so a resume is refused and a pause is not.
+                'Permissions resume' => [2, 1, 'invalidruleelement', rule::RESUME_RULE],
                 'Permissions pause' => [2, 1, '', rule::PAUSE_RULE],
                 'No Permissions' => [0, 1, 'nopermissions', rule::RESUME_RULE],
         ];

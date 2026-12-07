@@ -33,6 +33,7 @@
  */
 
 namespace notificationscondition_calendareventto;
+
 defined('MOODLE_INTERNAL') || die();
 
 use local_notificationsagent\evaluationcontext;

@@ -107,7 +107,7 @@ const setUnshareAllRule = async(id) => {
     try {
        let response = await unshareAllRule(id);
 
-        if ($.isEmptyObject(response['warnings'])) {
+        if ($.isEmptyObject(response.warnings)) {
             getString('sharereject', 'local_notificationsagent').then(ruleUnshared => {
                 document.querySelector('#card-' + id).remove();
 
@@ -115,10 +115,11 @@ const setUnshareAllRule = async(id) => {
                     message: ruleUnshared,
                     type: 'info'
                 });
-            });
+                return;
+            }).catch(Notification.exception);
         } else {
             Notification.addNotification({
-                message: response['warnings'][0].message,
+                message: response.warnings[0].message,
                 type: 'error'
             });
         }

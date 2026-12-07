@@ -31,12 +31,12 @@ use moodle_exception;
 use moodle_url;
 use core_form\dynamic_form;
 use local_notificationsagent\rule;
+use notificationscondition_ac\custominfo;
 
 /**
  * Import modal form
  */
 class import_form extends dynamic_form {
-
     /**
      * Process the form submission
      *
@@ -44,22 +44,13 @@ class import_form extends dynamic_form {
      * @throws moodle_exception
      */
     public function process_dynamic_submission(): array {
-        global $CFG, $DB;
-
         $context = $this->get_context_for_dynamic_submission();
-        $courseid = $context->instanceid;
+        $courseid = (int) $context->instanceid;
 
         // Read json file.
         $filepath = $this->save_temp_file('importfile');
-        $file = file_get_contents($filepath);
-        $data = json_decode($file, true);
-        $this->sanitise_import_data($data);
-
-        $data = $this->array_to_object($data, 0);
-
-        $data->courseid = $courseid;
-        $rule = new rule();
-        $rule->save_form($data);
+        $data = json_decode((string) file_get_contents($filepath), true);
+        self::import_rule(is_array($data) ? $data : [], $courseid);
 
         $returnurl = new moodle_url('/local/notificationsagent/index.php', [
             'courseid' => $courseid,
@@ -72,11 +63,72 @@ class import_form extends dynamic_form {
     }
 
     /**
+     * Imports a rule exported by exportrule.php into a course, as the current user.
+     *
+     * An import sets every value of the editing form, so it makes the form's checks: the user may
+     * create a rule in the course ({@see rule::require_create_allowed()}), the template flag comes
+     * from their rights (a template on the site course only), the owner is the importer
+     * (rule::create()), the rule has a non-empty title (the form's required rule), a firing count
+     * within the bounds editrule_form::validation() enforces, a runtime when it fires more than once
+     * (rule::runtime_missing(), the form's own check), at least one action and one condition (or
+     * availability condition), and every condition and action goes through the checks of a save
+     * from the form (rule::save_form()). Shared by this form and importrule.php.
+     *
+     * @param array $data Decoded export.
+     * @param int $courseid Course the rule is imported into.
+     * @return rule The new rule.
+     * @throws moodle_exception
+     */
+    public static function import_rule(array $data, int $courseid): rule {
+        global $CFG;
+
+        $context = \context_course::instance($courseid);
+        $type = $courseid === (int) SITEID && (int) ($data['type'] ?? rule::RULE_TYPE) === rule::TEMPLATE_TYPE
+            ? rule::TEMPLATE_TYPE
+            : rule::RULE_TYPE;
+        rule::require_create_allowed($context, $type);
+
+        self::sanitise_import_data($data);
+        $data['title'] = clean_param(
+            (string) ($data['title'] ?? ''),
+            empty($CFG->formatstringstriptags) ? PARAM_CLEANHTML : PARAM_TEXT
+        );
+        $jsonfields = [editrule_form::FORM_JSON_CONDITION, editrule_form::FORM_JSON_EXCEPTION, editrule_form::FORM_JSON_ACTION];
+        foreach ($jsonfields as $key) {
+            $data[$key] = is_string($data[$key] ?? null) ? $data[$key] : '[]';
+        }
+        $timesfired = $data['timesfired'] ?? rule::MINIMUM_EXECUTION;
+        $actions = json_decode($data[editrule_form::FORM_JSON_ACTION], true);
+        $conditions = json_decode($data[editrule_form::FORM_JSON_CONDITION], true);
+        $ac = $data[editrule_form::FORM_JSON_AC] ?? '';
+        $hasac = is_string($ac) && class_exists(custominfo::class) && !custominfo::is_empty($ac);
+        if (
+            trim($data['title']) === ''
+            || !is_numeric($timesfired)
+            || $timesfired < rule::MINIMUM_EXECUTION
+            || $timesfired > rule::MAXIMUM_EXECUTION
+            || rule::runtime_missing($timesfired, $data['runtime_group'] ?? [])
+            || empty($actions)
+            || (empty($conditions) && !$hasac)
+        ) {
+            throw new moodle_exception('import_error', 'local_notificationsagent');
+        }
+
+        $object = self::array_to_object($data, 0);
+        $object->courseid = $courseid;
+        $object->type = $type;
+        $rule = new rule(null, $type);
+        $rule->save_form($object);
+
+        return $rule;
+    }
+
+    /**
      * Sanitise imported scalar values for display while preserving serialised JSON fields.
      *
      * @param array $data Imported rule data
      */
-    private function sanitise_import_data(array &$data): void {
+    private static function sanitise_import_data(array &$data): void {
         $skipkeys = [
             editrule_form::FORM_JSON_AC,
             editrule_form::FORM_JSON_CONDITION,
@@ -86,7 +138,7 @@ class import_form extends dynamic_form {
 
         foreach ($data as $key => &$value) {
             if (is_array($value)) {
-                $this->sanitise_import_data($value);
+                self::sanitise_import_data($value);
                 continue;
             }
 
@@ -100,19 +152,19 @@ class import_form extends dynamic_form {
 
     /**
      * Array to obj function
-     * @param $array
-     * @param $recursive
-     * @param $countrecursive
+     * @param array $array
+     * @param bool|int $recursive
+     * @param int $countrecursive
      * @return \stdClass
      */
-    public function array_to_object($array, $recursive = true, &$countrecursive = 0) {
+    public static function array_to_object($array, $recursive = true, &$countrecursive = 0) {
         $obj = new \stdClass();
 
         foreach ($array as $k => $v) {
             if (strlen($k)) {
                 if (is_array($v) && (($recursive === true) || ($countrecursive < $recursive))) {
                     $countrecursive++;
-                    $obj->{$k} = $this->array_to_object($v, $countrecursive);
+                    $obj->{$k} = self::array_to_object($v, $countrecursive);
                 } else {
                     $obj->{$k} = $v;
                 }
@@ -152,7 +204,14 @@ class import_form extends dynamic_form {
      * @throws moodle_exception
      */
     protected function check_access_for_dynamic_submission(): void {
-        if (!has_capability('local/notificationsagent:importrule', $this->get_context_for_dynamic_submission())) {
+        $context = $this->get_context_for_dynamic_submission();
+        rule::require_use_allowed($context);
+        if (!has_capability('local/notificationsagent:importrule', $context)) {
+            throw new moodle_exception('importrulemissingcapability', 'local_notificationsagent');
+        }
+        // A role outlives a lapsed enrolment, so its capability is not enough: an active enrolment or
+        // moodle/course:view is required, as require_login() requires on the pages.
+        if ((int) $context->instanceid !== (int) SITEID && !is_enrolled($context, null, '', true) && !is_viewing($context)) {
             throw new moodle_exception('importrulemissingcapability', 'local_notificationsagent');
         }
     }
@@ -178,8 +237,13 @@ class import_form extends dynamic_form {
         $mform->addElement('hidden', 'courseid');
         $mform->setType('courseid', PARAM_INT);
 
-        $mform->addElement('filepicker', 'importfile', get_string('import_choose', 'local_notificationsagent'), null,
-            ['accepted_types' => '.json']);
+        $mform->addElement(
+            'filepicker',
+            'importfile',
+            get_string('import_choose', 'local_notificationsagent'),
+            null,
+            ['accepted_types' => '.json']
+        );
         $mform->addRule('importfile', null, 'required');
     }
 }

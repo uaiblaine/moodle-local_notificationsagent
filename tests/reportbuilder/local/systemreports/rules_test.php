@@ -42,14 +42,16 @@ use core_reportbuilder\local\helpers\user_filter_manager;
 use core_reportbuilder\system_report_factory;
 use core_reportbuilder\table\system_report_table;
 use stdClass;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests that the rules report can not show rows out of the context course or of other users.
- *
- * @group      notificationsagent
- * @covers     \local_notificationsagent\reportbuilder\local\systemreports\rules
- * @covers     \local_notificationsagent\local\entities\rule
  */
+#[CoversClass(\local_notificationsagent\reportbuilder\local\systemreports\rules::class)]
+#[CoversClass(\local_notificationsagent\local\entities\rule::class)]
+#[Group('notificationsagent')]
 final class rules_test extends \advanced_testcase {
     /** @var stdClass[] Courses indexed by label */
     private array $courses = [];
@@ -121,13 +123,12 @@ final class rules_test extends \advanced_testcase {
     /**
      * Test the rows shown to each actor, with reset or manipulated filters.
      *
-     * @dataProvider report_rows_provider
-     *
      * @param string $actor User label
      * @param string $contextlevel Report context: 'course' (course a) or 'system'
      * @param array $filters Filter label => value label, empty to reset the filters
      * @param string[] $expected Expected row labels
      */
+    #[DataProvider('report_rows_provider')]
     public function test_report_rows(string $actor, string $contextlevel, array $filters, array $expected): void {
         $this->setUser($this->users[$actor]);
 
@@ -186,13 +187,12 @@ final class rules_test extends \advanced_testcase {
     /**
      * Test the filters shown to each actor and the user filter options.
      *
-     * @dataProvider filter_options_provider
-     *
      * @param string $actor User label
      * @param string $contextlevel Report context: 'course' (course a) or 'system'
      * @param bool $hascoursefilter Whether the course filter is shown
      * @param string[]|null $expectedusers Expected user filter labels, null if the user filter is hidden
      */
+    #[DataProvider('filter_options_provider')]
     public function test_filter_options(
         string $actor,
         string $contextlevel,
@@ -284,7 +284,7 @@ final class rules_test extends \advanced_testcase {
         if ($filtervalues) {
             user_filter_manager::set($reportid, $filtervalues);
         } else {
-            user_filter_manager::reset_all($reportid);
+            user_filter_manager::reset($reportid);
         }
 
         $PAGE->set_url('/');

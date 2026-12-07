@@ -43,4 +43,3 @@ $string['numberoftimes_crontask'] = 'numberoftimes cron task';
 $string['pluginname'] = 'Condició de la regla ha estat iniciada menys de vegades i almenys fa algun temps.';
 $string['privacy:metadata'] = 'El plugin numberoftimes no emmagatzema cap dada personal.';
 $string['subtype'] = 'numberoftimes';
-

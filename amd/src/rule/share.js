@@ -130,25 +130,25 @@ const setRuleShare = async(id, shared) => {
     try {
         let response = await updateRuleShare(id, shared);
 
-        if ($.isEmptyObject(response['warnings'])) {
+        if ($.isEmptyObject(response.warnings)) {
             let shareItem = document.querySelector('a#share-rule-' + id);
             let shareItemIcon = document.createElement('i');
             let shareItemText = '';
             let shareItemMessage = '';
-            let shareItemTag= document.querySelector('div#card-'+id).querySelector('span.badge');
+            let shareItemTag = document.querySelector('div#card-' + id).querySelector('span.badge');
             if (!shared) {
                 shareItemTag.textContent = await getString('type_sharedrule', 'local_notificationsagent');
                 shareItemTag.classList.add("shared");
                 shareItemText = await getString('editrule_unsharerule', 'local_notificationsagent');
                 shareItem.setAttribute(selectors.shareRuleDataShared, SHARING_TYPE.SHARED);
-                shareItemIcon.className = 'fa fa-chain-broken mr-2';
+                shareItemIcon.className = 'fa fa-chain-broken me-2';
                 shareItemMessage = await getString('shareaccept', 'local_notificationsagent');
             } else {
                 shareItemTag.textContent = await getString('type_rule', 'local_notificationsagent');
                 shareItemTag.classList.remove("shared");
                 shareItemText = await getString('editrule_sharerule', 'local_notificationsagent');
                 shareItem.setAttribute(selectors.shareRuleDataShared, SHARING_TYPE.UNSHARED);
-                shareItemIcon.className = 'fa fa-link mr-2';
+                shareItemIcon.className = 'fa fa-link me-2';
                 shareItemMessage = await getString('unshareaccept', 'local_notificationsagent');
             }
 
@@ -162,7 +162,7 @@ const setRuleShare = async(id, shared) => {
             });
         } else {
             Notification.addNotification({
-                message: response['warnings'][0].message,
+                message: response.warnings[0].message,
                 type: 'error'
             });
         }

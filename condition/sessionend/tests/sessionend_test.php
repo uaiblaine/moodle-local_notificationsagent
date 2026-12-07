@@ -41,12 +41,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_sessionend\sessionend;
 use local_notificationsagent\helper\test\mock_base_logger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for the notificationscondition_sessionend plugin.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_sessionend\sessionend::class)]
+#[Group('notificationsagent')]
 final class sessionend_test extends \advanced_testcase {
     /**
      * @var rule
@@ -124,8 +127,6 @@ final class sessionend_test extends \advanced_testcase {
     /**
      * Test case.
      *
-     * @dataProvider dataprovider
-     *
      * @param int $timeaccess The timeaccess param.
      * @param bool $usecache The usecache param.
      * @param bool $uselastacces The uselastacces param.
@@ -133,10 +134,9 @@ final class sessionend_test extends \advanced_testcase {
      * @param bool $complementary The complementary param.
      * @param bool $expected The expected value.
      *
-     * @covers       \notificationscondition_sessionend\sessionend::evaluate
-     *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $uselastacces, $param, $complementary, $expected): void {
         self::$context->set_params($param);
         self::$context->set_timeaccess($timeaccess);
@@ -182,8 +182,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -191,8 +189,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -200,8 +196,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -209,12 +203,10 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
@@ -226,10 +218,8 @@ final class sessionend_test extends \advanced_testcase {
      * @param int $userlastaccess The userlastaccess param.
      * @param bool $complementary The complementary param.
      * @param mixed $params The params param.
-     *
-     * @covers       \notificationscondition_sessionend\sessionend::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $userlastaccess, $complementary, $params): void {
         $this->mock_clock_with_frozen($timeaccess);
         self::$context->set_params($params);
@@ -269,8 +259,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::get_cmid
      */
     public function test_getcmid(): void {
         $this->assertNull(self::$subplugin->get_cmid(self::$context));
@@ -278,8 +266,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -290,8 +276,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -305,8 +289,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::process_markups
      */
     public function test_processmarkups(): void {
         $time = 86400;
@@ -325,8 +307,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -363,8 +343,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test set default.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -408,8 +386,6 @@ final class sessionend_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_sessionend\sessionend::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -428,7 +404,6 @@ final class sessionend_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationscondition_sessionend\sessionend::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);

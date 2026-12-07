@@ -40,12 +40,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_activitynewcontent\activitynewcontent;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class activitynewcontent_test
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitynewcontent\activitynewcontent::class)]
+#[Group('notificationsagent')]
 final class activitynewcontent_test extends \advanced_testcase {
     /**
      * @var rule
@@ -120,11 +123,8 @@ final class activitynewcontent_test extends \advanced_testcase {
      * @param int $timeaccess
      * @param bool $usecache
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_activitynewcontent\activitynewcontent::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$subplugin->set_id(self::CONDITIONID);
@@ -169,8 +169,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -178,8 +176,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -187,8 +183,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -196,20 +190,16 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test estimate next time.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::estimate_next_time
      */
     public function test_estimatenexttime(): void {
         // Test estimate next time.
@@ -218,8 +208,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -230,8 +218,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -245,8 +231,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::process_markups
      */
     public function test_processmarkups(): void {
         $modcomponent = 'mod_quiz';
@@ -265,8 +249,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -293,8 +275,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_activitynewcontent\activitynewcontent::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -309,8 +289,6 @@ final class activitynewcontent_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activitynewcontent\activitynewcontent::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

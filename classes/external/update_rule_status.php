@@ -42,6 +42,7 @@ use external_warnings;
 use external_single_structure;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+
 defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
@@ -88,47 +89,34 @@ class update_rule_status extends external_api {
 
         $result = ['warnings' => []];
 
-        $instance = rule::create_instance($ruleid);
-        if (empty($instance)) {
-            try {
-                throw new \moodle_exception(
-                    'nosuchinstance',
-                    'local_notificationsagent',
-                );
-            } catch (\moodle_exception $e) {
-                $result['warnings'][] = [
-                        'item' => 'local_notificationsagent',
-                        'warningcode' => $e->errorcode,
-                        'message' => $e->getMessage(),
-                ];
-                return $result;
-            }
-        }
-        $context = \context_course::instance($instance->get_default_context(), IGNORE_MISSING);
-        self::validate_context($context);
+        $context = rule::get_rule_course_context($ruleid);
         try {
-            if ($context && has_capability('local/notificationsagent:updaterulestatus', $context)) {
-                $request = new \stdClass();
-                $request->id = $instance->get_id();
-                if (!$status) {
-                    $request->status = rule::RESUME_RULE;
-                } else {
-                    $request->status = rule::PAUSE_RULE;
+            if ($context) {
+                try {
+                    self::validate_context($context);
+                } catch (\require_login_exception $e) {
+                    // A course the caller cannot enter reads as a refusal, like a missing rule.
+                    $context = null;
                 }
-                $DB->update_record('notificationsagent_rule', $request);
-                notificationsagent::invalidate_conditions_cache();
-            } else {
-                throw new \moodle_exception(
-                    'nopermissions',
-                    '',
-                    '',
-                    get_capability_string('local/notificationsagent:updaterulestatus')
-                );
             }
+            $instance = rule::require_manage_allowed(
+                $context,
+                $ruleid,
+                'local/notificationsagent:updaterulestatus',
+                rule::EFFECT_MANAGE
+            );
+            if (!$status) {
+                $instance->require_resume_allowed();
+            }
+            $request = new \stdClass();
+            $request->id = $instance->get_id();
+            $request->status = $status ? rule::PAUSE_RULE : rule::RESUME_RULE;
+            $DB->update_record('notificationsagent_rule', $request);
+            notificationsagent::invalidate_conditions_cache();
         } catch (\moodle_exception $e) {
             $result['warnings'][] = [
                     'item' => 'local_notificationsagent',
-                    'itemid' => $instance->get_id(),
+                    'itemid' => $ruleid,
                     'warningcode' => $e->errorcode,
                     'message' => $e->getMessage(),
             ];

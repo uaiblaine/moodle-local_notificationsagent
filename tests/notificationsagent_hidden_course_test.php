@@ -39,12 +39,17 @@ use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\task\notificationsagent_trigger_cron;
 use notificationscondition_coursestart\coursestart;
 use notificationscondition_sessionend\sessionend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Hidden course tests for notificationsagent.
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[CoversClass(\local_notificationsagent\task\notificationsagent_trigger_cron::class)]
+#[CoversClass(\local_notificationsagent\rule::class)]
+#[Group('notificationsagent')]
 final class notificationsagent_hidden_course_test extends \advanced_testcase {
     /**
      * @var rule
@@ -126,10 +131,8 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
      *
      * @param int $visible Course visible flag.
      * @param bool $expected Whether the course is processable.
-     *
-     * @covers \local_notificationsagent\notificationsagent::is_course_visible_for_rules
-     * @dataProvider course_visible_provider
      */
+    #[DataProvider('course_visible_provider')]
     public function test_is_course_visible_for_rules(int $visible, bool $expected): void {
         global $DB;
 
@@ -159,8 +162,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * get_all_courses_by_ruleid excludes a hidden course scoped directly on the rule.
-     *
-     * @covers \local_notificationsagent\notificationsagent::get_all_courses_by_ruleid
      */
     public function test_get_all_courses_by_ruleid_excludes_hidden_course(): void {
         global $USER;
@@ -183,8 +184,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * get_all_courses_by_ruleid on a category returns only visible courses.
-     *
-     * @covers \local_notificationsagent\notificationsagent::get_all_courses_by_ruleid
      */
     public function test_get_all_courses_by_ruleid_category_excludes_hidden_courses(): void {
         global $DB, $USER;
@@ -224,8 +223,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * get_conditions_by_course returns no conditions for a hidden course.
-     *
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_course
      */
     public function test_get_conditions_by_course_hidden_returns_empty(): void {
         global $DB, $USER;
@@ -262,8 +259,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * get_conditions_by_cm returns no conditions for a hidden course.
-     *
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_cm
      */
     public function test_get_conditions_by_cm_hidden_returns_empty(): void {
         global $DB, $USER;
@@ -300,8 +295,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * get_triggersbytimeinterval ignores triggers for hidden courses.
-     *
-     * @covers \local_notificationsagent\notificationsagent::get_triggersbytimeinterval
      */
     public function test_get_triggersbytimeinterval_skips_hidden_course(): void {
         global $DB, $USER;
@@ -339,8 +332,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * Trigger cron does not execute rules when the course has been hidden.
-     *
-     * @covers \local_notificationsagent\task\notificationsagent_trigger_cron::execute
      */
     public function test_trigger_cron_skips_hidden_course(): void {
         global $DB, $USER;
@@ -409,8 +400,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * generate_cache_triggers does not create triggers for a hidden course.
-     *
-     * @covers \local_notificationsagent\notificationsagent::generate_cache_triggers
      */
     public function test_generate_cache_triggers_hidden_course(): void {
         global $DB, $USER;
@@ -454,8 +443,6 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
 
     /**
      * save_form does not create triggers when the course is hidden.
-     *
-     * @covers \local_notificationsagent\rule::save_form
      */
     public function test_save_form_hidden_course_does_not_create_triggers(): void {
         global $DB;

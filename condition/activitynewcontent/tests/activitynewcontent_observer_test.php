@@ -37,12 +37,15 @@ namespace notificationscondition_activitynewcontent;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_activitynewcontent\activitynewcontent;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class activitynewcontent_observer_test
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitynewcontent_observer::class)]
+#[Group('notificationsagent')]
 final class activitynewcontent_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -98,16 +101,16 @@ final class activitynewcontent_observer_test extends \advanced_testcase {
     }
 
     /**
+     * Test course module created.
+     *
      * @param string $modname
      * @param bool $expected
      *
      * @return void
      * @throws \coding_exception
      * @throws \dml_exception
-     * @covers       \notificationscondition_activitynewcontent_observer::course_module_created
-     * @dataProvider dataprovider
      */
-
+    #[DataProvider('dataprovider')]
     public function test_course_module_created($modname, $user, $expected): void {
         global $DB, $USER;
 

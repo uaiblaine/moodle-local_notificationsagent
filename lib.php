@@ -43,10 +43,8 @@
  * @return void
  */
 function local_notificationsagent_extend_navigation_course(navigation_node $parentnode, stdClass $course, context_course $context) {
-    if (get_config('local_notificationsagent', 'disable_user_use')) {
-        if (!has_capability('local/notificationsagent:managecourserule', $context)) {
-            return;
-        }
+    if (!\local_notificationsagent\rule::use_allowed($context)) {
+        return;
     }
 
     $menuentrytext = get_string('menu', 'local_notificationsagent');

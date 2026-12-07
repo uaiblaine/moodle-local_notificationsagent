@@ -72,38 +72,33 @@ class get_rule_assigned_contexts extends external_api {
 
         $result = ['category' => [], 'course' => [], 'warnings' => []];
 
-        $instance = rule::create_instance($ruleid);
-        if (empty($instance)) {
+        $context = rule::get_rule_course_context($ruleid);
+        try {
+            if ($context) {
+                try {
+                    self::validate_context($context);
+                } catch (\require_login_exception $e) {
+                    // A course the caller cannot enter reads as a refusal, like a missing rule.
+                    $context = null;
+                }
+            }
+            $instance = rule::require_manage_allowed(
+                $context,
+                $ruleid,
+                'local/notificationsagent:assignrule',
+                rule::EFFECT_MANAGE
+            );
+            $assigned = rule_assignment::get_assigned_contexts($instance->get_id());
+            $result['category'] = array_map('intval', $assigned['category']);
+            $result['course'] = array_map('intval', $assigned['course']);
+        } catch (\moodle_exception $e) {
             $result['warnings'][] = [
                 'item' => 'local_notificationsagent',
-                'warningcode' => 'nosuchinstance',
-                'message' => get_string('nosuchinstance', 'local_notificationsagent'),
+                'itemid' => $ruleid,
+                'warningcode' => $e->errorcode,
+                'message' => $e->getMessage(),
             ];
-            return $result;
         }
-
-        $context = \context_course::instance($instance->get_default_context(), IGNORE_MISSING);
-        if ($context) {
-            self::validate_context($context);
-        }
-
-        if (!$context || !has_capability('local/notificationsagent:assignrule', $context)) {
-            $result['warnings'][] = [
-                'item' => 'local_notificationsagent',
-                'itemid' => $instance->get_id(),
-                'warningcode' => 'nopermissions',
-                'message' => get_string(
-                    'nopermissions',
-                    'error',
-                    get_capability_string('local/notificationsagent:assignrule')
-                ),
-            ];
-            return $result;
-        }
-
-        $assigned = rule_assignment::get_assigned_contexts($instance->get_id());
-        $result['category'] = array_map('intval', $assigned['category']);
-        $result['course'] = array_map('intval', $assigned['course']);
 
         return $result;
     }

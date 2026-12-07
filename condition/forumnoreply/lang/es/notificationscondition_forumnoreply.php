@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['conditiontext'] = 'Un hilo abierto por el usuario en el foro [FFFF] sin ninguna respuesta durante más de [TTTT] tiempo.';
@@ -44,4 +43,3 @@ $string['modname'] = 'forumnoreply';
 $string['pluginname'] = 'Condición: hilo abierto por el usuario sin respuesta.';
 $string['privacy:metadata'] = 'El plugin de forumnoreply no almacena ningún dato personal.';
 $string['subtype'] = 'forumnoreply';
-

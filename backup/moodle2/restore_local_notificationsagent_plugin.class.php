@@ -33,10 +33,15 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use local_notificationsagent\rule;
+
 /**
  * Restore subplugin class
  */
 class restore_local_notificationsagent_plugin extends restore_local_plugin {
+    /** @var int[] Rules written paused, to resume once they pass the checks: active in the file, pauseafterrestore off */
+    private array $toresume = [];
+
     /**
      * Define plugin structure
      *
@@ -74,12 +79,18 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     /**
      * Procces plugin
      *
+     * The backup file is untrusted input to every field of the rule form. The owner is the restorer
+     * unless they hold manageallrule in the course and the original owner exists on this site; the
+     * template, shared, default and forced flags come from the file only for a restorer holding
+     * managesiterule, else the rule is a plain course rule. The rule is written paused, and
+     * {@see self::after_restore_course()} resumes it once its elements pass the checks a save makes.
+     *
      * @param array $data
      *
      * @return void
      */
     public function process_local_notificationsagent_rule($data) {
-        global $DB;
+        global $CFG, $DB;
 
         // Backups made with users keep the flag. Restoring without users drops student rules.
         // Older backups have no flag and are restored as they were.
@@ -87,28 +98,52 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
             return;
         }
 
-        $ispauseafterrestore = get_config('local_notificationsagent', 'pauseafterrestore');
+        $restorerid = (int) $this->task->get_userid();
+        $originalid = $this->map_userid((int) $data['createdby']);
+        $manageall = has_capability(
+            'local/notificationsagent:manageallrule',
+            \context_course::instance($this->task->get_courseid()),
+            $restorerid
+        );
+        if (!empty($data['isstudentrule']) && !($manageall && $originalid)) {
+            // A student's rule is theirs; it is not given to the restorer, who would get a course rule out of it.
+            return;
+        }
+        $managesite = has_capability(
+            'local/notificationsagent:managesiterule',
+            \context_course::instance(SITEID),
+            $restorerid
+        );
+        $flag = static fn($value, int $set, int $unset): int => $managesite && (int) $value === $set ? $set : $unset;
 
+        // Name and description get the cleaning the rule form gives the name.
+        $nametype = empty($CFG->formatstringstriptags) ? PARAM_CLEANHTML : PARAM_TEXT;
         $record = new \stdClass();
-        $record->name = $data['name'];
-        $record->description = $data['description'];
-        $record->status = $ispauseafterrestore ? \local_notificationsagent\rule::PAUSE_RULE : $data['status'];
-        $record->createdby = $this->map_userid((int) $data['createdby']);
-        $record->createdat = $data['createdat'];
-        $record->shared = $data['shared'];
-        $record->defaultrule = $data['defaultrule'];
-        $record->template = $data['template'];
-        $record->forced = $data['forced'];
-        $record->timesfired = $data['timesfired'];
-        $record->runtime = $data['runtime'];
+        $record->name = clean_param($data['name'] ?? '', $nametype);
+        $record->description = isset($data['description']) ? clean_param($data['description'], $nametype) : null;
+        $record->status = rule::PAUSE_RULE;
+        $record->createdby = $manageall && $originalid ? $originalid : $restorerid;
+        $record->createdat = (int) $data['createdat'];
+        $record->shared = $flag($data['shared'], rule::SHARED_RULE, rule::UNSHARED_RULE);
+        $record->defaultrule = $flag($data['defaultrule'], 0, 1);
+        $record->template = $flag($data['template'], rule::TEMPLATE_TYPE, rule::RULE_TYPE);
+        $record->forced = $flag($data['forced'], rule::FORCED_RULE, rule::NONFORCED_RULE);
+        $record->timesfired = max(rule::MINIMUM_EXECUTION, (int) $data['timesfired']);
+        $record->runtime = (int) $data['runtime'];
 
         $newruleid = $DB->insert_record('notificationsagent_rule', $record);
 
         $this->set_mapping('notificationsagent_rule', $data['id'], $newruleid, false);
+        if (!get_config('local_notificationsagent', 'pauseafterrestore') && (int) $data['status'] === rule::RESUME_RULE) {
+            $this->toresume[] = (int) $newruleid;
+        }
     }
 
     /**
      * Procces plugin context
+     *
+     * Only the assignment to the course being restored is kept; any other assignment the file names is
+     * dropped. On the site course, a restorer holding managesiterule keeps the file's assignments.
      *
      * @param array $data
      *
@@ -122,13 +157,27 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
             return;
         }
 
+        $courseid = (int) $this->task->get_courseid();
         $record = new \stdClass();
         $record->ruleid = $ruleid;
-        $record->contextid = $data['contextid'];
-        if ($this->task->get_courseid() == SITEID) {
+        $managesite = has_capability(
+            'local/notificationsagent:managesiterule',
+            \context_course::instance(SITEID),
+            (int) $this->task->get_userid()
+        );
+        if ($courseid == SITEID && $managesite) {
+            $record->contextid = $data['contextid'];
             $record->objectid = $data['objectid'];
         } else {
-            $record->objectid = $this->get_mappingid('course', $data['objectid']);
+            $mapped = (int) $this->get_mappingid('course', $data['objectid']);
+            if ((int) $data['contextid'] !== CONTEXT_COURSE || $mapped !== $courseid) {
+                return;
+            }
+            $record->contextid = CONTEXT_COURSE;
+            $record->objectid = $courseid;
+        }
+        if ($DB->record_exists('notificationsagent_context', (array) $record)) {
+            return;
         }
 
         $DB->insert_record('notificationsagent_context', $record);
@@ -202,14 +251,15 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         // Only import the history of rules launched if the source and target course is the same.
         if ($this->task->get_old_courseid() == $this->task->get_courseid()) {
             $ruleid = $this->get_restored_ruleid($data['ruleid']);
-            if (empty($ruleid)) {
+            $userid = $this->get_restored_userid((int) $data['userid']);
+            if (empty($ruleid) || empty($userid)) {
                 return;
             }
 
             $record = new \stdClass();
             $record->ruleid = $ruleid;
             $record->courseid = $this->get_mappingid('course', $data['courseid']);
-            $record->userid = $this->map_userid((int) $data['userid']);
+            $record->userid = $userid;
             $record->timesfired = $data['timesfired'];
             $record->timecreated = $data['timecreated'];
             $record->timemodified = $data['timemodified'];
@@ -231,13 +281,14 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         // Only import the history of report records if the source and target course is the same.
         if ($this->task->get_old_courseid() == $this->task->get_courseid()) {
             $ruleid = $this->get_restored_ruleid($data['ruleid']);
-            if (empty($ruleid)) {
+            $userid = $this->get_restored_userid((int) $data['userid']);
+            if (empty($ruleid) || empty($userid)) {
                 return;
             }
 
             $record = new \stdClass();
             $record->ruleid = $ruleid;
-            $record->userid = $this->map_userid((int) $data['userid']);
+            $record->userid = $userid;
             $record->courseid = $this->get_mappingid('course', $data['courseid']);
             $record->actionid = $this->get_mappingid('notificationsagent_action', $data['actionid']);
             $record->actiondetail = $data['actiondetail'];
@@ -248,26 +299,14 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     }
 
     /**
-     * Update the necessary ids and json parameters for each subplugin.
+     * Update the necessary ids and json parameters for each subplugin of the restored rules.
      *
+     * @param int[] $ruleids Rules this restore wrote
      * @return void
      */
-    protected function update_subplugins() {
-        global $DB;
-
-        $rules = $DB->get_records_sql('
-            SELECT nr.id
-              FROM {notificationsagent_rule} nr
-              JOIN {notificationsagent_context} nctx ON nr.id = nctx.ruleid
-               AND nctx.contextid = :context
-             WHERE nctx.objectid = :course
-        ', [
-            'context' => CONTEXT_COURSE,
-            'course' => $this->task->get_courseid(),
-        ]);
-
-        foreach ($rules as $rule) {
-            $instance = new \local_notificationsagent\rule($rule->id);
+    protected function update_subplugins(array $ruleids) {
+        foreach ($ruleids as $ruleid) {
+            $instance = new rule($ruleid);
             $subplugins = array_merge(
                 $instance->get_conditions_to_evaluate(),
                 $instance->get_exceptions(),
@@ -285,53 +324,65 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     }
 
     /**
-     * Delete rules that are not restored from backup if TARGET_CURRENT_DELETING or TARGET_EXISTING_DELETING is marked.
+     * Decide each restored rule as a save of the rule form decides it.
      *
+     * A rule with an element the restorer may not write, or with no assignment, is not restored. A rule naming an
+     * item the restore did not bring (a group, a forum, a user) points at nothing or at the source course: it stays
+     * paused for its owner to fix, as the observers pause a rule whose activity was deleted. The others are resumed
+     * when the file and the site's setting want them resumed.
+     *
+     * @param int[] $ruleids Rules this restore wrote
      * @return void
      */
-    protected function delete_rules() {
+    protected function decide_restored_rules(array $ruleids): void {
         global $DB;
 
-        $records = $DB->get_recordset(
-            'backup_ids_temp',
-            [
-                'backupid' => $this->task->get_restoreid(),
-                'itemname' => 'notificationsagent_rule',
-            ],
-            'newitemid'
-        );
-
-        $newrules = [];
-        foreach ($records as $record) {
-            if (!empty($record->newitemid)) {
-                $newrules[] = $record->newitemid;
+        $courseid = (int) $this->task->get_courseid();
+        foreach ($ruleids as $ruleid) {
+            $verdict = (new rule($ruleid))->restore_verdict($courseid);
+            $unassigned = !$DB->record_exists('notificationsagent_context', ['ruleid' => $ruleid]);
+            if ($verdict === rule::RESTORE_REFUSED || $unassigned) {
+                \local_notificationsagent\local\rule_eraser::erase_rules([$ruleid]);
+                $this->task->get_logger()->process(
+                    'Rule ' . $ruleid . ($unassigned
+                        ? ' is assigned to no course this restore may write; it was not restored'
+                        : ' has an element the user restoring it may not add; it was not restored'),
+                    \backup::LOG_WARNING
+                );
+                continue;
+            }
+            if ($verdict === rule::RESTORE_UNRESOLVED) {
+                $this->task->get_logger()->process(
+                    'Rule ' . $ruleid . ' refers to items that were not restored; it was paused',
+                    \backup::LOG_WARNING
+                );
+                continue;
+            }
+            if (in_array($ruleid, $this->toresume, true)) {
+                $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
             }
         }
-        $records->close();
+    }
 
-        $newrules = array_values(array_unique($newrules));
-        if (empty($newrules)) {
-            return; // Nothing to do.
+    /**
+     * Detach from the course the rules the restore replaces, when TARGET_CURRENT_DELETING or TARGET_EXISTING_DELETING is marked.
+     *
+     * Deleting a course's contents removes the course's assignment, not the rule: a site template or a rule assigned
+     * to another course or a category keeps its other assignments, and only a rule left with none is erased
+     * ({@see \local_notificationsagent\local\rule_eraser::detach_context()}).
+     *
+     * @param int[] $restored Rules this restore wrote, which stay
+     * @return void
+     */
+    protected function delete_rules(array $restored) {
+        $courseid = (int) $this->task->get_courseid();
+        $replaced = array_diff(
+            \local_notificationsagent\local\rule_eraser::rules_in_context(CONTEXT_COURSE, $courseid),
+            $restored
+        );
+        if ($replaced) {
+            \local_notificationsagent\local\rule_eraser::detach_context(CONTEXT_COURSE, $courseid, null, array_values($replaced));
         }
-        [$sqlnotin, $params] = $DB->get_in_or_equal($newrules, SQL_PARAMS_NAMED, 'param', false);
-        $sql = "SELECT nr.id
-                  FROM {notificationsagent_rule} nr
-                  JOIN {notificationsagent_context} nctx ON nr.id = nctx.ruleid
-                   AND nr.deleted = 0
-                   AND nctx.contextid = :coursecontextid
-                   AND nctx.objectid = :courseid
-                 WHERE nr.id {$sqlnotin}";
-        $params = [
-            'coursecontextid' => CONTEXT_COURSE,
-            'courseid' => $this->task->get_courseid(),
-        ] + $params;
-
-        $rules = $DB->get_recordset_sql($sql, $params);
-        foreach ($rules as $rule) {
-            $instance = new \local_notificationsagent\rule($rule->id);
-            $instance->delete();
-        }
-        $rules->close();
     }
 
     /**
@@ -342,14 +393,36 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
      * @return void
      */
     public function after_restore_course() {
-        $this->update_subplugins();
+        $restored = $this->get_restored_ruleids();
+        $this->update_subplugins($restored);
+        $this->decide_restored_rules($restored);
 
-        if ($this->task->get_target() == backup::TARGET_CURRENT_DELETING
-            || $this->task->get_target() == backup::TARGET_EXISTING_DELETING) {
-            $this->delete_rules();
+        if (
+            $this->task->get_target() == backup::TARGET_CURRENT_DELETING
+            || $this->task->get_target() == backup::TARGET_EXISTING_DELETING
+        ) {
+            $this->delete_rules($restored);
         }
 
         \local_notificationsagent\notificationsagent::invalidate_conditions_cache();
+    }
+
+    /**
+     * Ids of the rules this restore wrote.
+     *
+     * @return int[]
+     */
+    private function get_restored_ruleids(): array {
+        global $DB;
+
+        $ids = $DB->get_fieldset_select(
+            'backup_ids_temp',
+            'newitemid',
+            'backupid = :backupid AND itemname = :itemname AND newitemid > 0',
+            ['backupid' => $this->task->get_restoreid(), 'itemname' => 'notificationsagent_rule']
+        );
+
+        return array_values(array_unique(array_map('intval', $ids)));
     }
 
     /**
@@ -363,20 +436,40 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     }
 
     /**
-     * Map a user id from the backup to the id in the target site.
+     * The original owner on this site: the restore's mapping of the user, or on the same site the same
+     * user while their account exists; 0 when neither.
      *
      * @param int $olduserid User id in the backup
-     * @return int User id to store after restore
+     * @return int
      */
     private function map_userid(int $olduserid): int {
+        global $DB;
+
         $mapped = (int) $this->get_mappingid('user', $olduserid);
         if ($mapped) {
             return $mapped;
         }
-        if ($this->task->is_samesite()) {
+        if ($this->task->is_samesite() && $DB->record_exists('user', ['id' => $olduserid, 'deleted' => 0])) {
             return $olduserid;
         }
 
-        return (int) $this->task->get_userid();
+        return 0;
+    }
+
+    /**
+     * The user a history row belongs to on this site, or 0 when the restore brought no such user.
+     *
+     * History is restored only with the users: a row whose person the restore did not map is skipped,
+     * never given to the old id or to the user running the restore.
+     *
+     * @param int $olduserid User id in the backup
+     * @return int
+     */
+    private function get_restored_userid(int $olduserid): int {
+        if (empty($this->get_setting_value('users'))) {
+            return 0;
+        }
+
+        return (int) $this->get_mappingid('user', $olduserid);
     }
 }

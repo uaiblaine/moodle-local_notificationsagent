@@ -38,12 +38,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_activityopen\activityopen;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  *  Testing activityopen observer
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activityopen_observer::class)]
+#[Group('notificationsagent')]
 final class activityopen_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -102,10 +105,8 @@ final class activityopen_observer_test extends \advanced_testcase {
      * Testing course module updated
      *
      * @return void
-     * @covers       \notificationscondition_activityopen_observer::course_module_updated
-     * @dataProvider dataprovider
      */
-
+    #[DataProvider('dataprovider')]
     public function test_course_module_updated($user): void {
         global $DB, $USER;
         $frozen = self::COURSE_DATESTART;

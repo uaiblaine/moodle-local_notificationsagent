@@ -39,15 +39,18 @@ use local_notificationsagent\rule;
 use notificationscondition_ac\ac;
 use notificationscondition_sessionend\sessionend;
 use notificationscondition_sessionstart\sessionstart;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Testing notificationsagent class
- *
- * @runTestsInSeparateProcesses
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[CoversClass(\local_notificationsagent_observer::class)]
+#[RunTestsInSeparateProcesses]
+#[Group('notificationsagent')]
 final class notificationsagent_observer_test extends \advanced_testcase {
-
     /**
      * @var \stdClass
      */
@@ -106,9 +109,6 @@ final class notificationsagent_observer_test extends \advanced_testcase {
 
     /**
      *  Test for deleted courses
-     *
-     * @covers \local_notificationsagent\notificationsagent::delete_all_by_course()
-     * @covers \local_notificationsagent_observer::course_deleted
      *
      * @return void
      */

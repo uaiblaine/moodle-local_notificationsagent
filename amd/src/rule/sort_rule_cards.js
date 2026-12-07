@@ -22,6 +22,7 @@
 
 /**
  * @author     UNIMOODLE Group (Coordinator) <direccion.area.estrategia.digital@uva.es>
+ * @copyright  2023 Proyecto UNIMOODLE
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 

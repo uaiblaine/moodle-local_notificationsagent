@@ -40,12 +40,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_calendareventto\calendareventto;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the calendareventto observer.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_calendareventto\calendareventto::class)]
+#[Group('notificationsagent')]
 final class calendareventto_test extends \advanced_testcase {
     /**
      * @var rule
@@ -147,11 +150,8 @@ final class calendareventto_test extends \advanced_testcase {
      * @param string $param
      * @param string $complementary
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_calendareventto\calendareventto::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $param, $complementary, $expected): void {
         $auxarray = json_decode($param, true);
         $auxarray['cmid'] = self::$caledarevent->id;
@@ -199,8 +199,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -208,8 +206,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -217,8 +213,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -226,20 +220,16 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::get_cmid
      */
     public function test_getcmid(): void {
         // Test estimate next time.
@@ -254,10 +244,8 @@ final class calendareventto_test extends \advanced_testcase {
      * @param string $param
      * @param bool $complementary
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_calendareventto\calendareventto::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $usecache, $param, $complementary, $expected): void {
         $this->mock_clock_with_frozen($timeaccess);
         $auxarray = json_decode($param, true);
@@ -320,8 +308,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * test get title.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -332,8 +318,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -347,8 +331,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::process_markups
      */
     public function test_processmarkups(): void {
         $time = self::$caledarevent->timestart;
@@ -367,8 +349,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -407,8 +387,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test set default.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -452,8 +430,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_calendareventto\calendareventto::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -471,8 +447,6 @@ final class calendareventto_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_calendareventto\calendareventto::validation
      */
     public function test_validation(): void {
         self::setUser(2);// Admin.

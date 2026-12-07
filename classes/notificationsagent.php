@@ -35,6 +35,7 @@
 namespace local_notificationsagent;
 
 use local_notificationsagent\helper\helper;
+use local_notificationsagent\local\rule_eraser;
 use stdClass;
 
 /**
@@ -520,7 +521,8 @@ class notificationsagent {
      *
      * @param int $ruleid Rule identifier
      * @param int $courseid Course identifier
-     * @param array{token: int, inprogress: bool} $state Rebuild state
+     * @param array $state Rebuild state: token (int) and inprogress (bool)
+     * @return void
      */
     private static function set_rebuild_state(int $ruleid, int $courseid, array $state): void {
         $cache = self::get_rebuild_state_cache();
@@ -583,10 +585,11 @@ class notificationsagent {
      *
      * @param array $deletedata
      * @param array $insertdata
+     * @param array $params Placeholder values of the $deletedata fragments
      *
      * @return void
      */
-    public static function set_timer_cache($deletedata, $insertdata , $params = []) {
+    public static function set_timer_cache($deletedata, $insertdata, $params = []) {
         global $DB;
         if (!empty($deletedata)) {
             $todelete = implode(' OR ', $deletedata);
@@ -602,10 +605,11 @@ class notificationsagent {
      *
      * @param array $deletedata
      * @param array $insertdata
+     * @param array $params Placeholder values of the $deletedata fragments
      *
      * @return void
      */
-    public static function set_time_trigger($deletedata, $insertdata , $params = []) {
+    public static function set_time_trigger($deletedata, $insertdata, $params = []) {
         global $DB;
 
         if (!empty($deletedata)) {
@@ -640,15 +644,11 @@ class notificationsagent {
             return;
         }
 
-        $transaction = $DB->start_delegated_transaction();
-        $insertdata = [];
-        $deletedata = [];
-        $params = [];
         $coursecontext = \context_course::instance($courseid);
         $contextuser = $context->get_userid();  // 0 or userid>0
         $rulecreatedby = $subplugin->rule->createdby;
-        $isgeneric = $subplugin->is_generic() && rule::is_rule_generic($subplugin->rule->id);
         // Avoid to set triggers for event or cron triggered by users who don't own the rule.
+        // Decided before the transaction opens: a return inside it would leave it open.
         if (
             $contextuser > 0 && $contextuser != $rulecreatedby
             && !has_capability(
@@ -659,6 +659,12 @@ class notificationsagent {
         ) {
             return;
         }
+
+        $transaction = $DB->start_delegated_transaction();
+        $insertdata = [];
+        $deletedata = [];
+        $params = [];
+        $isgeneric = $subplugin->is_generic() && rule::is_rule_generic($subplugin->rule->id);
         // Student or user is from event or cron per user.
         if ($contextuser > 0 && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $rulecreatedby)) {
             $userid = $rulecreatedby;
@@ -1118,32 +1124,8 @@ class notificationsagent {
         $DB->delete_records('notificationsagent_report', ['courseid' => $courseid]);
         $DB->delete_records('notificationsagent_triggers', ['courseid' => $courseid]);
 
-        // Get all rules.
-        if ($rules = self::get_rules_by_course($courseid)) {
-            [$insql, $inparams] = $DB->get_in_or_equal(array_column($rules, 'ruleid'), SQL_PARAMS_NAMED);
-            $DB->delete_records_select(
-                'notificationsagent_context',
-                "contextid = :contextid AND objectid = :objectid AND ruleid $insql",
-                ["contextid" => CONTEXT_COURSE, "objectid" => $courseid, ...$inparams]
-            );
-
-            // Check if rule has more contexts.
-            $rulesid = [];
-            foreach ($rules as $rule) {
-                $ruleid = $rule->ruleid;
-                $instance = new rule($ruleid, rule::RULE_TYPE, rule::RULE_ONLY);
-                if (!$instance->has_context()) {
-                    $rulesid[] = $ruleid;
-                }
-            }
-            if (!empty($rulesid)) {
-                [$insql, $inparams] = $DB->get_in_or_equal($rulesid, SQL_PARAMS_NAMED);
-                $DB->delete_records_select('notificationsagent_action', "ruleid $insql", $inparams);
-                $DB->delete_records_select('notificationsagent_condition', "ruleid $insql", $inparams);
-                $DB->delete_records_select('notificationsagent_rule', "id $insql", $inparams);
-            }
-
-            self::invalidate_conditions_cache();
-        }
+        // Every rule assigned to the course, of every type, loses that assignment; a rule left with none
+        // is erased whole.
+        rule_eraser::detach_context(CONTEXT_COURSE, (int) $courseid);
     }
 }

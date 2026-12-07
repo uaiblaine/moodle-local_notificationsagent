@@ -107,11 +107,11 @@ const setShareAllRule = async(id) => {
     try {
         let response = await shareAllRule(id);
 
-        if ($.isEmptyObject(response['warnings'])) {
+        if ($.isEmptyObject(response.warnings)) {
             window.location.reload();
         } else {
             Notification.addNotification({
-                message: response['warnings'][0].message,
+                message: response.warnings[0].message,
                 type: 'error'
             });
         }

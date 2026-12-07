@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['conditiontext'] = '[TTTT] denbora baino gehiago erabiltzaileak irekitako gaitza erantzunik gabe dago [FFFF] foroan.';
@@ -44,4 +43,3 @@ $string['modname'] = 'forumnoreply';
 $string['pluginname'] = 'Baldintza: erabiltzaileak erantzunik gabe irekitako gaitza.';
 $string['privacy:metadata'] = 'forumnoreply pluginak ez du datu pertsonalik gordetzen.';
 $string['subtype'] = 'forumnoreply';
-

@@ -36,13 +36,14 @@ namespace local_notificationsagent\external;
 
 use core_external\external_api;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing external get rule assigned contexts.
- *
- * @group notificationsagent
- * @covers \local_notificationsagent\external\get_rule_assigned_contexts
  */
+#[CoversClass(\local_notificationsagent\external\get_rule_assigned_contexts::class)]
+#[Group('notificationsagent')]
 final class get_rule_assigned_contexts_test extends \advanced_testcase {
     /**
      * Create a rule in the given course.
@@ -105,7 +106,7 @@ final class get_rule_assigned_contexts_test extends \advanced_testcase {
 
         $result = $this->execute_service(0);
 
-        $this->assertSame('nosuchinstance', $result['warnings'][0]['warningcode']);
+        $this->assertSame('nopermissions', $result['warnings'][0]['warningcode']);
         $this->assertSame([], $result['category']);
         $this->assertSame([], $result['course']);
     }

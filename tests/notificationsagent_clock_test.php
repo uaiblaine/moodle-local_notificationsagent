@@ -16,14 +16,18 @@
 
 namespace local_notificationsagent;
 
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * Tests for Clock API wrapper helpers.
  *
  * @package    local_notificationsagent
- * @group      notificationsagent
- * @covers     \local_notificationsagent\notificationsagent::now
- * @covers     \local_notificationsagent\notificationsagent::get_clock
+ * @copyright  2023 Proyecto UNIMOODLE
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[Group('notificationsagent')]
 final class notificationsagent_clock_test extends \advanced_testcase {
     public function setUp(): void {
         parent::setUp();

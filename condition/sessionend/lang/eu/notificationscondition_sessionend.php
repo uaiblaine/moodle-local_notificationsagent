@@ -43,4 +43,3 @@ $string['pluginname'] = 'Baldintza: azken sarrera-dataren data erlatiboa ikastar
 $string['privacy:metadata'] = 'sessionend pluginak ez du datu pertsonalik gordetzen.';
 $string['sessionend_crontask'] = 'sessionend cron task';
 $string['subtype'] = 'sessionend';
-

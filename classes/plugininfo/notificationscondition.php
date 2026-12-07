@@ -35,7 +35,9 @@
 namespace local_notificationsagent\plugininfo;
 
 use local_notificationsagent\notificationplugin;
-use local_notificationsagent\plugininfo\notificationsbaseinfo, core_plugin_manager, moodle_url;
+use local_notificationsagent\plugininfo\notificationsbaseinfo,
+
+core_plugin_manager, moodle_url;
 
 /**
  * Information class for notifications condition plugins.

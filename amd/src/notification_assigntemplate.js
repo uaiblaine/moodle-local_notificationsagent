@@ -41,7 +41,7 @@ const selectors = {
  */
 const getCountAll = async() => {
     const categories = document.querySelectorAll('#category-listing-content-0 > li[id^="listitem-category-"]');
-    Array.from(categories).map((category) => {
+    Array.from(categories).forEach((category) => {
         getCountBy(category.id.replace('listitem-category-', ''));
     });
 };
@@ -85,10 +85,12 @@ const setCount = async(categoryId) => {
 
     let obj = {};
     obj.categories = document.querySelectorAll(
-        `#category-listing-content-${categoryId} > li[id^="listitem-category-"] > div > div > input[type="checkbox"][id^="checkboxcategory-"]:checked`
+        `#category-listing-content-${categoryId} > li[id^="listitem-category-"] > div > div > `
+        + `input[type="checkbox"][id^="checkboxcategory-"]:checked`
     ).length;
     obj.courses = document.querySelectorAll(
-        `#category-listing-content-${categoryId} > li[id^="listitem-course-"] > div > div > input[type="checkbox"][id^="checkboxcourse-"]:checked`
+        `#category-listing-content-${categoryId} > li[id^="listitem-course-"] > div > div > `
+        + `input[type="checkbox"][id^="checkboxcourse-"]:checked`
     ).length;
 
     document.getElementById(
@@ -114,7 +116,8 @@ const onClickSelectCourses = async(event) => {
     }
 
     const checkboxes = document.querySelectorAll(
-        `#category-listing-content-${categoryId} > li[id^="listitem-course-"] > div > div > input[type="checkbox"][id^="checkboxcourse-"]`
+        `#category-listing-content-${categoryId} > li[id^="listitem-course-"] > div > div > `
+        + `input[type="checkbox"][id^="checkboxcourse-"]`
     );
     const isAllSelected = (selectItem.getAttribute('data-forceselected') == 'true') ? false : true;
     selectItem.setAttribute('data-forceselected', isAllSelected);
@@ -136,7 +139,7 @@ const onClickSelectCourses = async(event) => {
  */
 const registerEventListeners = async() => {
     const selectAllItems = document.querySelectorAll(selectors.selectAllId);
-    Array.from(selectAllItems).map((selectAllItem) => {
+    Array.from(selectAllItems).forEach((selectAllItem) => {
         selectAllItem.addEventListener('click', onClickSelectCourses);
     });
 };
@@ -188,7 +191,7 @@ export const init = () => {
         var modal = $(this);
         modal.find('.modal-title > span').text($('#card-' + idtemplate + ' .badge-type').text());
         modal.find('.badge').text($('#card-' + idtemplate + ' .badge-type').text());
-        modal.find('.badge').attr('class', 'mr-2 ' + $('#card-' + idtemplate + ' .badge-type').attr('class'));
+        modal.find('.badge').attr('class', 'me-2 ' + $('#card-' + idtemplate + ' .badge-type').attr('class'));
 
         modal.find('.modal-body .name').text($('#card-' + idtemplate + ' .name').text());
 
@@ -197,7 +200,7 @@ export const init = () => {
             if (showWarnings(data.warnings)) {
                 return;
             }
-            data['category'].forEach((categoryid) => {
+            data.category.forEach((categoryid) => {
                 let category = $('#assignTemplateModal .category-listing input#checkboxcategory-' + categoryid);
                 if (category.length) {
                     category.prop('checked', true);
@@ -207,7 +210,7 @@ export const init = () => {
                 }
             });
 
-            data['course'].forEach((courseid) => {
+            data.course.forEach((courseid) => {
                 let course = $('#assignTemplateModal .category-listing input#checkboxcourse-' + courseid);
                 if (course.length) {
                     course.prop('checked', true);
@@ -220,7 +223,7 @@ export const init = () => {
         }).catch(Notification.exception);
     });
     $('#assignTemplateModal').on('hide.bs.modal', function() {
-        $('#assignTemplateModal .custom-control-input').prop('checked', false);
+        $('#assignTemplateModal .form-check-input').prop('checked', false);
     });
     $('#assignTemplateModal .collapse').on('show.bs.collapse', function() {
         $(this).parents('.listitem-category').removeClass('collapsed');
@@ -229,9 +232,9 @@ export const init = () => {
         $(this).parents('.listitem-category').addClass('collapsed');
     });
 
-    /* checkbox */
+    /* Checkbox */
     $('#assignTemplateModal #course-category-select-all').on('click', function() {
-        var checkassign = $('#assignTemplateModal .category-listing .custom-control-input');
+        var checkassign = $('#assignTemplateModal .category-listing .form-check-input');
         checkassign.prop('checked', $(this).prop('checked'));
 
         // After checking Select all, display the count of selected items.
@@ -239,7 +242,7 @@ export const init = () => {
     });
     $('#assignTemplateModal .category-listing').on('change', 'input[type=checkbox]', function() {
         var checkssubcategoriescourses =
-            '#category-listing-content-' + $(this).attr("id").replace('checkboxcategory-', '') + ' .custom-control-input';
+            '#category-listing-content-' + $(this).attr("id").replace('checkboxcategory-', '') + ' .form-check-input';
         $('#assignTemplateModal .category-listing ' + checkssubcategoriescourses).prop('checked', $(this).prop('checked'));
         $('#assignTemplateModal .category-listing ' + checkssubcategoriescourses).prop('disabled', $(this).prop('checked'));
 
@@ -249,8 +252,8 @@ export const init = () => {
 
     $('#assignTemplateModal #saveassignTemplateModal').on('click', function() {
         var data = {};
-        data['category'] = [];
-        data['course'] = [];
+        data.category = [];
+        data.course = [];
         var allCategories = [];
 
         let forced = RULE_FORCED_TYPE.NONFORCED;
@@ -270,7 +273,7 @@ export const init = () => {
                     allCategories.push(id);
                 }
 
-                return { id: id, parent: parent };
+                return {id: id, parent: parent};
             }).get();
 
             var parents = $.map(items, function(item) {
@@ -279,7 +282,7 @@ export const init = () => {
 
             $.grep(items, function(item) {
                 if ($.inArray(item.parent, parents) === -1) {
-                    data['category'].push(item.id);
+                    data.category.push(item.id);
                 }
             });
         });
@@ -288,25 +291,25 @@ export const init = () => {
             let id = $(this).attr('id').replace('checkboxcourse-', '');
             let category = $(this).data('parent').replace('#category-listing-content-', '');
 
-            return { id: id, category: category };
+            return {id: id, category: category};
         }).get();
 
-        if ($.isEmptyObject(data['category'])) {
+        if ($.isEmptyObject(data.category)) {
             $.each(courses, function(index, course) {
-                data['course'].push(course.id);
+                data.course.push(course.id);
             });
         } else {
             $.grep(courses, function(course) {
                 if ($.inArray(course.category, allCategories) === -1) {
-                    data['course'].push(course.id);
+                    data.course.push(course.id);
                 }
             });
         }
 
         Repository.setAssignedContexts(
             parseInt(idtemplate),
-            data['category'].map((id) => parseInt(id)),
-            data['course'].map((id) => parseInt(id)),
+            data.category.map((id) => parseInt(id)),
+            data.course.map((id) => parseInt(id)),
             forced
         ).then((response) => {
             if (!showWarnings(response.warnings)) {
@@ -352,7 +355,7 @@ export const init = () => {
     const resetDefaultSelectCourses = async() => {
         const selectItems = document.querySelectorAll(selectors.selectAllId);
 
-        Promise.all(Array.from(selectItems).map(async(selectItem) => {
+        await Promise.all(Array.from(selectItems).map(async(selectItem) => {
             selectItem.setAttribute('data-forceselected', 'false');
             selectItem.textContent = await getString('assignselectcourses', 'local_notificationsagent');
         }));

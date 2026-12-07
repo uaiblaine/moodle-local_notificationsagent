@@ -34,16 +34,17 @@
 
 namespace notificationscondition_weekend\privacy;
 
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * Tests for the weekend condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_weekend\privacy\provider::class)]
+#[Group('notificationsagent')]
 final class provider_test extends \advanced_testcase {
     /**
      * Test  get reason
-     *
-     * @covers \notificationscondition_weekend\privacy\provider::get_reason
      */
     public function test_get_reason(): void {
         $this->assertSame('privacy:metadata', provider::get_reason());

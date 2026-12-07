@@ -42,28 +42,26 @@ use core_reportbuilder\system_report_factory;
 use local_notificationsagent\reportbuilder\local\systemreports;
 use local_notificationsagent\rule;
 
-require_login();
-
-$ruleid = optional_param('ruleid', '', PARAM_INT);
-$courseid = optional_param('courseid', '', PARAM_INT);
+$ruleid = optional_param('ruleid', 0, PARAM_INT);
+$courseid = optional_param('courseid', 0, PARAM_INT);
 $filters = [];
 if ($courseid) {
     global $DB;
     $course = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
-    $PAGE->set_course($course);
+    require_login($course, false);
     $context = context_course::instance($course->id);
-    $coursefilter = get_course($courseid)->id;
     $filters['course:courseselector_operator'] = number::EQUAL_TO;
     $filters['course:courseselector_values'] = $course->id;
 } else {
+    require_login(null, false);
     $context = context_system::instance();
 }
+rule::require_use_allowed($context);
 
+// The rule id is a filter value only: the report's base conditions decide which rows the user reads.
 if ($ruleid) {
-    $rule = rule::create_instance($ruleid);
-    $filter = $rule->get_id();
     $filters['rule:rulename_operator'] = select::EQUAL_TO;
-    $filters['rule:rulename_values'] = $filter;
+    $filters['rule:rulename_values'] = $ruleid;
 }
 
 // Only show my own name.

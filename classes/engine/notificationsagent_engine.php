@@ -82,55 +82,59 @@ class notificationsagent_engine {
                 $users = notificationsagent::get_usersbycourse($coursecontext);
                 foreach ($users as $user) {
                     $transaction = $DB->start_delegated_transaction();
-                    $context->set_userid($user->id);
-                    if ($context->is_evaluate($rule)) {
-                        $result = $rule->evaluate($context);
-                        if ($result) {
-                            $launched = $rule->get_launched($context);
-                            $usertimesfired = is_null($launched) ? rule::MINIMUM_EXECUTION : ++$launched->timesfired;
-                            $context->set_usertimesfired($usertimesfired);
-                            $actions = $rule->get_actions();
-                            foreach ($actions as $action) {
-                                $actionparams = json_decode($action->get_parameters(), true);
-                                $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
+                    try {
+                        $context->set_userid($user->id);
+                        if ($context->is_evaluate($rule)) {
+                            $result = $rule->evaluate($context);
+                            if ($result) {
+                                $launched = $rule->get_launched($context);
+                                $usertimesfired = is_null($launched) ? rule::MINIMUM_EXECUTION : ++$launched->timesfired;
+                                $context->set_usertimesfired($usertimesfired);
+                                $actions = $rule->get_actions();
+                                foreach ($actions as $action) {
+                                    $actionparams = json_decode($action->get_parameters(), true);
+                                    $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
 
-                                // If the action has a specific user, send the action only to that user.
-                                // otherwise, send the action for each user.
-                                if (
+                                    // If the action has a specific user, send the action only to that user.
+                                    // otherwise, send the action for each user.
+                                    if (
                                         $hasuser
                                         && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $hasuser)
-                                ) {
-                                    if (
-                                            ($context->get_userid() == notificationsagent::GENERIC_USERID)
-                                            || ($context->get_userid() == $hasuser)
                                     ) {
-                                        $context->set_userid($hasuser);
-                                    } else {
-                                        continue;
+                                        if (
+                                                ($context->get_userid() == notificationsagent::GENERIC_USERID)
+                                                || ($context->get_userid() == $hasuser)
+                                        ) {
+                                            $context->set_userid($hasuser);
+                                        } else {
+                                            continue;
+                                        }
                                     }
-                                }
 
-                                $parameters = $rule->replace_placeholders(
-                                    $context,
-                                    $action->get_parameters_placeholders(),
-                                );
-                                $result = $action->execute_action($context, $parameters);
-                                if (!$result) {
-                                    $parameters = helper::set_error($parameters);
+                                    $parameters = $rule->replace_placeholders(
+                                        $context,
+                                        $action->get_parameters_placeholders(),
+                                    );
+                                    $result = $action->execute_action($context, $parameters);
+                                    if (!$result) {
+                                        $parameters = helper::set_error($parameters);
+                                    }
+                                    $rule->record_report(
+                                        $ruleid,
+                                        $context->get_userid(),
+                                        $context->get_courseid(),
+                                        $action->get_id(),
+                                        $parameters,
+                                        $timeaccess
+                                    );
                                 }
-                                $rule->record_report(
-                                    $ruleid,
-                                    $context->get_userid(),
-                                    $context->get_courseid(),
-                                    $action->get_id(),
-                                    $parameters,
-                                    $timeaccess
-                                );
+                                $rule->set_launched($context);
                             }
-                            $rule->set_launched($context);
                         }
+                        $transaction->allow_commit();
+                    } catch (\Throwable $e) {
+                        self::rollback($transaction, $ruleid, $e);
                     }
-                    $transaction->allow_commit();
                 }
             } else {
                 $contextcourse = \context_course::instance($context->get_courseid());
@@ -151,70 +155,31 @@ class notificationsagent_engine {
                     $result = $rule->evaluate($context);
                     if ($result) {
                         $transaction = $DB->start_delegated_transaction();
-                        $launched = $rule->get_launched($context);
-                        $usertimesfired = is_null($launched) ? rule::MINIMUM_EXECUTION : ++$launched->timesfired;
-                        $context->set_usertimesfired($usertimesfired);
-                        $actions = $rule->get_actions();
-                        foreach ($actions as $action) {
-                            $actionparams = json_decode($action->get_parameters(), true);
-                            $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
-                            // If the action has a specific user, send the action only to that user.
-                            // otherwise, send the action for each user.
-                            if (
-                                    $hasuser
-                                    && !has_capability('local/notificationsagent:managecourserule', $contextcourse, $hasuser)
-                            ) {
+                        try {
+                            $launched = $rule->get_launched($context);
+                            $usertimesfired = is_null($launched) ? rule::MINIMUM_EXECUTION : ++$launched->timesfired;
+                            $context->set_usertimesfired($usertimesfired);
+                            $actions = $rule->get_actions();
+                            foreach ($actions as $action) {
+                                $actionparams = json_decode($action->get_parameters(), true);
+                                $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
+                                // If the action has a specific user, send the action only to that user.
+                                // otherwise, send the action for each user.
                                 if (
-                                        ($context->get_userid() == notificationsagent::GENERIC_USERID)
-                                        || ($context->get_userid() == $hasuser)
+                                        $hasuser
+                                        && !has_capability('local/notificationsagent:managecourserule', $contextcourse, $hasuser)
                                 ) {
-                                    $context->set_userid($hasuser);
-                                } else {
-                                    continue;
-                                }
-                            }
-
-                            if ($action->is_send_once($context->get_userid())) {
-                                $parameters = $rule->replace_placeholders(
-                                    $context,
-                                    $action->get_parameters_placeholders(),
-                                );
-                                $result = $action->execute_action($context, $parameters);
-                                if (!$result) {
-                                    $parameters = helper::set_error($parameters);
-                                }
-                                $rule->record_report(
-                                    $ruleid,
-                                    $context->get_userid() == notificationsagent::GENERIC_USERID ? get_admin()->id
-                                                : $context->get_userid(),
-                                    $context->get_courseid(),
-                                    $action->get_id(),
-                                    $parameters,
-                                    $timeaccess
-                                );
-                                $rule->set_launched($context);
-                            } else {
-                                $coursecontext = \context_course::instance($context->get_courseid());
-                                $users = notificationsagent::get_usersbycourse($coursecontext);
-                                $rule->set_launched($context);
-                                foreach ($users as $user) {
-                                    $context->set_userid($user->id);
-                                    $actionparams = json_decode($action->get_parameters(), true);
-                                    $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
-
-                                    // If the action has a specific user, send the action only to that user.
-                                    // otherwise, send the action for each user.
                                     if (
-                                            $hasuser
-                                            &&
-                                            !has_capability('local/notificationsagent:managecourserule', $contextcourse, $hasuser)
+                                            ($context->get_userid() == notificationsagent::GENERIC_USERID)
+                                            || ($context->get_userid() == $hasuser)
                                     ) {
-                                        if ($context->get_userid() == $hasuser) {
-                                            $context->set_userid($hasuser);
-                                        } else {
-                                            continue;
-                                        }
+                                        $context->set_userid($hasuser);
+                                    } else {
+                                        continue;
                                     }
+                                }
+
+                                if ($action->is_send_once($context->get_userid())) {
                                     $parameters = $rule->replace_placeholders(
                                         $context,
                                         $action->get_parameters_placeholders(),
@@ -225,19 +190,80 @@ class notificationsagent_engine {
                                     }
                                     $rule->record_report(
                                         $ruleid,
-                                        $context->get_userid(),
+                                        $context->get_userid() == notificationsagent::GENERIC_USERID ? get_admin()->id
+                                                    : $context->get_userid(),
                                         $context->get_courseid(),
                                         $action->get_id(),
                                         $parameters,
                                         $timeaccess
                                     );
+                                    $rule->set_launched($context);
+                                } else {
+                                    $coursecontext = \context_course::instance($context->get_courseid());
+                                    $users = notificationsagent::get_usersbycourse($coursecontext);
+                                    $rule->set_launched($context);
+                                    foreach ($users as $user) {
+                                        $context->set_userid($user->id);
+                                        $actionparams = json_decode($action->get_parameters(), true);
+                                        $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
+
+                                        // If the action has a specific user, send the action only to that user.
+                                        // otherwise, send the action for each user.
+                                        if (
+                                            $hasuser
+                                            &&
+                                            !has_capability('local/notificationsagent:managecourserule', $contextcourse, $hasuser)
+                                        ) {
+                                            if ($context->get_userid() == $hasuser) {
+                                                $context->set_userid($hasuser);
+                                            } else {
+                                                continue;
+                                            }
+                                        }
+                                        $parameters = $rule->replace_placeholders(
+                                            $context,
+                                            $action->get_parameters_placeholders(),
+                                        );
+                                        $result = $action->execute_action($context, $parameters);
+                                        if (!$result) {
+                                            $parameters = helper::set_error($parameters);
+                                        }
+                                        $rule->record_report(
+                                            $ruleid,
+                                            $context->get_userid(),
+                                            $context->get_courseid(),
+                                            $action->get_id(),
+                                            $parameters,
+                                            $timeaccess
+                                        );
+                                    }
                                 }
                             }
+                            $transaction->allow_commit();
+                        } catch (\Throwable $e) {
+                            self::rollback($transaction, $ruleid, $e);
                         }
-                        $transaction->allow_commit();
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Undo a rule's half-run and pass the failure on.
+     *
+     * {@see rule::set_launched()} writes the shared launched cache as it goes, before the transaction
+     * commits; that entry is dropped here, so the next reader reloads the counts the rollback restored
+     * instead of skipping the user with nothing sent.
+     *
+     * @param \moodle_transaction $transaction Transaction of the failed run
+     * @param int $ruleid Rule that failed
+     * @param \Throwable $e What the run threw
+     * @return void
+     * @throws \Throwable Always: the caller decides what a failed rule means
+     */
+    private static function rollback(\moodle_transaction $transaction, int $ruleid, \Throwable $e): void {
+        \cache::make('local_notificationsagent', 'launched')->delete($ruleid);
+        $transaction->rollback($e);
     }
 }

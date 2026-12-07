@@ -37,12 +37,16 @@ namespace notificationscondition_calendareventto\task;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_calendareventto\calendareventto;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for the calendareventto crontask condition plugin.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_calendareventto\task\calendareventto_crontask::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class calendareventto_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -118,11 +122,8 @@ final class calendareventto_crontask_test extends \advanced_testcase {
      *
      * @param int $date
      * @param int $user
-     *
-     * @covers       \notificationscondition_calendareventto\task\calendareventto_crontask::execute
-     * @covers       \local_notificationsagent\helper\helper::custom_mtrace
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($date, $user): void {
         global $DB, $USER;
         $pluginname = calendareventto::NAME;
@@ -179,7 +180,6 @@ final class calendareventto_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_calendareventto\task\calendareventto_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

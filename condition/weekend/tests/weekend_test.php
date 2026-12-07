@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the weekend condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_weekend\weekend::class)]
+#[Group('notificationsagent')]
 final class weekend_test extends \advanced_testcase {
     /**
      * @var rule
@@ -121,11 +124,8 @@ final class weekend_test extends \advanced_testcase {
      * @param bool $usecache
      * @param bool $complementary
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_weekend\weekend::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $complementary, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -166,8 +166,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_weekend\weekend::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -175,8 +173,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_weekend\weekend::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -184,8 +180,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test get elements.s
-     *
-     * @covers \notificationscondition_weekend\weekend::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -193,12 +187,10 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_weekend\weekend::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
@@ -206,15 +198,13 @@ final class weekend_test extends \advanced_testcase {
     /**
      * Test weeekend estimate next time
      *
-     * @covers       \notificationscondition_weekend\weekend::estimate_next_time
-     * @dataProvider dataweekend
-     *
      * @param int $timeaccess
      * @param int $expected
      * @param int $complementary
      *
      * @return void
      */
+    #[DataProvider('dataweekend')]
     public function test_estimatenexttime($timeaccess, $expected, $complementary): void {
         $this->mock_clock_with_frozen($timeaccess);
         // Saturday, Sunday configuration.
@@ -247,8 +237,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_weekend\weekend::get_cmid
      */
     public function test_getcmid(): void {
         // Test estimate next time.
@@ -257,8 +245,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_weekend\weekend::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -269,8 +255,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_weekend\weekend::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -284,8 +268,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_weekend\weekend::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = 0;
@@ -299,8 +281,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_weekend\weekend::process_markups
      */
     public function test_processmarkups(): void {
         $content = [];
@@ -313,10 +293,8 @@ final class weekend_test extends \advanced_testcase {
      *
      * @param int $time time
      * @param bool $expected expected
-     *
-     * @dataProvider dataproviderwe
-     * @covers       \notificationscondition_weekend\weekend::is_weekend
      */
+    #[DataProvider('dataproviderwe')]
     public function test_isweekend(int $time, bool $expected): void {
         set_config('calendar_weekend', 65);
         $this->assertSame($expected, weekend::is_weekend($time));
@@ -337,8 +315,6 @@ final class weekend_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_weekend\weekend::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -367,7 +343,6 @@ final class weekend_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationscondition_weekend\weekend::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);

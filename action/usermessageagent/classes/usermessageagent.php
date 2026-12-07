@@ -98,7 +98,7 @@ class usermessageagent extends notificationactionplugin {
         $enrolledusers = [];
 
         // Only is template.
-        if ($this->rule->template == rule::TEMPLATE_TYPE ) {
+        if ($this->rule->template == rule::TEMPLATE_TYPE) {
             $listusers['0'] = 'UUUU';
         } else {
             if (has_capability('local/notificationsagent:managecourserule', $context)) {
@@ -168,12 +168,49 @@ class usermessageagent extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
+     * @param int|null $userid User to check; null for the current user.
      *
      * @return bool
      */
-    public function check_capability($context) {
-        return has_capability('notificationsaction/usermessageagent:usermessageagent', $context)
-                && has_capability('moodle/site:sendmessage', $context);
+    public function check_capability($context, $userid = null) {
+        return has_capability('notificationsaction/usermessageagent:usermessageagent', $context, $userid)
+                && has_capability('moodle/site:sendmessage', $context, $userid);
+    }
+
+    /**
+     * Validation subplugin: on a save, the recipient is one the user picker offers the saver (any
+     * user enrolled in the course for a holder of managecourserule, else the saver alone, who needs
+     * manageownrule).
+     *
+     * @param int $courseid Course id
+     * @param array $array The array to be modified by reference. If is null, validation is not being called from the form
+     *                                  and return directly
+     * @param bool $onlyverifysiteid Default false. If true, only SITEID is verified
+     *
+     * @return bool|string
+     */
+    public function validation($courseid, &$array = null, $onlyverifysiteid = false) {
+        global $USER;
+
+        $validation = parent::validation($courseid, $array, $onlyverifysiteid);
+        if ($validation === 'break' || !$validation || $onlyverifysiteid || is_null($array)) {
+            return $validation;
+        }
+
+        $data = json_decode($this->get_parameters() ?? '', true);
+        $userid = (int) ($data[self::UI_USER] ?? 0);
+        $context = \context_course::instance($courseid);
+        if (has_capability('local/notificationsagent:managecourserule', $context)) {
+            $allowed = $userid > 0 && is_enrolled($context, $userid);
+        } else {
+            $allowed = $userid === (int) $USER->id && has_capability('local/notificationsagent:manageownrule', $context);
+        }
+        if (!$allowed) {
+            $array[$this->get_name_ui(self::UI_USER)] = get_string('editrule_required_error', 'local_notificationsagent');
+            return false;
+        }
+
+        return $validation;
     }
 
     /**
@@ -241,9 +278,17 @@ class usermessageagent extends notificationactionplugin {
     public function execute_action($context, $params) {
         // Send notification to a particular user enrolled on the received course in the event.
         $placeholdershuman = json_decode($params);
+        $userto = (int) ($placeholdershuman->{self::UI_USER} ?? 0);
+        $coursecontext = \context_course::instance((int) $context->get_courseid(), IGNORE_MISSING);
+        if (
+            !$this->owner_may_execute($context)
+            || !$coursecontext
+            || !is_enrolled($coursecontext, $userto, '', true)
+        ) {
+            return false;
+        }
         $sendmessage = notificationactionplugin::get_message_by_timesfired($context, $placeholdershuman->{self::UI_MESSAGE});
         $userfrom = $context->get_rule()->get_createdby();
-        $userto = $placeholdershuman->{self::UI_USER};
         $message = new \core\message\message();
         $message->component = 'notificationsaction_usermessageagent'; // Your plugin's name.
         $message->name = 'particular_message'; // Your notification name from message.php.
@@ -324,6 +369,19 @@ class usermessageagent extends notificationactionplugin {
      * @return bool|void False if restore is not required
      */
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
-        return false;
+        global $DB;
+
+        // The recipient is the restore's mapping of the old user, or nobody (0): an old id kept as it is would
+        // name whoever has that id on this site. With nobody, validation() fails and the rule stays paused.
+        $parameters = json_decode($this->get_parameters() ?? '');
+        if (!is_object($parameters)) {
+            return false;
+        }
+        $rec = \restore_dbops::get_backup_ids_record($restoreid, 'user', (int) ($parameters->{self::UI_USER} ?? 0));
+        $parameters->{self::UI_USER} = $rec && $rec->newitemid ? (int) $rec->newitemid : 0;
+        $DB->set_field('notificationsagent_action', 'parameters', json_encode($parameters), ['id' => $this->get_id()]);
+        $this->set_parameters(json_encode($parameters));
+
+        return true;
     }
 }

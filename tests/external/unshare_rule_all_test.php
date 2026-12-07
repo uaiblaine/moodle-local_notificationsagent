@@ -37,14 +37,17 @@ namespace local_notificationsagent\external;
 use local_notificationsagent\rule;
 use external_api;
 use external_single_structure;
-
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Testing external share rule
- *
- * @group notificationsagent
- * @runTestsInSeparateProcesses
  */
+#[CoversClass(\local_notificationsagent\external\unshare_rule_all::class)]
+#[Group('notificationsagent')]
+#[RunTestsInSeparateProcesses]
 final class unshare_rule_all_test extends \advanced_testcase {
     /**
      * @var rule
@@ -129,17 +132,13 @@ final class unshare_rule_all_test extends \advanced_testcase {
     /**
      *  Testing execute share rule
      *
-     * @covers       \local_notificationsagent\external\unshare_rule_all::execute
-     * @covers       \local_notificationsagent\external\unshare_rule_all::execute_returns
-     * @covers       \local_notificationsagent\external\unshare_rule_all::execute_parameters
-     * @dataProvider dataprovider
-     *
      * @param int $user
      * @param int $useinstance
      * @param string $expected
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($user, $useinstance, $expected): void {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
@@ -179,6 +178,8 @@ final class unshare_rule_all_test extends \advanced_testcase {
         $actionid = $DB->insert_record('notificationsagent_action', $objdb);
         $this->assertIsNumeric($actionid);
 
+        // The owner offered the rule; only an offered rule is reviewed.
+        $DB->set_field('notificationsagent_rule', 'shared', \local_notificationsagent\rule::SHARED_RULE, ['id' => $ruleid]);
         $instance = self::$rule::create_instance($ruleid);
         try {
             $result = unshare_rule_all::execute(
@@ -203,7 +204,7 @@ final class unshare_rule_all_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance'],
+                'No instance' => [1, 0, 'nopermissions'],
                 'Permissions' => [2, 1, ''],
                 'No Permissions' => [0, 1, 'nopermissions'],
         ];

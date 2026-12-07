@@ -37,7 +37,7 @@ body.path-local-notificationsagent .mform .form-group[id^="fgroup_id_new"][id$="
     padding-top: 1rem;
 }
 
-body.path-local-notificationsagent .mform .form-inline .form-group .custom-select {
+body.path-local-notificationsagent .mform .form-inline .form-group .form-select {
     width: 100%;
 }
 body.path-local-notificationsagent [role="main"] > .d-flex > div.card {
@@ -220,19 +220,15 @@ body.path-local-notificationsagent #assignTemplateModal .listitem-category .list
     margin-bottom: 1rem;
 }
 
-body.path-local-notificationsagent #assignTemplateModal .custom-checkbox .custom-control-label {
+body.path-local-notificationsagent #assignTemplateModal .form-check .form-check-label {
     cursor: pointer;
 }
 
-body.path-local-notificationsagent #assignTemplateModal .custom-checkbox .custom-control-label::before {
-    border-radius: 0.25rem;
-}
-
-body.path-local-notificationsagent #assignTemplateModal [data-toggle="collapse"] {
+body.path-local-notificationsagent #assignTemplateModal [data-bs-toggle="collapse"] {
     cursor: pointer;
 }
 
-body.path-local-notificationsagent #assignTemplateModal [data-toggle="collapse"][aria-expanded="true"] i.fa-angle-down:before {
+body.path-local-notificationsagent #assignTemplateModal [data-bs-toggle="collapse"][aria-expanded="true"] i.fa-angle-down:before {
     content: "\f106";
 }
 

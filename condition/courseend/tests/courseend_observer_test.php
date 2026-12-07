@@ -37,12 +37,15 @@ namespace notificationscondition_courseend;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the courseend observer.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_courseend_observer::class)]
+#[Group('notificationsagent')]
 final class courseend_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -97,14 +100,14 @@ final class courseend_observer_test extends \advanced_testcase {
     }
 
     /**
+     * A new course end date writes the condition's cache and trigger rows for the rule's owner, or
+     * for every user (GENERIC_USERID) when the owner is the admin.
+     *
      * @param $time
      *
      * @return void
-     * @covers       \notificationscondition_courseend_observer::course_updated
-     *
-     * @dataProvider dataprovider
      */
-
+    #[DataProvider('dataprovider')]
     public function test_course_updated($time, $user): void {
         global $DB, $USER;
         $frozen = self::COURSE_DATEEND;

@@ -45,4 +45,3 @@ $string['subtype'] = 'weekend';
 $string['weekend_crontask'] = 'weekend cron task';
 $string['weekendtag'] = 'Asteburu';
 $string['weekendtext'] = 'Asteburua dad ({$a->weekend})';
-

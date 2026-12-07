@@ -37,13 +37,17 @@ namespace local_notificationsagent\external;
 use local_notificationsagent\rule;
 use external_api;
 use local_notificationsagent\external\update_rule_share;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Testing external update rule share
- *
- * @group notificationsagent
- * @runTestsInSeparateProcesses
  */
+#[CoversClass(\local_notificationsagent\external\update_rule_share::class)]
+#[Group('notificationsagent')]
+#[RunTestsInSeparateProcesses]
 final class update_rule_share_test extends \advanced_testcase {
     /**
      * @var rule
@@ -127,11 +131,6 @@ final class update_rule_share_test extends \advanced_testcase {
     /**
      *     * Testing execute udpate rule share
      *
-     * @covers       \local_notificationsagent\external\update_rule_share::execute
-     * @covers       \local_notificationsagent\external\update_rule_share::execute_returns
-     * @covers       \local_notificationsagent\external\update_rule_share::execute_parameters
-     * @dataProvider dataprovider
-     *
      * @param int $user
      * @param int $useinstance
      * @param string $expected
@@ -139,6 +138,7 @@ final class update_rule_share_test extends \advanced_testcase {
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($user, $useinstance, $expected, $status): void {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
@@ -204,7 +204,7 @@ final class update_rule_share_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance', rule::SHARED_RULE],
+                'No instance' => [1, 0, 'nopermissions', rule::SHARED_RULE],
                 'Permissions shared' => [2, 1, '', rule::SHARED_RULE],
                 'Permissions no shared' => [2, 1, '', rule::UNSHARED_RULE],
                 'No Permissions' => [0, 1, 'nopermissions', rule::SHARED_RULE],

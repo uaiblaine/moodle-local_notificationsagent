@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_activityavailable\activityavailable;
 use local_notificationsagent\form\editrule_form;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the activityavailable.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activityavailable\activityavailable::class)]
+#[Group('notificationsagent')]
 final class activityavailable_test extends \advanced_testcase {
     /**
      * @var rule
@@ -125,11 +128,8 @@ final class activityavailable_test extends \advanced_testcase {
      * @param string $conditionjson
      * @param int $visible
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_activityavailable\activityavailable::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate(string $conditionjson, int $visible, bool $expected): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
         $cmtestaa = $quizgenerator->create_instance([
@@ -170,8 +170,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -179,8 +177,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -188,8 +184,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -197,21 +191,16 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test estimate next time
-     *
-     * @covers       \notificationscondition_activityavailable\activityavailable::estimate_next_time
-     * @dataProvider dataestimate
      *
      * @param string $conditionjson
      * @param int $complementary
@@ -220,6 +209,7 @@ final class activityavailable_test extends \advanced_testcase {
      * @return void
      * @throws \coding_exception
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($conditionjson, $complementary, $expected): void {
         $this->mock_clock_with_frozen(1704099600);
         $quizgen = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -235,7 +225,6 @@ final class activityavailable_test extends \advanced_testcase {
         $result = self::$subplugin->estimate_next_time(self::$context);
 
         $this->assertEquals($expected, $result);
-
     }
 
     /**
@@ -266,8 +255,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -278,8 +265,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -293,8 +278,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -309,8 +292,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -329,8 +310,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_activityavailable\activityavailable::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -357,8 +336,6 @@ final class activityavailable_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activityavailable\activityavailable::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

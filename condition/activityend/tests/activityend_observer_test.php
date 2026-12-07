@@ -39,12 +39,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_activityend\activityend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing activityend observer
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activityend_observer::class)]
+#[Group('notificationsagent')]
 final class activityend_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -98,7 +101,7 @@ final class activityend_observer_test extends \advanced_testcase {
         );
 
         $role = 'student';
-        $arguments = $this->getProvidedData();
+        $arguments = $this->providedData();
         foreach ($arguments as $key => $value) {
             $$key = $value;
         }
@@ -111,10 +114,8 @@ final class activityend_observer_test extends \advanced_testcase {
      * @return void
      * @throws \coding_exception
      * @throws \dml_exception
-     * @covers       \notificationscondition_activityend_observer::course_module_updated
-     * @dataProvider dataprovidercoursemoduleupdated
      */
-
+    #[DataProvider('dataprovidercoursemoduleupdated')]
     public function test_course_module_updated($role): void {
         global $DB, $USER;
 
@@ -177,7 +178,6 @@ final class activityend_observer_test extends \advanced_testcase {
         $this->assertEquals(self::$course->id, $trigger->courseid);
         $this->assertEquals(self::$rule->get_id(), $trigger->ruleid);
         $this->assertEquals($expected, $trigger->userid);
-
     }
 
     /**

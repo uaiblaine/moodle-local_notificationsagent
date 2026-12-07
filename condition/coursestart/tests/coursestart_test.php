@@ -40,12 +40,16 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
 use local_notificationsagent\helper\test\mock_base_logger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for the notificationscondition_coursestart plugin.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_coursestart\coursestart::class)]
+#[CoversClass(\notificationscondition_courseend\courseend::class)]
+#[Group('notificationsagent')]
 final class coursestart_test extends \advanced_testcase {
     /**
      * @var rule
@@ -118,17 +122,15 @@ final class coursestart_test extends \advanced_testcase {
     /**
      * Test evaluate function.
      *
-     * @dataProvider dataprovider
-     *
      * @param int $timeaccess The access time.
      * @param bool $usecache Whether to use cache or not.
      * @param string $param The parameters.
      * @param array $complementary The complementary array.
      * @param bool $expected The expected result.
-     * @covers       \notificationscondition_coursestart\coursestart::evaluate
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $param, $complementary, $expected): void {
         self::$context->set_params($param);
         self::$context->set_timeaccess($timeaccess);
@@ -172,8 +174,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      *  Test get subtype function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame('coursestart', self::$subplugin->get_subtype());
@@ -181,8 +181,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test is generic function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -190,8 +188,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test get elements function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -199,20 +195,16 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test check capability function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::get_cmid
      */
     public function test_getcmid(): void {
         $this->assertNull(self::$subplugin->get_cmid(self::$context));
@@ -224,10 +216,8 @@ final class coursestart_test extends \advanced_testcase {
      * @param int $timeaccess The access time.
      * @param array $complementary The complementary array.
      * @param string $param The parameters.
-     *
-     * @covers       \notificationscondition_coursestart\coursestart::estimate_next_time
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_estimatenexttime($timeaccess, $complementary, $param): void {
         $frozen = self::COURSE_DATEEND;
         $this->mock_clock_with_frozen($frozen);
@@ -263,13 +253,10 @@ final class coursestart_test extends \advanced_testcase {
                 self::assertNull(self::$subplugin->estimate_next_time(self::$context));
             }
         }
-
     }
 
     /**
      * Data provider for test_estimatenexttime.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::datacourse
      */
     public static function datacourse() {
         return [
@@ -282,8 +269,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test get title function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -294,8 +279,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test get description function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -309,8 +292,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test process markups function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::process_markups
      */
     public function test_processmarkups(): void {
         $time = self::$coursetest->enddate;
@@ -329,8 +310,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test get ui function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -367,8 +346,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test set default function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -412,8 +389,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test convert parameters function.
-     *
-     * @covers \notificationscondition_coursestart\coursestart::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -432,7 +407,6 @@ final class coursestart_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationscondition_coursestart\coursestart::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);
@@ -441,8 +415,6 @@ final class coursestart_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_courseend\courseend::validation
      */
     public function test_validation(): void {
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));

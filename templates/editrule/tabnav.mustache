@@ -39,6 +39,8 @@
     * none
 
     Context variables required for this template:
+    * panes - Whether the page renders the tab panes the tabs control (the rule form does, through
+      editrule_form::start_tabpane()); aria-controls is written only then, since it must name an element on the page
     * tabs - List of tabs
         * name - Tab name, used to build the ids
         * label - Tab label
@@ -56,7 +58,7 @@
 <nav>
     <div class="nav nav-tabs mb-3" id="nav-tab" role="tablist">
         {{#tabs}}
-            <a class="nav-item nav-link{{#active}} active{{/active}}" id="nav-{{name}}-tab" data-toggle="tab" href="#nav-{{name}}" role="tab" aria-controls="nav-{{name}}" aria-selected="false">{{{label}}}</a>
+            <a class="nav-item nav-link{{#active}} active{{/active}}" id="nav-{{name}}-tab" data-bs-toggle="tab" href="#nav-{{name}}" role="tab"{{#panes}} aria-controls="nav-{{name}}"{{/panes}} aria-selected="false">{{{label}}}</a>
         {{/tabs}}
     </div>
 </nav>

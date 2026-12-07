@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use notificationscondition_activitylastsend\activitylastsend;
 use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Activitylastsend_test class.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitylastsend\activitylastsend::class)]
+#[Group('notificationsagent')]
 final class activitylastsend_test extends \advanced_testcase {
     /**
      * @var rule
@@ -135,11 +138,8 @@ final class activitylastsend_test extends \advanced_testcase {
      * @param int $timeaccess
      * @param string $param
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_activitylastsend\activitylastsend::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $param, $expected): void {
         global $DB;
         self::$context->set_params($param);
@@ -174,8 +174,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test get_subtype.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -183,8 +181,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -192,8 +188,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -201,12 +195,10 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
@@ -218,10 +210,8 @@ final class activitylastsend_test extends \advanced_testcase {
      * @param string $param
      * @param int $complementary
      * @param bool $completion
-     *
-     * @covers       \notificationscondition_activitylastsend\activitylastsend::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $param, $complementary, $completion): void {
         $this->mock_clock_with_frozen(1704099600);
         // Test estimate next time.
@@ -288,8 +278,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -300,8 +288,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -319,8 +305,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -344,8 +328,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -384,8 +366,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test set default.
-     *
-     * @covers \notificationscondition_activitylastsend\activitylastsend::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -436,9 +416,8 @@ final class activitylastsend_test extends \advanced_testcase {
      * @throws \coding_exception
      * @throws \file_exception
      * @throws \stored_file_creation_exception
-     * @covers       \notificationscondition_activitylastsend\activitylastsend::get_cmidfiles
-     * @dataProvider dataprovidercmifiles
      */
+    #[DataProvider('dataprovidercmifiles')]
     public function test_get_cmidfiles($fileuploadtime, $crontimestarted): void {
         $assgigngenerator = self::getDataGenerator()->get_plugin_generator('mod_assign');
         $assigncm = $assgigngenerator->create_instance([
@@ -492,8 +471,6 @@ final class activitylastsend_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activitylastsend\activitylastsend::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

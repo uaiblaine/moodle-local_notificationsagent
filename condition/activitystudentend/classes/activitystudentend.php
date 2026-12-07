@@ -314,25 +314,32 @@ class activitystudentend extends notificationconditionplugin {
             return $stored;
         }
 
-        $query = "SELECT timecreated
+        // The event name's backslashes travel as parameters: MySQL and MariaDB read a backslash in a
+        // string literal as an escape, so a literal '\mod_' would never match there.
+        $eventname = $DB->sql_concat(':eventprefix', 'mm.name', ':eventsuffix');
+        $query = "SELECT mlsl.timecreated
                 FROM {logstore_standard_log} mlsl
                 JOIN {course_modules} mcm ON mcm.id = mlsl.contextinstanceid
                  AND mlsl.courseid = :courseid
                  AND mlsl.contextinstanceid = :cmid
                  AND mlsl.userid = :userid
                 JOIN {modules} mm ON mcm.module = mm.id
-               WHERE eventname = CONCAT('\\mod_',mm.name,'\\event\\course_module_viewed')
-            ORDER BY timecreated
-               LIMIT 1";
+               WHERE mlsl.eventname = {$eventname}
+            ORDER BY mlsl.timecreated";
 
-        $result = $DB->get_record_sql(
+        $records = $DB->get_records_sql(
             $query,
             [
                 'courseid' => $courseid,
                 'userid' => $userid,
                 'cmid' => $cmid,
-            ]
+                'eventprefix' => '\\mod_',
+                'eventsuffix' => '\\event\\course_module_viewed',
+            ],
+            0,
+            1
         );
+        $result = reset($records);
 
         if (!$result) {
             // Negative cache: avoid repeating logstore queries for users without access.

@@ -33,38 +33,20 @@
  */
 
 require(__DIR__ . '/../../config.php');
-require_once(__DIR__ ."/../../lib/modinfolib.php");
-require_once(__DIR__ ."/lib.php");
+require_once(__DIR__ . "/../../lib/modinfolib.php");
+require_once(__DIR__ . "/lib.php");
 
 use local_notificationsagent\rule;
 use local_notificationsagent\notificationplugin;
 
-require_login();
-
 $courseidparam = optional_param('courseid', 0, PARAM_INT);
 
-if ($courseidparam) {
-    $course = $DB->get_record('course', ['id' => $courseidparam], '*', MUST_EXIST);
-    $PAGE->set_course($course);
-    $context = $PAGE->context;
-} else {
-    $context = context_system::instance();
-    $PAGE->set_context($context);
-}
+$course = $courseidparam ? $DB->get_record('course', ['id' => $courseidparam], '*', MUST_EXIST) : get_site();
+require_login($course, false);
 
 $courseid = $COURSE->id;
-
 $context = context_course::instance($courseid);
-if (get_config('local_notificationsagent', 'disable_user_use')) {
-    if (!has_capability('local/notificationsagent:managecourserule', $context)) {
-        throw new \moodle_exception(
-            'nopermissions',
-            '',
-            '',
-            get_capability_string('local/notificationsagent:managecourserule')
-        );
-    }
-}
+rule::require_use_allowed($context);
 
 $PAGE->set_url(new moodle_url('/local/notificationsagent/assign.php', ['courseid' => $courseid]));
 $PAGE->set_pagelayout('admin');

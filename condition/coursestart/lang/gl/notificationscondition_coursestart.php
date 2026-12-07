@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['conditiontext'] = 'Pasaron [TTTT] dende o comezo do curso.';
@@ -44,4 +43,3 @@ $string['modname'] = 'coursestart';
 $string['pluginname'] = 'Condición relativa á data de inicio do curso';
 $string['privacy:metadata'] = 'O plugin coursestart non almacena ningún dato persoal.';
 $string['subtype'] = 'coursestart';
-

@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['conditiontext'] = 'Igaro da [TTTT] ikastaroan lehenengo saioa hasi zenetik.';
@@ -44,5 +43,3 @@ $string['pluginname'] = 'Ikastaroan lehen saioa dataren arabera egindako baldint
 $string['privacy:metadata'] = 'sessionstart pluginak ez du datu pertsonalik gordetzen.';
 $string['sessionstart_crontask'] = 'saioa_hasi cron-lan';
 $string['subtype'] = 'sessionstart';
-
-

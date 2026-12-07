@@ -35,7 +35,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_notificationsagent';
-$plugin->release = '0.6.5';
-$plugin->version = 2026100201;
-$plugin->requires = 2024042200; // Moodle 4.4.0
+$plugin->release = '0.6.5+uai.1';
+$plugin->version = 2026120602;
+$plugin->requires = 2026100500;
+$plugin->supported = [503, 503];
 $plugin->maturity = MATURITY_BETA;

@@ -43,4 +43,3 @@ $string['pluginname'] = 'Condició: data relativa a l\'últim accés al curs';
 $string['privacy:metadata'] = 'El plugin sessionend no emmagatzema cap dada personal.';
 $string['sessionend_crontask'] = 'sessionend cron task';
 $string['subtype'] = 'sessionend';
-

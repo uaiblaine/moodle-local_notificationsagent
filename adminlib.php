@@ -96,6 +96,9 @@ class notificationsagent_admin_page_manage_notificationsagent_plugins extends ad
     }
 }
 
+// The page and its plugin manager stay together, as core's mod/assign/adminlib.php keeps its pair.
+// phpcs:disable PSR1.Classes.ClassDeclaration.MultipleClasses
+
 /**
  * Class that handles the display and configuration of the list of submission plugins.
  *
@@ -282,18 +285,6 @@ class notificationsagent_plugin_manager {
     }
 
     /**
-     * Check this user has permission to edit the list of installed plugins
-     *
-     * @return None
-     */
-    private function check_permissions() {
-        // Check permissions.
-        require_login();
-        $systemcontext = context_system::instance();
-        require_capability('moodle/site:config', $systemcontext);
-    }
-
-    /**
      * Hide this plugin.
      *
      * @param string $plugin - The plugin to hide
@@ -369,6 +360,9 @@ class notificationsagent_plugin_manager {
     /**
      * This is the entry point for this controller class.
      *
+     * Its one caller, adminmanageplugins.php, decides who may use it (require_admin(), and the session key
+     * for an action on a plugin) before it builds the controller.
+     *
      * @param string $action - The action to perform
      * @param string $plugin - Optional name of a plugin type to perform the action on
      *
@@ -378,8 +372,6 @@ class notificationsagent_plugin_manager {
         if ($action == null) {
             $action = 'view';
         }
-
-        $this->check_permissions();
 
         // Process.
         if ($action == 'hide' && $plugin != null) {

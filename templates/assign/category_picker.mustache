@@ -45,6 +45,7 @@
     {
         "categories": [
             {
+                "listitem": true,
                 "id": 1,
                 "name": "Category",
                 "parentid": 0,
@@ -61,9 +62,9 @@
 <div class="course-category-listing">
     <div class="header-listing">
         <div class="d-flex">
-            <div class="custom-control custom-checkbox mr-1">
-                <input id="course-category-select-all" type="checkbox" class="custom-control-input">
-                <label class="custom-control-label" for="course-category-select-all"></label>
+            <div class="form-check me-1">
+                <input id="course-category-select-all" type="checkbox" class="form-check-input">
+                <label class="form-check-label" for="course-category-select-all"></label>
             </div>
             <div class="col px-0 d-flex">
                 <div class="header-categoryname">{{#str}}name, core{{/str}}</div>
@@ -74,7 +75,7 @@
         </div>
     </div>
     <div class="category-listing">
-        <ul id="category-listing-content-0" class="m-0 pl-0">
+        <ul id="category-listing-content-0" class="m-0 ps-0">
             {{#categories}}
                 {{> local_notificationsagent/assign/category_item }}
             {{/categories}}

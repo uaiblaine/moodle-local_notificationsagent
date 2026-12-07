@@ -266,7 +266,9 @@ class usergroupadd extends notificationconditionplugin {
 
         $data = json_decode($this->get_parameters(), true);
 
-        if (!groups_group_exists($data[self::UI_ACTIVITY])) {
+        // The picker lists only the course's groups, so a group of another course is refused.
+        $group = groups_get_group((int) ($data[self::UI_ACTIVITY] ?? 0));
+        if (!$group || (int) $group->courseid !== (int) $courseid) {
             $array[$this->get_name_ui(self::UI_ACTIVITY)] = get_string('editrule_required_error', 'local_notificationsagent');
             return $validation = false;
         }
@@ -285,6 +287,25 @@ class usergroupadd extends notificationconditionplugin {
      * @return bool False if restore is not required
      */
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
-        return false;
+        global $DB;
+
+        // A group the restore did not bring keeps its old id, which {@see self::validation()} accepts only for a
+        // group of this course (a restore into the same course); the restore pauses the rule otherwise.
+        $oldgroupid = (int) (json_decode($this->get_parameters() ?? '')->{self::UI_ACTIVITY} ?? 0);
+        if (!$oldgroupid) {
+            return false;
+        }
+        $rec = \restore_dbops::get_backup_ids_record($restoreid, 'group', $oldgroupid);
+        if (!$rec || !$rec->newitemid) {
+            return false;
+        }
+
+        $DB->update_record('notificationsagent_condition', (object) [
+            'id' => $this->get_id(),
+            'parameters' => json_encode([self::UI_ACTIVITY => (int) $rec->newitemid]),
+            'cmid' => (int) $rec->newitemid,
+        ]);
+        notificationsagent::invalidate_conditions_cache();
+        return true;
     }
 }

@@ -37,12 +37,15 @@ namespace notificationscondition_calendarstart;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Calendar start observer test
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_calendarstart_observer::class)]
+#[Group('notificationsagent')]
 final class calendarstart_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -114,15 +117,15 @@ final class calendarstart_observer_test extends \advanced_testcase {
     }
 
     /**
+     * An updated calendar event writes the condition's cache and trigger rows for the rule's owner, or
+     * for every user (GENERIC_USERID) when the owner is the admin.
+     *
      * @param $time
      * @param $radio
      *
      * @return void
-     * @covers       \notificationscondition_calendarstart_observer::calendar_updated
-     *
-     * @dataProvider dataprovider
      */
-
+    #[DataProvider('dataprovider')]
     public function test_calendar_updated($time, $radio, $user): void {
         global $DB, $USER;
 
@@ -204,12 +207,12 @@ final class calendarstart_observer_test extends \advanced_testcase {
     }
 
     /**
+     * Deleting the calendar event a condition names pauses the rule.
+     *
      * @return void
      * @throws \coding_exception
      * @throws \dml_exception
-     * @covers       \notificationscondition_calendarstart_observer::calendar_event_deleted
      */
-
     public function test_calendar_event_deleted(): void {
         global $DB;
         $frozen = self::COURSE_DATESTART;

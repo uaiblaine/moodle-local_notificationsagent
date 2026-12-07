@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the weekdays condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_weekdays\weekdays::class)]
+#[Group('notificationsagent')]
 final class weekdays_test extends \advanced_testcase {
     /**
      * @var rule
@@ -117,11 +120,8 @@ final class weekdays_test extends \advanced_testcase {
      * @param int $timeaccess
      * @param string $params
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_weekdays\weekdays::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $params, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_params($params);
@@ -148,8 +148,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -157,8 +155,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -166,8 +162,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -175,22 +169,16 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test weeekend estimate next time
-     *
-     * @covers       \notificationscondition_weekdays\weekdays::estimate_next_time
-     * @covers       \notificationscondition_weekdays\weekdays::correct_weekday
-     * @dataProvider dataweekdays
      *
      * @param int $timeaccess
      * @param int $expected
@@ -199,6 +187,7 @@ final class weekdays_test extends \advanced_testcase {
      *
      * @return void
      */
+    #[DataProvider('dataweekdays')]
     public function test_estimatenexttime($timeaccess, $expected, $param, $complementary): void {
         $this->mock_clock_with_frozen($timeaccess);
         date_default_timezone_set('Europe/Madrid');
@@ -227,8 +216,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::get_cmid
      */
     public function test_getcmid(): void {
         // Test estimate next time.
@@ -237,8 +224,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -249,8 +234,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -264,9 +247,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::convert_parameters
-     * @covers \notificationscondition_weekdays\weekdays::get_weekdays_list
      */
     public function test_convertparameters(): void {
         $expected = '{"weekdays":[0,2,4]}';
@@ -295,8 +275,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::process_markups
      */
     public function test_processmarkups(): void {
         $params = '{"weekdays":[0, 1]}';
@@ -318,8 +296,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -364,9 +340,8 @@ final class weekdays_test extends \advanced_testcase {
      *
      * @param string $params
      * @param bool $expected
-     * @dataProvider datavalidation
-     * @covers       \notificationscondition_weekdays\weekdays::validation
      */
+    #[DataProvider('datavalidation')]
     public function test_validation($params, $expected): void {
         self::$subplugin->set_parameters($params);
         $this->assertSame($expected, self::$subplugin->validation(self::$coursetest->id));
@@ -386,8 +361,6 @@ final class weekdays_test extends \advanced_testcase {
 
     /**
      * Test load data form.
-     *
-     * @covers \notificationscondition_weekdays\weekdays::load_dataform
      */
     public function test_loaddataform(): void {
         $params = '{"weekdays":[4]}';
@@ -399,7 +372,6 @@ final class weekdays_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationscondition_weekdays\weekdays::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);

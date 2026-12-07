@@ -46,11 +46,7 @@ use core_privacy\local\request\writer;
 /**
  *  Privacy provider class
  */
-class provider implements
-    core_userlist_provider,
-    \core_privacy\local\metadata\provider,
-    request\subsystem\provider {
-
+class provider implements \core_privacy\local\metadata\provider, core_userlist_provider, request\plugin\provider {
     /**
      * Data stored by plugin
      *

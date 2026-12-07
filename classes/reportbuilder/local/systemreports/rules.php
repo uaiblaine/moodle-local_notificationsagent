@@ -109,7 +109,8 @@ class rules extends system_report {
      * @return bool
      */
     protected function can_view(): bool {
-        return has_capability('local/notificationsagent:viewassistantreport', $this->get_context());
+        return has_capability('local/notificationsagent:viewassistantreport', $this->get_context())
+            && \local_notificationsagent\rule::use_allowed($this->get_context());
     }
 
     /**

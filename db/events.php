@@ -31,6 +31,7 @@
  * @author     ISYC <soporte@isyc.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 defined('MOODLE_INTERNAL') || die();
 
 $observers = [
@@ -45,5 +46,13 @@ $observers = [
         [
                 'eventname' => '\core\event\course_deleted',
                 'callback' => 'local_notificationsagent_observer::course_deleted',
+        ],
+        [
+                'eventname' => '\core\event\user_deleted',
+                'callback' => 'local_notificationsagent_observer::user_deleted',
+        ],
+        [
+                'eventname' => '\core\event\course_category_deleted',
+                'callback' => 'local_notificationsagent_observer::course_category_deleted',
         ],
 ];

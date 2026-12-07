@@ -19,7 +19,80 @@ The Moodle Notifications Agent plugin enhances communication within Moodle cours
 Ideal for educational institutions and organizations utilizing Moodle, seeking to improve timely and relevant communication with students.
 
 ## System Requirements
-Compatible with Moodle 4.1 and newer versions.
+This fork supports Moodle 5.3 only (`$plugin->supported = [503, 503]`). Upstream's own releases
+cover older Moodle versions. The plugin depends on no other plugin; it ships its conditions and
+actions as subplugins (types `notificationscondition` and `notificationsaction`).
+
+## Data, capabilities and settings
+
+### Tables
+
+The plugin keeps rules, their parts, their evaluation state and a log of what each rule did.
+Nothing is deleted on a schedule: rows stay until the rule, the course or the user is deleted,
+or until a privacy request erases them.
+
+| Table | What it keeps |
+|---|---|
+| `notificationsagent_rule` | Each rule and template: name, status, sharing state, the user who created it (`createdby`) and when. |
+| `notificationsagent_condition` | The conditions and exceptions of each rule, with their parameters. |
+| `notificationsagent_action` | The actions of each rule, with their parameters (message subject and body, group, forum, recipient). |
+| `notificationsagent_context` | The courses and categories each rule is assigned to. |
+| `notificationsagent_triggers` | When a time-based condition next becomes true, per rule, course and user. |
+| `notificationsagent_cache` | The evaluated state of each condition per rule, course and user. |
+| `notificationsagent_launched` | How many times each rule fired for each user in each course, and when. |
+| `notificationsagent_report` | One row per action run: rule, user, course, action and the details sent (message text). |
+| `notificationsagent_crseview` | (condition `sessionstart`) The first time each user opened each course. |
+| `notificationsagent_cmview` | (condition `activitystudentend`) The first time each user opened each activity. |
+| `notificationsagent_bootstrap` | (action `bootstrapnotifications`) Pop-up notifications waiting to be shown to a user in a course, with their text. |
+
+### Capabilities
+
+| Capability | What it allows | Granted by default to ("teachers" = editing and non-editing) |
+|---|---|---|
+| `local/notificationsagent:managesiterule` | Manage rules and templates at site level | administrators only |
+| `local/notificationsagent:managecourserule` | Manage the rules of a course | editing teacher |
+| `local/notificationsagent:manageownrule` | Manage one's own rules in a course | teachers, student |
+| `local/notificationsagent:viewcourserule` | View all the rules of a course | teachers |
+| `local/notificationsagent:manageallrule` | Manage every rule, whoever created it | manager |
+| `local/notificationsagent:createrule` | Create a rule | manager, teachers, student |
+| `local/notificationsagent:editrule` | Edit a rule | manager, teachers, student |
+| `local/notificationsagent:checkrulecontext` | Check the context of a rule | manager, teachers, student |
+| `local/notificationsagent:deleterule` | Delete a rule | manager, teachers, student |
+| `local/notificationsagent:updaterulestatus` | Pause or resume a rule | manager, teachers, student |
+| `local/notificationsagent:exportrule` | Export a rule | manager, teachers |
+| `local/notificationsagent:importrule` | Import a rule | manager, teachers |
+| `local/notificationsagent:assignrule` | Assign a template to courses and categories | manager |
+| `local/notificationsagent:forcerule` | Force a template on courses | manager |
+| `local/notificationsagent:updateruleshare` | Ask for a rule to be shared as a template | manager, teachers |
+| `local/notificationsagent:shareruleall` | Approve the sharing of a rule | manager |
+| `local/notificationsagent:unshareruleall` | Reject the sharing of a rule | manager |
+| `local/notificationsagent:viewassistantreport` | View the rule report | manager, editing teacher, student |
+| `local/notificationsagent:managesessions` | Save the order of the rule list | manager, editing teacher, student |
+
+Each subplugin adds one capability that decides whether a user may add that condition or action
+to a rule: `notificationscondition/<name>:<name>` for the conditions `activityavailable`,
+`activitycompleted`, `activityend`, `activitylastsend`, `activitymodified`, `activitynewcontent`,
+`activityopen`, `activitysinceend`, `activitystudentend`, `calendareventto`, `calendarstart`,
+`courseend`, `coursestart`, `forumnoreply`, `itemgraded`, `numberoftimes`, `ondates`,
+`sessionend`, `sessionstart`, `usergroupadd`, `weekdays`, `weekend`, and
+`notificationsaction/<name>:<name>` for the actions `addusergroup`, `bootstrapnotifications`,
+`forummessage`, `messageagent`, `privateforummessage`, `removeusergroup`, `usermessageagent`.
+
+### Settings
+
+Under _Site administration > Plugins > Local plugins > Notifications agent_:
+
+- `local_notificationsagent/disable_user_use`: hide the plugin from users who do not hold
+  `local/notificationsagent:managecourserule`.
+- `local_notificationsagent/pauseafterrestore`: pause the rules of a restored course.
+- `local_notificationsagent/max_rules_cron`: how many rules the scheduled task evaluates per run.
+- `local_notificationsagent/startdate`: where each activity type keeps its start and end dates
+  (`pluginname|tablename|startdate|startend`, one per line).
+- `local_notificationsagent/tracelog`: write a trace of rule evaluation to the cron log; leave
+  it off on a production site.
+
+The conditions and actions are enabled and disabled on the subplugin management page linked from
+the same settings.
 
 ## Detailed Documentation
 For comprehensive usage instructions, visit the [official documentation](https://unimoodle.github.io/moodle-local_notificationsagent/).

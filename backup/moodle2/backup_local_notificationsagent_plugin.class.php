@@ -161,6 +161,14 @@ class backup_local_notificationsagent_plugin extends backup_local_plugin {
                 ]
         );
 
+        // Firing counts and the report are user data, backed up with the users only. The report is also left
+        // out of an anonymised backup: its message text carries the names the placeholders were filled with.
+        $includeusers = !empty($this->get_setting_value('users'));
+        $anonymize = !empty($this->get_setting_value('anonymize'));
+        if (!$includeusers) {
+            return $plugin;
+        }
+
         // Launched source.
         $launched->set_source_sql(
             '
@@ -179,7 +187,11 @@ class backup_local_notificationsagent_plugin extends backup_local_plugin {
                 ]
         );
 
-        // Launched source.
+        if ($anonymize) {
+            return $plugin;
+        }
+
+        // Report source.
         $report->set_source_sql(
             '
             SELECT nre.*
@@ -217,7 +229,8 @@ class backup_local_notificationsagent_plugin extends backup_local_plugin {
                FROM {notificationsagent_rule} nr
                JOIN {notificationsagent_context} nctx ON nr.id = nctx.ruleid
                 AND nctx.contextid = :contextid
-              WHERE nctx.objectid = :courseid",
+              WHERE nctx.objectid = :courseid
+                AND nr.deleted = 0",
             [
                 'contextid' => CONTEXT_COURSE,
                 'courseid' => $courseid,

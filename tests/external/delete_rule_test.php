@@ -37,13 +37,17 @@ namespace local_notificationsagent\external;
 use local_notificationsagent\rule;
 use external_api;
 use local_notificationsagent\external\delete_rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Testing external delete rule
- *
- * @group notificationsagent
- * @runTestsInSeparateProcesses
  */
+#[CoversClass(\local_notificationsagent\external\delete_rule::class)]
+#[Group('notificationsagent')]
+#[RunTestsInSeparateProcesses]
 final class delete_rule_test extends \advanced_testcase {
     /**
      * @var rule
@@ -115,17 +119,13 @@ final class delete_rule_test extends \advanced_testcase {
     /**
      *  Testing execute delete rule test
      *
-     * @covers       \local_notificationsagent\external\delete_rule::execute
-     * @covers       \local_notificationsagent\external\delete_rule::execute_returns
-     * @covers       \local_notificationsagent\external\delete_rule::execute_parameters
-     * @dataProvider dataprovider
-     *
      * @param int $user
      * @param int $useinstance
      * @param string $expected
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($user, $useinstance, $expected): void {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
@@ -189,7 +189,7 @@ final class delete_rule_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance'],
+                'No instance' => [1, 0, 'nopermissions'],
                 'Permissions' => [2, 1, ''],
                 'No Permissions' => [0, 1, 'nopermissions'],
         ];

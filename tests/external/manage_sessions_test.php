@@ -37,13 +37,17 @@ namespace local_notificationsagent\external;
 use local_notificationsagent\rule;
 use external_api;
 use local_notificationsagent\external\manage_sessions;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Testing external manage sessions
- *
- * @group notificationsagent
- * @runTestsInSeparateProcesses
  */
+#[CoversClass(\local_notificationsagent\external\manage_sessions::class)]
+#[Group('notificationsagent')]
+#[RunTestsInSeparateProcesses]
 final class manage_sessions_test extends \advanced_testcase {
     /**
      * @var rule
@@ -113,11 +117,6 @@ final class manage_sessions_test extends \advanced_testcase {
     /**
      *  Testing execute manage sesisons.
      *
-     * @covers       \local_notificationsagent\external\manage_sessions::execute
-     * @covers       \local_notificationsagent\external\manage_sessions::execute_returns
-     * @covers       \local_notificationsagent\external\manage_sessions::execute_parameters
-     * @dataProvider dataprovider
-     *
      * @param int $user
      * @param int $useinstance
      * @param int $orderid
@@ -125,6 +124,7 @@ final class manage_sessions_test extends \advanced_testcase {
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($user, $useinstance, $orderid, $expected): void {
         global  $CFG;
         require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
@@ -137,13 +137,13 @@ final class manage_sessions_test extends \advanced_testcase {
             $courseid = null;
         }
         $result = manage_sessions::execute(
-            'sessionname',
+            manage_sessions::PREFERENCE,
             $orderid,
             $courseid
         );
         // Where user_preference was saved.
         $result = manage_sessions::execute(
-            'sessionname',
+            manage_sessions::PREFERENCE,
             $orderid,
             $courseid
         );

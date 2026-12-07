@@ -41,12 +41,15 @@ use local_notificationsagent\rule;
 use notificationscondition_ac\ac;
 use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\helper\test\mock_base_logger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the ac.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_ac\ac::class)]
+#[Group('notificationsagent')]
 final class ac_test extends \advanced_testcase {
     /**
      * @var rule
@@ -125,11 +128,8 @@ final class ac_test extends \advanced_testcase {
      *
      * @param string $conditionjson
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_ac\ac::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate(string $conditionjson, bool $expected): void {
         self::$context->set_params($conditionjson);
 
@@ -158,8 +158,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_ac\ac::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -167,8 +165,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_ac\ac::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -176,8 +172,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_ac\ac::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -185,8 +179,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_ac\ac::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertFalse(self::$subplugin->check_capability(self::$coursecontext));
@@ -195,15 +187,13 @@ final class ac_test extends \advanced_testcase {
     /**
      * Test estimate next time
      *
-     * @covers       \notificationscondition_ac\ac::estimate_next_time
-     * @dataProvider dataestimate
-     *
      * @param string $conditionjson
      * @param int|null $expected
      *
      * @return void
      * @throws \coding_exception
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($conditionjson, $expected): void {
         $this->mock_clock_with_frozen(1704099600);
 
@@ -212,7 +202,6 @@ final class ac_test extends \advanced_testcase {
         $result = self::$subplugin->estimate_next_time(self::$context);
 
         $this->assertEquals($expected, $result);
-
     }
 
     /**
@@ -237,8 +226,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_ac\ac::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -247,8 +234,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_ac\ac::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -262,8 +247,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_ac\ac::convert_parameters
      */
     public function test_convertparameters(): void {
         $json =
@@ -280,8 +263,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_ac\ac::process_markups
      */
     public function test_processmarkups(): void {
         $expected = 'Your First name is Fernando';
@@ -296,8 +277,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_ac\ac::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -322,7 +301,6 @@ final class ac_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationscondition_ac\ac::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);
@@ -334,9 +312,8 @@ final class ac_test extends \advanced_testcase {
      *
      * @param array $params
      * @param bool $expected
-     * @dataProvider datavalidation
-     * @covers       \notificationscondition_ac\ac::validation
      */
+    #[DataProvider('datavalidation')]
     public function test_validation($params, $expected): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
         $cmtestaa = $quizgenerator->create_instance([
@@ -371,8 +348,6 @@ final class ac_test extends \advanced_testcase {
 
     /**
      * Test load_dataform.
-     *
-     * @covers \notificationscondition_ac\ac::load_dataform
      */
     public function test_loaddataform(): void {
         $json =

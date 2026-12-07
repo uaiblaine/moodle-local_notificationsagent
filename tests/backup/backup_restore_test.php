@@ -35,14 +35,16 @@
 namespace local_notificationsagent\backup;
 
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Student rules are copied only when the backup includes users.
- *
- * @group notificationsagent
- * @covers \backup_local_notificationsagent_plugin
- * @covers \restore_local_notificationsagent_plugin
  */
+#[CoversClass(\backup_local_notificationsagent_plugin::class)]
+#[CoversClass(\restore_local_notificationsagent_plugin::class)]
+#[Group('notificationsagent')]
 final class backup_restore_test extends \advanced_testcase {
     /** @var \stdClass Teacher who creates the teacher rule */
     private \stdClass $teacher;
@@ -56,16 +58,18 @@ final class backup_restore_test extends \advanced_testcase {
     /** @var string Name of the student rule */
     private const STUDENT_RULE = 'Student rule';
 
+    /** @var string Text of a message the teacher rule sent to the student */
+    private const SENT_TEXT = 'Sent to the student with a grade of 42';
+
     /**
      * Rules restored depend on the users setting and on whether the backup has the student flag.
-     *
-     * @dataProvider restore_provider
      *
      * @param bool $backupusers Include users in the backup
      * @param bool $restoreusers Include users in the restore
      * @param bool $stripstudentflag Remove isstudentrule, as in a backup from before the field existed
      * @param string[] $expected Rule names expected in the new course
      */
+    #[DataProvider('restore_provider')]
     public function test_backup_and_restore(
         bool $backupusers,
         bool $restoreusers,
@@ -177,6 +181,814 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A backup without users carries no firing counts or sent messages; an anonymised one no message text.
+     *
+     * The backup with users is the control: the same fixture writes both kinds of row there, so the
+     * absence in the other two is the setting's doing, not an empty fixture.
+     *
+     * @return void
+     */
+    public function test_backup_carries_history_only_with_users(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->create_course_with_rules();
+        $this->add_history($course->id);
+
+        $withusers = $this->backup_course_xml($course, true, false);
+        $this->assertStringContainsString('<launched id=', $withusers);
+        $this->assertStringContainsString(self::SENT_TEXT, $withusers);
+
+        $withoutusers = $this->backup_course_xml($course, false, false);
+        $this->assertStringContainsString(self::TEACHER_RULE, $withoutusers);
+        $this->assertStringNotContainsString('<launched id=', $withoutusers);
+        $this->assertStringNotContainsString('<report id=', $withoutusers);
+        $this->assertStringNotContainsString(self::SENT_TEXT, $withoutusers);
+
+        $anonymised = $this->backup_course_xml($course, true, true);
+        $this->assertStringContainsString('<launched id=', $anonymised);
+        $this->assertStringNotContainsString(self::SENT_TEXT, $anonymised);
+    }
+
+    /**
+     * Restoring into the same course without users brings back no history rows; with users it does.
+     *
+     * @return void
+     */
+    public function test_restore_brings_history_only_with_users(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->create_course_with_rules();
+        $this->add_history($course->id);
+        $reports = $DB->count_records('notificationsagent_report', ['courseid' => $course->id]);
+        $launched = $DB->count_records('notificationsagent_launched', ['courseid' => $course->id]);
+
+        $this->restore_into_same_course($course, false);
+        $this->assertEquals($reports, $DB->count_records('notificationsagent_report', ['courseid' => $course->id]));
+        $this->assertEquals($launched, $DB->count_records('notificationsagent_launched', ['courseid' => $course->id]));
+
+        // Control: the same restore with users brings the rows back.
+        $this->restore_into_same_course($course, true);
+        $this->assertEquals(2 * $reports, $DB->count_records('notificationsagent_report', ['courseid' => $course->id]));
+        $this->assertEquals(2 * $launched, $DB->count_records('notificationsagent_launched', ['courseid' => $course->id]));
+    }
+
+    /**
+     * A rule name with markup is cleaned on restore as the rule form cleans it.
+     *
+     * @return void
+     */
+    public function test_restored_name_is_cleaned(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('formatstringstriptags', 1);
+
+        $course = $this->create_course_with_rules();
+        $DB->set_field_select(
+            'notificationsagent_rule',
+            'name',
+            'Plain<script>alert(1)</script>',
+            $DB->sql_compare_text('name') . ' = ' . $DB->sql_compare_text(':name'),
+            ['name' => self::TEACHER_RULE]
+        );
+        $newcourseid = $this->backup_and_restore($course, false, false, false);
+
+        $names = $this->get_rule_names($newcourseid);
+        $this->assertCount(1, $names);
+        $this->assertStringNotContainsString('<script>', reset($names));
+        $this->assertStringStartsWith('Plain', reset($names));
+    }
+
+    /**
+     * A teacher who restores owns the rules and gets course rules: the owner, the template, share and
+     * forced flags of the file are kept only for a restorer who may write them.
+     *
+     * The original owner exists on this site, so the restore maps them; the rules go to the restorer only because
+     * the restorer lacks manageallrule. The administrator's restore of the same backup is the control that keeps
+     * owner and flags.
+     *
+     * @return void
+     */
+    public function test_restore_by_a_teacher_owns_the_rules_and_drops_site_flags(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $flags = [
+            'template' => rule::TEMPLATE_TYPE,
+            'shared' => rule::SHARED_RULE,
+            'forced' => rule::FORCED_RULE,
+            'defaultrule' => 0,
+        ];
+        foreach ($flags as $field => $value) {
+            $DB->set_field('notificationsagent_rule', $field, $value, ['id' => $this->get_rule_id(self::TEACHER_RULE)]);
+        }
+        $restorer = $this->getDataGenerator()->create_user();
+
+        $newcourseid = $this->restore_as($restorer, $course);
+        $this->assertTrue($DB->record_exists('user', ['id' => $this->teacher->id, 'deleted' => 0]));
+        $this->assertFalse(has_capability(
+            'local/notificationsagent:manageallrule',
+            \context_course::instance($newcourseid),
+            $restorer
+        ));
+        $restored = $this->get_rule_record($newcourseid, self::TEACHER_RULE);
+        $this->assertEquals($restorer->id, $restored->createdby);
+        $this->assertEquals(rule::RULE_TYPE, $restored->template);
+        $this->assertEquals(rule::UNSHARED_RULE, $restored->shared);
+        $this->assertEquals(rule::NONFORCED_RULE, $restored->forced);
+        $this->assertEquals(1, $restored->defaultrule);
+
+        // Control: the administrator holds manageallrule and managesiterule, and keeps all of it.
+        $admincourseid = $this->restore_as(get_admin(), $course);
+        $kept = $this->get_rule_record($admincourseid, self::TEACHER_RULE);
+        $this->assertEquals($this->teacher->id, $kept->createdby);
+        foreach ($flags as $field => $value) {
+            $this->assertEquals($value, $kept->{$field}, $field);
+        }
+    }
+
+    /**
+     * A rule whose action the restorer may not add is not restored, as a save of the form refuses it.
+     *
+     * The editing teacher holds the restore capabilities; the site took the message action from the role.
+     *
+     * @return void
+     */
+    public function test_restore_refuses_a_rule_with_an_element_the_restorer_may_not_add(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $restorer = $this->getDataGenerator()->create_user();
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $categorycontext = \context_coursecat::instance($course->category);
+        assign_capability('notificationsaction/messageagent:messageagent', CAP_PROHIBIT, $roleid, $categorycontext);
+
+        $newcourseid = $this->restore_as($restorer, $course);
+        $context = \context_course::instance($newcourseid);
+        $this->assertTrue(has_capability('moodle/restore:restorecourse', $context, $restorer));
+        $this->assertFalse(has_capability('notificationsaction/messageagent:messageagent', $context, $restorer));
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+        $this->assert_no_orphan_children();
+        $this->assertSame(0, $this->count_unassigned_rows());
+
+        // Control: with the capability back, the same restore brings the rule with its parts.
+        unassign_capability('notificationsaction/messageagent:messageagent', $roleid, $categorycontext);
+        $newcourseid = $this->restore_as($restorer, $course);
+        $this->assertSame([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+        $this->assert_teacher_rule_has_parts($newcourseid);
+    }
+
+    /**
+     * A restored group or recipient is mapped through the restore; one the restore did not bring is
+     * unresolved and its rule paused, even where the site resumes restored rules.
+     *
+     * @return void
+     */
+    public function test_restore_maps_picked_ids_or_pauses_the_rule(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('pauseafterrestore', 0, 'local_notificationsagent');
+        $generator = $this->getDataGenerator();
+        $course = $this->create_course_with_rules();
+        $other = $generator->create_course();
+        $owngroup = $generator->create_group(['courseid' => $course->id]);
+        $foreigngroup = $generator->create_group(['courseid' => $other->id]);
+        $rules = [
+            'Own group' => ['addusergroup', ['cmid' => (int) $owngroup->id]],
+            'Foreign group' => ['addusergroup', ['cmid' => (int) $foreigngroup->id]],
+            'Recipient' => ['usermessageagent', [
+                'title' => 'T',
+                'message' => ['text' => 'M', 'format' => FORMAT_HTML],
+                'user' => (int) $this->student->id,
+            ]],
+        ];
+        foreach ($rules as $name => [$pluginname, $parameters]) {
+            $this->setUser($this->teacher);
+            $ruleid = $this->create_rule((int) $course->id, $name);
+            $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
+            $this->add_parts($ruleid, $pluginname, json_encode($parameters));
+        }
+        $this->setAdminUser();
+
+        $newcourseid = $this->restore_as(get_admin(), $course);
+        $newgroupid = (int) $DB->get_field('groups', 'id', ['courseid' => $newcourseid, 'name' => $owngroup->name], MUST_EXIST);
+        $own = $this->get_rule_record($newcourseid, 'Own group');
+        $this->assertEquals(rule::RESUME_RULE, $own->status);
+        $this->assertSame($newgroupid, (int) $this->get_action_parameters((int) $own->id)['cmid']);
+        $this->assertEquals(rule::PAUSE_RULE, $this->get_rule_record($newcourseid, 'Foreign group')->status);
+        // Without the users, the recipient is not mapped and does not stay the old id.
+        $recipient = $this->get_rule_record($newcourseid, 'Recipient');
+        $this->assertEquals(rule::PAUSE_RULE, $recipient->status);
+        $this->assertSame(0, (int) ($this->get_action_parameters((int) $recipient->id)['user'] ?? -1));
+
+        // Control: restored with the users into the course where the student is enrolled, the recipient is
+        // mapped and the copy stays resumed.
+        $this->restore_into_same_course($course, true);
+        $copies = $DB->get_records_select(
+            'notificationsagent_rule',
+            $DB->sql_compare_text('name') . ' = ' . $DB->sql_compare_text(':name'),
+            ['name' => 'Recipient'],
+            'id DESC',
+            '*',
+            0,
+            1
+        );
+        $copy = reset($copies);
+        $this->assertEquals(rule::RESUME_RULE, $copy->status);
+        $this->assertSame((int) $this->student->id, (int) $this->get_action_parameters((int) $copy->id)['user']);
+    }
+
+    /**
+     * A course restore assigns a restored rule to the target course only, whatever contexts the file names.
+     *
+     * @return void
+     */
+    public function test_restore_assigns_rules_to_the_target_course_only(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $category = $this->getDataGenerator()->create_category();
+        $restorer = $this->getDataGenerator()->create_user();
+        $teacherrule = $this->get_rule_id(self::TEACHER_RULE);
+
+        $newcourseid = $this->restore_as($restorer, $course, function (string $xml) use ($teacherrule, $category): string {
+            $forged = '<context id="999999"><ruleid>' . $teacherrule . '</ruleid><contextid>' . CONTEXT_COURSECAT
+                . '</contextid><objectid>' . $category->id . '</objectid></context></contexts>';
+            return preg_replace('/<\/contexts>/', $forged, $xml, 1);
+        });
+
+        $restored = $this->get_rule_record($newcourseid, self::TEACHER_RULE);
+        $this->assertFalse($DB->record_exists('notificationsagent_context', [
+            'ruleid' => $restored->id,
+            'contextid' => CONTEXT_COURSECAT,
+        ]));
+        // Control: the rule is there, assigned to the target course.
+        $this->assertSame(1, $DB->count_records('notificationsagent_context', ['ruleid' => $restored->id]));
+    }
+
+    /**
+     * A restored rule the file assigns to no course this restore may write is not kept: it would be a rule
+     * of no course, which no list shows and only the privacy API finds.
+     *
+     * @return void
+     */
+    public function test_restore_drops_a_rule_assigned_to_no_course(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $restorer = $this->getDataGenerator()->create_user();
+
+        $newcourseid = $this->restore_as($restorer, $course, function (string $xml): string {
+            return preg_replace('/<contexts>.*?<\/contexts>/s', '<contexts></contexts>', $xml, 1);
+        });
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+        $this->assertSame(0, $this->count_unassigned_rows());
+        $this->assert_no_orphan_children();
+
+        // Control: the file as written brings the rule, assigned to the target course.
+        $newcourseid = $this->restore_as($restorer, $course);
+        $this->assertSame([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+        $this->assertSame(0, $this->count_unassigned_rows());
+    }
+
+    /**
+     * A restore that deletes the course's contents detaches the rules it replaces from that course only:
+     * a site template and a rule of another course keep their other assignments.
+     *
+     * The course's own rule, which has no other assignment, is erased: the control that the detach ran.
+     *
+     * @return void
+     */
+    public function test_restore_deleting_detaches_shared_rules_from_the_course_only(): void {
+        global $CFG, $DB, $USER;
+
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $CFG->backup_file_logger_level = \backup::LOG_NONE;
+        $course = $this->create_course_with_rules();
+        $owned = $this->get_rule_id(self::TEACHER_RULE);
+        $template = $this->create_rule(SITEID, 'Site template', rule::TEMPLATE_TYPE);
+        $otherteacher = $this->getDataGenerator()->create_user();
+        $othercourse = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->enrol_user($otherteacher->id, $othercourse->id, 'editingteacher');
+        // A teacher of both courses, so the backup carries the rule as a course rule, not a student's.
+        $this->getDataGenerator()->enrol_user($otherteacher->id, $course->id, 'editingteacher');
+        $this->setUser($otherteacher);
+        $foreign = $this->create_rule((int) $othercourse->id, 'Other course rule');
+        $this->setAdminUser();
+        foreach ([$template, $foreign] as $ruleid) {
+            $DB->insert_record('notificationsagent_context', [
+                'ruleid' => $ruleid,
+                'contextid' => CONTEXT_COURSE,
+                'objectid' => $course->id,
+            ]);
+            $this->add_parts($ruleid, 'messageagent', '{}');
+        }
+        // The template's firing counts in the restored course and in another one.
+        foreach ([$course->id, $othercourse->id] as $courseid) {
+            $DB->insert_record('notificationsagent_launched', [
+                'ruleid' => $template,
+                'courseid' => $courseid,
+                'userid' => $otherteacher->id,
+                'timesfired' => 1,
+                'timecreated' => 1,
+                'timemodified' => 1,
+            ]);
+        }
+
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id
+        );
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+        $rc = new \restore_controller(
+            $backupid,
+            $course->id,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id,
+            \backup::TARGET_EXISTING_DELETING
+        );
+        $rc->get_plan()->get_setting('overwrite_conf')->set_value(true);
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $template]));
+        $this->assertTrue($DB->record_exists('notificationsagent_context', ['ruleid' => $template, 'objectid' => SITEID]));
+        $this->assertTrue($DB->record_exists('notificationsagent_action', ['ruleid' => $template]));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $foreign]));
+        $this->assertTrue($DB->record_exists('notificationsagent_context', ['ruleid' => $foreign, 'objectid' => $othercourse->id]));
+        foreach ([$template, $foreign] as $ruleid) {
+            $this->assertFalse($DB->record_exists('notificationsagent_context', ['ruleid' => $ruleid, 'objectid' => $course->id]));
+        }
+        // The detached template's rows of this course go with the assignment; its rows of another course stay.
+        $launched = ['ruleid' => $template, 'courseid' => $course->id];
+        $this->assertFalse($DB->record_exists('notificationsagent_launched', $launched));
+        $launched['courseid'] = $othercourse->id;
+        $this->assertTrue($DB->record_exists('notificationsagent_launched', $launched));
+        // Control: the course's own rule had no other assignment and is gone; the restored copies are in the course.
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $owned]));
+        $this->assertEqualsCanonicalizing(
+            [self::TEACHER_RULE, 'Site template', 'Other course rule'],
+            $this->get_rule_names((int) $course->id)
+        );
+    }
+
+    /**
+     * A student's rule is the student's: a restorer without manageallrule, restoring with users, does not get it
+     * as a rule of their own; the administrator's restore of the same backup keeps it with its owner.
+     *
+     * The editing teacher is given the right to restore user data, so the users setting, which drops student
+     * rules on its own, is on.
+     *
+     * @return void
+     */
+    public function test_restore_with_users_skips_a_student_rule_for_a_restorer_without_manageallrule(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/restore:userinfo', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        $restorer = $this->getDataGenerator()->create_user();
+
+        $newcourseid = $this->restore_as($restorer, $course, null, true);
+        $this->assertFalse(has_capability(
+            'local/notificationsagent:manageallrule',
+            \context_course::instance($newcourseid),
+            $restorer
+        ));
+        $this->assertEqualsCanonicalizing([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+
+        // Control: the administrator's restore with users keeps the student's rule, owned by the student.
+        $admincourseid = $this->restore_as(get_admin(), $course, null, true);
+        $this->assertEqualsCanonicalizing([self::TEACHER_RULE, self::STUDENT_RULE], $this->get_rule_names($admincourseid));
+        $this->assert_rule_createdby($admincourseid, self::STUDENT_RULE, (int) $this->student->id);
+    }
+
+    /**
+     * A restore with users into another course brings no firing counts or sent messages: they are the source
+     * course's history. The same backup restored into its own course brings them back.
+     *
+     * @return void
+     */
+    public function test_restore_into_another_course_brings_no_history(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $this->add_history($course->id);
+        $reports = $DB->count_records('notificationsagent_report', ['courseid' => $course->id]);
+        $launched = $DB->count_records('notificationsagent_launched', ['courseid' => $course->id]);
+        $this->assertGreaterThan(0, $reports);
+        $this->assertGreaterThan(0, $launched);
+
+        $newcourseid = $this->backup_and_restore($course, true, true, false);
+        $restored = $DB->get_fieldset_select(
+            'notificationsagent_context',
+            'ruleid',
+            'contextid = :level AND objectid = :courseid',
+            ['level' => CONTEXT_COURSE, 'courseid' => $newcourseid]
+        );
+        $this->assertNotEmpty($restored);
+        [$insql, $params] = $DB->get_in_or_equal($restored);
+        $this->assertSame(0, $DB->count_records_select('notificationsagent_report', "ruleid $insql", $params));
+        $this->assertSame(0, $DB->count_records_select('notificationsagent_launched', "ruleid $insql", $params));
+
+        // Control: into its own course the same kind of restore brings the rows back.
+        $this->restore_into_same_course($course, true);
+        $this->assertEquals(2 * $reports, $DB->count_records('notificationsagent_report', ['courseid' => $course->id]));
+        $this->assertEquals(2 * $launched, $DB->count_records('notificationsagent_launched', ['courseid' => $course->id]));
+    }
+
+    /**
+     * Restoring the front page as an administrator keeps a template's assignments to categories; the same backup
+     * restored by a front-page restorer without managesiterule gets a site rule with its front-page row only.
+     *
+     * @return void
+     */
+    public function test_frontpage_restore_keeps_assignments_for_a_site_rule_manager_only(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $category = $this->getDataGenerator()->create_category();
+        // No conditions or actions: what is decided here is the assignments, which no element check refuses.
+        $template = $this->create_rule(SITEID, 'Site template', rule::TEMPLATE_TYPE);
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $template,
+            'contextid' => CONTEXT_COURSECAT,
+            'objectid' => $category->id,
+        ]);
+        $restorer = $this->getDataGenerator()->create_user();
+        $roleid = create_role('Front page restorer', 'frontpagerestorer', '');
+        // Course:update unlocks "overwrite course configuration", without which core restores no course-level plugin
+        // data into an existing course.
+        foreach (['moodle/restore:restorecourse', 'moodle/restore:configure', 'moodle/course:update'] as $capability) {
+            assign_capability($capability, CAP_ALLOW, $roleid, \context_system::instance()->id);
+        }
+        role_assign($roleid, $restorer->id, \context_course::instance(SITEID)->id);
+
+        $categoryrows = function () use ($DB, $template, $category): int {
+            return $DB->count_records_select(
+                'notificationsagent_context',
+                'ruleid <> :template AND contextid = :level AND objectid = :category',
+                ['template' => $template, 'level' => CONTEXT_COURSECAT, 'category' => $category->id]
+            );
+        };
+
+        $this->restore_frontpage((int) $restorer->id);
+        $this->assertFalse(has_capability('local/notificationsagent:managesiterule', \context_course::instance(SITEID), $restorer));
+        $this->assertSame(0, $categoryrows());
+        // The restorer's copy was restored, with its front page row: only the category row was dropped.
+        $this->assertSame(2, $DB->count_records('notificationsagent_rule'));
+        $frontpagerows = ['contextid' => CONTEXT_COURSE, 'objectid' => SITEID];
+        $this->assertSame(2, $DB->count_records('notificationsagent_context', $frontpagerows));
+
+        // Control: the administrator's restore of the front page keeps the category assignment.
+        $this->restore_frontpage((int) get_admin()->id);
+        $this->assertSame(1, $categoryrows());
+    }
+
+    /**
+     * Back up the front page and restore it into itself, adding to it, as a user.
+     *
+     * @param int $userid User who runs the restore
+     * @return void
+     */
+    private function restore_frontpage(int $userid): void {
+        global $CFG;
+
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        $CFG->backup_file_logger_level = \backup::LOG_NONE;
+
+        $this->setAdminUser();
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            SITEID,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            get_admin()->id
+        );
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+
+        $this->setUser($userid);
+        $rc = new \restore_controller(
+            $backupid,
+            SITEID,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $userid,
+            \backup::TARGET_CURRENT_ADDING
+        );
+        $rc->get_plan()->get_setting('overwrite_conf')->set_value(true);
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+        $this->setAdminUser();
+    }
+
+    /**
+     * Back up a course without users and restore it into a new course as a user enrolled there as editing teacher.
+     *
+     * @param \stdClass $restorer User who runs the restore; the administrator is not enrolled
+     * @param \stdClass $course Course to back up
+     * @param callable|null $forge Rewrites the course.xml of the backup, as a hand-edited file would
+     * @param bool $users Back up and restore the users too
+     * @return int New course id
+     */
+    private function restore_as(\stdClass $restorer, \stdClass $course, ?callable $forge = null, bool $users = false): int {
+        global $CFG;
+
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        $CFG->backup_file_logger_level = \backup::LOG_NONE;
+
+        $this->setAdminUser();
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            get_admin()->id
+        );
+        if ($users) {
+            $bc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+            $bc->get_plan()->get_setting('users')->set_value(true);
+        }
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+        if ($forge) {
+            $file = make_backup_temp_directory($backupid) . '/course/course.xml';
+            $xml = file_get_contents($file);
+            $forged = $forge($xml);
+            $this->assertNotSame($xml, $forged);
+            file_put_contents($file, $forged);
+        }
+
+        $newcourseid = (int) $this->getDataGenerator()->create_course(['category' => $course->category])->id;
+        if (!is_siteadmin($restorer)) {
+            $this->getDataGenerator()->enrol_user($restorer->id, $newcourseid, 'editingteacher');
+        }
+        $this->setUser($restorer);
+        $rc = new \restore_controller(
+            $backupid,
+            $newcourseid,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $restorer->id,
+            \backup::TARGET_NEW_COURSE
+        );
+        if ($users) {
+            $this->assertTrue((bool) $rc->get_plan()->get_setting('users')->get_value());
+        }
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+        $this->setAdminUser();
+
+        return $newcourseid;
+    }
+
+    /**
+     * Give a rule one course-start condition and one action of a subplugin.
+     *
+     * @param int $ruleid
+     * @param string $pluginname Action subplugin
+     * @param string $parameters Action parameters, JSON
+     * @return void
+     */
+    private function add_parts(int $ruleid, string $pluginname, string $parameters): void {
+        global $DB;
+
+        $DB->insert_record('notificationsagent_condition', [
+            'ruleid' => $ruleid,
+            'pluginname' => 'coursestart',
+            'type' => 'condition',
+            'parameters' => '{"time":0}',
+            'complementary' => 0,
+        ]);
+        $DB->insert_record('notificationsagent_action', [
+            'ruleid' => $ruleid,
+            'pluginname' => $pluginname,
+            'type' => 'action',
+            'parameters' => $parameters,
+        ]);
+    }
+
+    /**
+     * Id of the source rule with a name.
+     *
+     * @param string $name
+     * @return int
+     */
+    private function get_rule_id(string $name): int {
+        global $DB;
+
+        return (int) $DB->get_field_select(
+            'notificationsagent_rule',
+            'id',
+            $DB->sql_compare_text('name') . ' = ' . $DB->sql_compare_text(':name'),
+            ['name' => $name],
+            MUST_EXIST
+        );
+    }
+
+    /**
+     * The rule row of a rule with a name in a course.
+     *
+     * @param int $courseid
+     * @param string $name
+     * @return \stdClass
+     */
+    private function get_rule_record(int $courseid, string $name): \stdClass {
+        global $DB;
+
+        return $DB->get_record_sql(
+            "SELECT nr.*
+               FROM {notificationsagent_rule} nr
+               JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id
+              WHERE nctx.contextid = :contextid
+                AND nctx.objectid = :courseid
+                AND " . $DB->sql_compare_text('nr.name') . ' = ' . $DB->sql_compare_text(':name'),
+            ['contextid' => CONTEXT_COURSE, 'courseid' => $courseid, 'name' => $name],
+            MUST_EXIST
+        );
+    }
+
+    /**
+     * The decoded parameters of the one action of a rule.
+     *
+     * @param int $ruleid
+     * @return array
+     */
+    private function get_action_parameters(int $ruleid): array {
+        global $DB;
+
+        return json_decode($DB->get_field('notificationsagent_action', 'parameters', ['ruleid' => $ruleid], MUST_EXIST), true);
+    }
+
+    /**
+     * Rule rows no course or category is assigned to.
+     *
+     * @return int
+     */
+    private function count_unassigned_rows(): int {
+        global $DB;
+
+        return $DB->count_records_sql(
+            'SELECT COUNT(1)
+               FROM {notificationsagent_rule} nr
+          LEFT JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id
+              WHERE nctx.id IS NULL'
+        );
+    }
+
+    /**
+     * Give the teacher rule a firing count and a sent message for the student in the course.
+     *
+     * @param int $courseid
+     * @return void
+     */
+    private function add_history(int $courseid): void {
+        global $DB;
+
+        $ruleid = $DB->get_field_select(
+            'notificationsagent_rule',
+            'id',
+            $DB->sql_compare_text('name') . ' = ' . $DB->sql_compare_text(':name'),
+            ['name' => self::TEACHER_RULE],
+            MUST_EXIST
+        );
+        $actionid = $DB->get_field('notificationsagent_action', 'id', ['ruleid' => $ruleid], MUST_EXIST);
+        $DB->insert_record('notificationsagent_launched', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'userid' => $this->student->id,
+            'timesfired' => 1,
+            'timecreated' => 1,
+            'timemodified' => 1,
+        ]);
+        $DB->insert_record('notificationsagent_report', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'userid' => $this->student->id,
+            'actionid' => $actionid,
+            'actiondetail' => self::SENT_TEXT,
+            'timestamp' => 1,
+        ]);
+    }
+
+    /**
+     * Back up the course and return the course.xml the plugin writes into.
+     *
+     * @param \stdClass $course
+     * @param bool $users Include users
+     * @param bool $anonymize Anonymise user information
+     * @return string
+     */
+    private function backup_course_xml(\stdClass $course, bool $users, bool $anonymize): string {
+        global $CFG, $USER;
+
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        $CFG->backup_file_logger_level = \backup::LOG_NONE;
+
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id
+        );
+        $bc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+        $bc->get_plan()->get_setting('users')->set_value($users);
+        $bc->get_plan()->get_setting('anonymize')->set_status(\backup_setting::NOT_LOCKED);
+        $bc->get_plan()->get_setting('anonymize')->set_value($anonymize);
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+
+        return file_get_contents(make_backup_temp_directory($backupid) . '/course/course.xml');
+    }
+
+    /**
+     * Back up the course with users and restore it into itself, adding to it.
+     *
+     * @param \stdClass $course
+     * @param bool $restoreusers Include users in the restore
+     * @return void
+     */
+    private function restore_into_same_course(\stdClass $course, bool $restoreusers): void {
+        global $CFG, $USER;
+
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        $CFG->backup_file_logger_level = \backup::LOG_NONE;
+
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id
+        );
+        $bc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+        $bc->get_plan()->get_setting('users')->set_value(true);
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+
+        $rc = new \restore_controller(
+            $backupid,
+            $course->id,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id,
+            \backup::TARGET_CURRENT_ADDING
+        );
+        $rc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+        $rc->get_plan()->get_setting('users')->set_value($restoreusers);
+        // The course step, which carries the rules, runs into an existing course only over its configuration.
+        $rc->get_plan()->get_setting('overwrite_conf')->set_value(true);
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+    }
+
+    /**
      * Create a course with one teacher rule and one student rule.
      *
      * @return \stdClass
@@ -221,12 +1033,13 @@ final class backup_restore_test extends \advanced_testcase {
      *
      * @param int $courseid
      * @param string $name
+     * @param int $type rule::RULE_TYPE or rule::TEMPLATE_TYPE
      * @return int Rule id
      */
-    private function create_rule(int $courseid, string $name): int {
+    private function create_rule(int $courseid, string $name, int $type = rule::RULE_TYPE): int {
         $dataform = new \stdClass();
         $dataform->title = $name;
-        $dataform->type = rule::RULE_TYPE;
+        $dataform->type = $type;
         $dataform->courseid = $courseid;
         $dataform->timesfired = 1;
         $dataform->runtime_group = ['runtime_days' => 1, 'runtime_hours' => 0, 'runtime_minutes' => 0];

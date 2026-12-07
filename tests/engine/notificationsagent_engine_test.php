@@ -39,13 +39,15 @@ use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing notificationsagent engine class
- *
- * @coversDefaultClass \local_notificationsagent\engine\notificationsagent_engine
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\engine\notificationsagent_engine::class)]
+#[Group('notificationsagent')]
 final class notificationsagent_engine_test extends \advanced_testcase {
     /**
      * @var rule
@@ -205,7 +207,8 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $dataform->courseid = self::$course->id;
         $dataform->timesfired = $timesfired;
         $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0];
-        $USER->id = self::$user->id;
+        // The rule's owner, whose capabilities the actions run with in the course.
+        $USER->id = get_admin()->id;
         $ruleid = self::$rule->create($dataform);
         self::$rule->set_id($ruleid);
 
@@ -325,8 +328,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
     /**
      * Testin engine evaluate rule
      *
-     * @dataProvider dataprovider
-     *
      * @param int $date
      * @param array $conditiondata
      * @param array $exceptiondata
@@ -336,8 +337,8 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * @param int|null $expectedreportcount Expected number of report rows
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
+    #[DataProvider('dataprovider')]
     public function test_notificationsagent_engine_evaluate_rule(
         int $date,
         array $conditiondata,
@@ -361,13 +362,13 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $this->assertIsNumeric($ruleid);
         self::$rule->set_id($ruleid);
         self::$cmteste->cmid = self::$cmteste->id;
-        if ( $genericuser == 1 ) {
+        if ($genericuser == 1) {
             $userid = -1;
         }
-        if ( $genericuser == 2 ) {
+        if ($genericuser == 2) {
             $userid = self::$user->id;
         }
-        if ( $genericuser == 3 ) {
+        if ($genericuser == 3) {
             $userid = -1;
         }
 
@@ -480,12 +481,11 @@ final class notificationsagent_engine_test extends \advanced_testcase {
                     $expectedlaunchuserid = notificationsagent::GENERIC_USERID;
                 }
                 $this->assertEquals($expectedlaunchuserid, (int) $launch->userid);
-                $this->assertEquals($launch->timesfired,  1);
+                $this->assertEquals($launch->timesfired, 1);
             }
         } else {
             $this->assertEmpty($results);
         }
-
     }
 
     /**
@@ -513,7 +513,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
                         2,
                         true,
                 ],
-                'Gen0' => [ // ACCION A TODOS.
+                'Gen0' => [ // Action for all users.
                         1706173200,
                         [
                                 ['pluginname' => 'coursestart', 'params' => '{"time":864001}'],
@@ -738,7 +738,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Hybrid rules with generic trigger broadcast messageagent to each enrolled student.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_hybrid_rule_broadcasts_message_to_each_student(): void {
         global $DB;
@@ -760,7 +759,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Hybrid rules only report usermessageagent for the configured target student.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_hybrid_rule_usermessageagent_reports_only_target_student(): void {
         global $DB;
@@ -797,7 +795,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Generic rules broadcast messageagent to each enrolled student using is_send_once false path.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_generic_rule_broadcasts_message_to_each_student(): void {
         global $DB;
@@ -824,7 +821,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Engine skips evaluation when the student reached the rule execution limit.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_evaluation_skips_when_user_reached_timesfired_limit(): void {
         global $DB;
@@ -846,7 +842,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Generic rules skip evaluation when the generic launched counter reached the limit.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_evaluation_skips_generic_rule_when_generic_launch_limit_reached(): void {
         global $DB;
@@ -863,7 +858,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Failed actions store an error flag in the report detail.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_failed_action_records_error_in_report(): void {
         global $DB;
@@ -889,7 +883,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Generic usermessageagent to a course manager keeps launched counter on GENERIC_USERID.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_generic_usermessageagent_to_manager_uses_generic_launch_userid(): void {
         global $DB;
@@ -926,7 +919,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Hybrid rules rotate usermessageagent blocks per target student with generic trigger.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_hybrid_rule_usermessageagent_rotates_message_blocks(): void {
         global $DB;
@@ -967,7 +959,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Generic rules with usermessageagent must rotate message blocks per target user.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_generic_usermessageagent_rotates_message_blocks(): void {
         global $DB;
@@ -1013,7 +1004,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Non-generic rules with a real trigger user only execute for that student.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_non_generic_rule_evaluates_only_for_trigger_user(): void {
         global $DB;
@@ -1038,7 +1028,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Generic rules broadcast bootstrap notifications to each enrolled student.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_generic_rule_bootstrapnotifications_broadcasts_to_each_student(): void {
         global $DB;
@@ -1068,7 +1057,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Generic rules broadcast addusergroup to each enrolled student.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_generic_rule_addusergroup_enrols_each_student(): void {
         global $DB;
@@ -1093,7 +1081,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Hybrid rules with mixed actions create one targeted and one broadcast report per student.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_hybrid_rule_mixed_actions_create_expected_reports(): void {
         global $DB;
@@ -1122,7 +1109,6 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * Generic weekend rules broadcast messageagent to each enrolled student.
      *
      * @return void
-     * @covers ::notificationsagent_engine_evaluate_rule
      */
     public function test_generic_weekend_rule_broadcasts_message_to_each_student(): void {
         global $DB;

@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['conditiontext'] = 'A regra foi iniciada menos de [N] veces e polo menos hai [TTTT].';
@@ -44,4 +43,3 @@ $string['numberoftimes_crontask'] = 'numberoftimes cron task';
 $string['pluginname'] = 'Condición da regra foi iniciada menos dun número de veces e polo menos hai algún tempo.';
 $string['privacy:metadata'] = 'O plugin numberoftimes non almacena ningún dato persoal.';
 $string['subtype'] = 'numberoftimes';
-

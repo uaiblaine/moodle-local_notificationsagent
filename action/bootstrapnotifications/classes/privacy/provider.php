@@ -41,14 +41,11 @@ use core_privacy\local\request\contextlist;
 use core_privacy\local\request\core_userlist_provider;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request;
+
 /**
  *  Privacy provider class
  */
-class provider implements
-    core_userlist_provider,
-    \core_privacy\local\metadata\provider,
-    request\subsystem\provider {
-
+class provider implements \core_privacy\local\metadata\provider, core_userlist_provider, request\plugin\provider {
     /**
      * Privacy provider for bootstrapnotifications
      *
@@ -80,8 +77,9 @@ class provider implements
         $sql = "SELECT ctx.id
                       FROM {context} ctx
                        JOIN {notificationsagent_bootstrap} t ON t.courseid = ctx.instanceid
-                    WHERE t.userid = :userid";
-        $params = ['userid' => $userid];
+                    WHERE t.userid = :userid
+                      AND ctx.contextlevel = :contextlevel";
+        $params = ['userid' => $userid, 'contextlevel' => CONTEXT_COURSE];
 
         return $contextlist->add_from_sql($sql, $params);
     }
@@ -95,13 +93,20 @@ class provider implements
         global $DB;
 
         $userid = $contextlist->get_user()->id;
-        $records = $DB->get_records('notificationsagent_bootstrap', ['userid' => $userid]);
         foreach ($contextlist->get_contexts() as $context) {
-
-            foreach ($records as $record) {
+            if (!$context instanceof \context_course) {
+                continue;
+            }
+            $records = $DB->get_records(
+                'notificationsagent_bootstrap',
+                ['userid' => $userid, 'courseid' => $context->instanceid],
+                'id'
+            );
+            if ($records) {
                 request\writer::with_context($context)
                     ->export_data(
-                        ['notificationsagent_bootstrap'], $record
+                        ['notificationsagent_bootstrap'],
+                        (object) ['records' => array_values($records)]
                     );
             }
         }

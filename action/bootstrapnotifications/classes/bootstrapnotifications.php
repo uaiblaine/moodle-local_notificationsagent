@@ -100,11 +100,12 @@ class bootstrapnotifications extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
+     * @param int|null $userid User to check; null for the current user.
      *
      * @return bool
      */
-    public function check_capability($context) {
-        return has_capability('notificationsaction/bootstrapnotifications:bootstrapnotifications', $context);
+    public function check_capability($context, $userid = null) {
+        return has_capability('notificationsaction/bootstrapnotifications:bootstrapnotifications', $context, $userid);
     }
 
     /**
@@ -139,7 +140,9 @@ class bootstrapnotifications extends notificationactionplugin {
     public function process_markups(&$content, $courseid, $options = null) {
         $jsonparams = json_decode($this->get_parameters());
 
-        $paramstoteplace = [shorten_text(str_replace('{' . rule::SEPARATOR . '}', ' ', strip_tags(format_text($jsonparams->{self::UI_MESSAGE}))))];
+        $paramstoteplace = [
+            shorten_text(str_replace('{' . rule::SEPARATOR . '}', ' ', strip_tags(format_text($jsonparams->{self::UI_MESSAGE})))),
+        ];
 
         $humanvalue = str_replace($this->get_elements(), $paramstoteplace, $this->get_title());
 
@@ -155,6 +158,9 @@ class bootstrapnotifications extends notificationactionplugin {
      * @return mixed The result of the action execution.
      */
     public function execute_action($context, $params) {
+        if (!$this->owner_may_execute($context)) {
+            return false;
+        }
         $placeholdershuman = json_decode($params);
         $sendmessage = notificationactionplugin::get_message_by_timesfired($context, $placeholdershuman->{self::UI_MESSAGE});
 

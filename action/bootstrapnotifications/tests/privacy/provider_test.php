@@ -40,13 +40,15 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\writer;
 use notificationsaction_bootstrapnotifications\bootstrapmessages;
 use core_privacy\local\request\userlist;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * Tests for the bootstrapnotifications action.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_bootstrapnotifications\privacy\provider::class)]
+#[Group('notificationsagent')]
 final class provider_test extends \advanced_testcase {
-
     /**
      * @var \stdClass
      */
@@ -69,12 +71,10 @@ final class provider_test extends \advanced_testcase {
         $bootstrap->set('courseid', self::$course->id);
         $bootstrap->set('message', 'Message test');
         $bootstrap->save();
-
     }
 
     /**
      *  Get metadata
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::get_metadata
      * @return void
      */
     public function test_get_metadata(): void {
@@ -87,7 +87,6 @@ final class provider_test extends \advanced_testcase {
 
     /**
      *  Get context for userid test
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::get_contexts_for_userid
      * @return void
      */
     public function test_get_contexts_for_userid(): void {
@@ -99,14 +98,16 @@ final class provider_test extends \advanced_testcase {
     }
     /**
      * Exportdata  test
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::export_user_data
      * @return void
      */
     public function test_export_user_data(): void {
 
         $contextlist = provider::get_contexts_for_userid(self::$user->id);
-        $approvedcontextlist = new approved_contextlist(self::$user, 'notificationsaction_bootstrapnotifications',
-            [$contextlist->get_contexts()[0]->id]);
+        $approvedcontextlist = new approved_contextlist(
+            self::$user,
+            'notificationsaction_bootstrapnotifications',
+            [$contextlist->get_contexts()[0]->id]
+        );
         $this->assertNotEmpty($approvedcontextlist);
         $this->assertEquals('notificationsaction_bootstrapnotifications', $approvedcontextlist->get_component());
 
@@ -117,17 +118,54 @@ final class provider_test extends \advanced_testcase {
             $this->assertTrue($writer->has_any_data());
             $exporteddata = $writer->get_data(['notificationsagent_bootstrap']);
             $this->assertNotEmpty($exporteddata);
-            $this->assertEquals('Message test', $exporteddata->message);
-            $this->assertEquals(self::$user->id, $exporteddata->userid);
-            $this->assertEquals(self::$course->id, $exporteddata->courseid);
+            $this->assertCount(1, $exporteddata->records);
+            $record = reset($exporteddata->records);
+            $this->assertEquals('Message test', $record->message);
+            $this->assertEquals(self::$user->id, $record->userid);
+            $this->assertEquals(self::$course->id, $record->courseid);
         }
     }
 
     /**
-     * Delete for all users in context test
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::delete_data_for_all_users_in_context
-     * @return void
+     * Contexts are course contexts only, and each course exports its own messages.
      *
+     * A row is stored with a course id that is the instance id of the user's own context and of no
+     * course: a finder without a context level returns that user context. The real course is the control.
+     *
+     * @return void
+     */
+    public function test_finder_and_export_keep_to_the_course(): void {
+        $other = self::getDataGenerator()->create_course();
+        $usercontext = \context_user::instance(self::$user->id);
+        foreach ([[$other->id, 'Other course'], [(int) $usercontext->instanceid, 'No course']] as [$courseid, $message]) {
+            $bootstrap = new bootstrapmessages();
+            $bootstrap->set('userid', self::$user->id);
+            $bootstrap->set('courseid', $courseid);
+            $bootstrap->set('message', $message);
+            $bootstrap->save();
+        }
+
+        $contextids = provider::get_contexts_for_userid(self::$user->id)->get_contextids();
+        $this->assertEqualsCanonicalizing(
+            [\context_course::instance(self::$course->id)->id, \context_course::instance($other->id)->id],
+            $contextids
+        );
+        $this->assertNotContains($usercontext->id, $contextids);
+
+        provider::export_user_data(new approved_contextlist(
+            self::$user,
+            'notificationsaction_bootstrapnotifications',
+            [\context_course::instance(self::$course->id)->id, $usercontext->id]
+        ));
+        $records = writer::with_context(\context_course::instance(self::$course->id))
+            ->get_data(['notificationsagent_bootstrap'])->records;
+        $this->assertEquals(['Message test'], array_column($records, 'message'));
+        $this->assertFalse(writer::with_context($usercontext)->has_any_data());
+    }
+
+    /**
+     * Delete for all users in context test
+     * @return void
      */
     public function test_delete_data_for_all_users_in_context(): void {
         global $DB;
@@ -141,7 +179,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Delete data for user
      *
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::delete_data_for_user
      * @return void
      */
     public function test_delete_data_for_user(): void {
@@ -171,7 +208,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Get users in context test
      * @return void
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::get_users_in_context
      */
     public function test_get_users_in_context(): void {
 
@@ -190,13 +226,11 @@ final class provider_test extends \advanced_testcase {
         $this->assertCount(2, $userlist->get_userids());
         $this->assertTrue(in_array(self::$user->id, $userlist->get_userids()));
         $this->assertTrue(in_array($user2->id, $userlist->get_userids()));
-
     }
 
     /**
      * Delete data for users test
      * @return void
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::delete_data_for_users
      */
     public function test_delete_data_for_users(): void {
         global $DB;

@@ -37,13 +37,15 @@ namespace notificationscondition_ondates\task;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_ondates\ondates;
-
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Ondates test cron task tests
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_ondates\task\ondates_crontask::class)]
+#[Group('notificationsagent')]
 final class ondates_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -101,10 +103,8 @@ final class ondates_crontask_test extends \advanced_testcase {
      *
      * @param int $date
      * @param int $user
-     *
-     * @covers       \notificationscondition_ondates\task\ondates_crontask::execute
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($date, $user): void {
         global $DB, $USER;
         $pluginname = ondates::NAME;
@@ -148,7 +148,6 @@ final class ondates_crontask_test extends \advanced_testcase {
                 $this->assertEquals(self::$user->id, $trigger->userid);
             }
         }
-
     }
 
     /**
@@ -171,7 +170,6 @@ final class ondates_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_ondates\task\ondates_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

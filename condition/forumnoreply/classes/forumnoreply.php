@@ -112,7 +112,7 @@ class forumnoreply extends notificationconditionplugin {
                 return false;
             }
             return !empty(
-               $threads
+                $threads
             );
         }
 
@@ -291,7 +291,7 @@ class forumnoreply extends notificationconditionplugin {
         try {
             $forumid = $modinfo->get_cm($cmid)->instance;
         } catch (\moodle_exception $e) {
-            debugging( $e->getMessage(), DEBUG_DEVELOPER);
+            debugging($e->getMessage(), DEBUG_DEVELOPER);
             return [];
         }
 

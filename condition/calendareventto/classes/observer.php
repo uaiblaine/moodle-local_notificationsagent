@@ -34,7 +34,7 @@
 
 use core\event\calendar_event_deleted;
 use local_notificationsagent\evaluationcontext;
-use local_notificationsagent\external\update_rule_status;
+use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_calendareventto\calendareventto;
@@ -105,10 +105,7 @@ class notificationscondition_calendareventto_observer {
             $subplugin = new calendareventto($data->ruleid, $data->id);
             $result = $subplugin->validation($event->courseid);
             if (!$result) {
-                update_rule_status::execute(
-                    $data->ruleid,
-                    rule::PAUSE_RULE,
-                );
+                broken_rule::pause((int) $data->ruleid);
                 helper::broken_rule_notify($event->courseid, $data->ruleid);
             }
         }

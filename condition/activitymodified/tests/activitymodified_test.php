@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_activitymodified\activitymodified;
 use local_notificationsagent\form\editrule_form;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for activitymodified.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitymodified\activitymodified::class)]
+#[Group('notificationsagent')]
 final class activitymodified_test extends \advanced_testcase {
     /**
      * @var rule
@@ -129,11 +132,8 @@ final class activitymodified_test extends \advanced_testcase {
      * @param bool $useuploadfile use upload file or not
      * @param bool $expected      expected result
      * @param array $complementary
-     *
-     * @dataProvider dataprovider
-     * @covers       \notificationscondition_activitymodified\activitymodified::evaluate
-     * @covers       \notificationscondition_activitymodified\activitymodified::estimate_next_time
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $useuploadfile, $expected, $complementary): void {
         global $DB;
 
@@ -188,7 +188,6 @@ final class activitymodified_test extends \advanced_testcase {
         if (!$result && self::$context->is_complementary()) {
             $this->assertEquals($frozen, self::$subplugin->estimate_next_time(self::$context));
         }
-
     }
 
     /**
@@ -210,8 +209,6 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test for getting the subtype.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -219,8 +216,6 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test for checking if the condition is generic.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -228,8 +223,6 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test for getting the elements.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -237,20 +230,16 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test for checking the capability.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test for getting the title.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -261,8 +250,6 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test for converting the parameters.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -277,8 +264,6 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test for processing markups.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -296,8 +281,6 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test for getting the UI.
-     *
-     * @covers \notificationscondition_activitymodified\activitymodified::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -330,9 +313,8 @@ final class activitymodified_test extends \advanced_testcase {
      * @param bool $expected
      *
      * @return void
-     * @covers       \notificationscondition_activitymodified\activitymodified::get_any_new_content
-     * @dataProvider dataprovider_getanynewcontent
      */
+    #[DataProvider('dataprovider_getanynewcontent')]
     public function test_get_any_new_content($fileuploadtime, $eventtimecreation, $expected): void {
         $activity = $this->getDataGenerator()->create_module('assign', ['course' => self::$coursetest->id]);
         $activityctx = \context_module::instance($activity->cmid);
@@ -388,8 +370,6 @@ final class activitymodified_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activitymodified\activitymodified::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

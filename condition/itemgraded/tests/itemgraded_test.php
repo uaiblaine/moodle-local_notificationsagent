@@ -41,14 +41,18 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+
 defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/local/notificationsagent/condition/itemgraded/compatibility.php');
 /**
  * Class for testing the itemgraded.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_itemgraded\itemgraded::class)]
+#[Group('notificationsagent')]
 final class itemgraded_test extends \advanced_testcase {
     /**
      * @var rule
@@ -125,11 +129,8 @@ final class itemgraded_test extends \advanced_testcase {
      * @param bool $complementary
      * @param int $correctquestions
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_itemgraded\itemgraded::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $param, $complementary, $correctquestions, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -182,7 +183,8 @@ final class itemgraded_test extends \advanced_testcase {
             $i++;
         }
 
-        $attemptobj->process_finish(time(), false);
+        $attemptobj->process_submit($timenow, false);
+        $attemptobj->process_grade_submission($timenow);
         $result = self::$subplugin->evaluate(self::$context);
 
         $this->assertSame($result, $expected);
@@ -197,12 +199,20 @@ final class itemgraded_test extends \advanced_testcase {
                 'CONDITION > 10' => [1704445200, '{"op":">", "grade":10}', notificationplugin::COMPLEMENTARY_CONDITION, 6, true],
                 'CONDITION > 50 Incorrect' => [1704445200, '{"op":">", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 2,
                 false],
-                'GRADE = 0 with 0 correct' => [1704445200, '{"op":"=", "grade":0}', notificationplugin::COMPLEMENTARY_CONDITION, 0, true],
-                'GRADE = 100 with 10 correct' => [1704445200, '{"op":"=", "grade":100}', notificationplugin::COMPLEMENTARY_CONDITION, 10, true],
-                'GRADE < 50 with 4 correct' => [1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 4, true],
-                'GRADE < 50 with 6 correct (false)' => [1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 6, false],
-                'GRADE >= 50 with 5 correct' => [1704445200, '{"op":">=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 5, true],
-                'GRADE <= 50 with 5 correct' => [1704445200, '{"op":"<=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 5, true],
+                'GRADE = 0 with 0 correct' => [1704445200, '{"op":"=", "grade":0}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    0, true],
+                'GRADE = 100 with 10 correct' => [
+                    1704445200, '{"op":"=", "grade":100}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    10, true],
+                'GRADE < 50 with 4 correct' => [1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    4, true],
+                'GRADE < 50 with 6 correct (false)' => [
+                    1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    6, false],
+                'GRADE >= 50 with 5 correct' => [1704445200, '{"op":">=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    5, true],
+                'GRADE <= 50 with 5 correct' => [1704445200, '{"op":"<=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    5, true],
                 'INVALID OP' => [1704445200, '{"op":"X", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 10, false],
 
         ];
@@ -210,8 +220,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -219,8 +227,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -228,8 +234,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -237,20 +241,16 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_cmid
      */
     public function test_getcmid(): void {
         $this->assertNull(self::$subplugin->get_cmid(self::$context));
@@ -264,10 +264,8 @@ final class itemgraded_test extends \advanced_testcase {
      * @param bool $complementary
      * @param int $correctquestions
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_itemgraded\itemgraded::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $param, $complementary, $correctquestions, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -320,7 +318,8 @@ final class itemgraded_test extends \advanced_testcase {
             $i++;
         }
 
-        $attemptobj->process_finish(time(), false);
+        $attemptobj->process_submit($timenow, false);
+        $attemptobj->process_grade_submission($timenow);
         $result = self::$subplugin->estimate_next_time(self::$context);
 
         if ($expected) {
@@ -347,8 +346,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -359,8 +356,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -374,8 +369,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::process_markups
      */
     public function test_processmarkups(): void {
 
@@ -394,9 +387,8 @@ final class itemgraded_test extends \advanced_testcase {
      * Test get ui.
      *
      * @param bool $template Whether to use a template or not.
-     * @covers       \notificationscondition_itemgraded\itemgraded::get_ui
-     * @dataProvider datagetui
      */
+    #[DataProvider('datagetui')]
     public function test_getui($template = false): void {
         if ($template) {
             self::$rule->set_template(0);
@@ -463,9 +455,42 @@ final class itemgraded_test extends \advanced_testcase {
     }
 
     /**
+     * The activity picker skips a grade item whose module is gone and still lists the course's other activities.
+     */
+    public function test_getui_skips_a_grade_item_without_its_module(): void {
+        global $DB;
+
+        $courseid = self::$coursetest->id;
+        $form = new editrule_form(new \moodle_url('/'), [
+            'rule' => self::$rule->to_record(),
+            'timesfired' => rule::MINIMUM_EXECUTION,
+            'courseid' => $courseid,
+            'getaction' => 'add',
+        ]);
+        $form->definition();
+        $form->definition_after_data();
+        $mform = phpunitutil::get_property($form, '_form');
+        $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
+        $kept = $quizgenerator->create_instance(['course' => $courseid, 'grade' => 100.0, 'sumgrades' => 10]);
+        $orphan = $quizgenerator->create_instance(['course' => $courseid, 'grade' => 100.0, 'sumgrades' => 10]);
+        // A grade item left behind by a module whose course module row is gone.
+        $DB->delete_records('course_modules', ['id' => $orphan->cmid]);
+        rebuild_course_cache($courseid, true);
+        $orphanitem = ['courseid' => $courseid, 'iteminstance' => $orphan->id, 'itemtype' => 'mod'];
+        $this->assertNotEmpty(\grade_item::fetch_all($orphanitem));
+
+        self::$subplugin->get_ui($mform, $courseid, notificationplugin::TYPE_CONDITION);
+
+        $method = phpunitutil::get_method(self::$subplugin, 'get_name_ui');
+        $options = $mform->getElement($method->invoke(self::$subplugin, self::$subplugin::UI_ACTIVITY))->_options;
+        $listed = array_map(static fn(array $option): int => (int) $option['attr']['value'], $options);
+        $this->assertContains((int) $kept->cmid, $listed);
+        $this->assertNotContains((int) $orphan->cmid, $listed);
+        $this->assertNotContains(0, $listed);
+    }
+
+    /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -482,8 +507,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_itemgraded\itemgraded::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -497,5 +520,59 @@ final class itemgraded_test extends \advanced_testcase {
 
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
+    }
+
+    /**
+     * A hidden grade is not graded for a student who may not see it, by core's rule for hidden grades.
+     *
+     * The same grade, visible, meets the condition (the control); hidden on the item, on the grade or
+     * until a later date, it does not. A subject who holds moodle/grade:viewhidden still meets it,
+     * so the rule follows the reader, not the rule's author.
+     *
+     * @return void
+     */
+    public function test_hidden_grade_is_not_graded_for_a_student(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/grade/grade_item.php');
+        require_once($CFG->libdir . '/grade/grade_grade.php');
+
+        $generator = self::getDataGenerator();
+        $student = $generator->create_user();
+        $teacher = $generator->create_user();
+        $generator->enrol_user($student->id, self::$coursetest->id, 'student');
+        $generator->enrol_user($teacher->id, self::$coursetest->id, 'editingteacher');
+        $assign = $generator->create_module('assign', ['course' => self::$coursetest->id, 'grade' => 100]);
+        $item = \grade_item::fetch([
+            'itemtype' => 'mod',
+            'itemmodule' => 'assign',
+            'iteminstance' => $assign->id,
+            'courseid' => self::$coursetest->id,
+        ]);
+        $item->update_final_grade($student->id, 80);
+        $item->update_final_grade($teacher->id, 80);
+
+        $evaluate = function (int $userid) use ($assign): bool {
+            $context = new evaluationcontext();
+            $context->set_userid($userid);
+            $context->set_courseid(self::$coursetest->id);
+            $context->set_complementary(notificationplugin::COMPLEMENTARY_CONDITION);
+            $context->set_params(json_encode(['op' => '>', 'grade' => 50, 'cmid' => $assign->cmid]));
+            return self::$subplugin->evaluate($context);
+        };
+
+        $this->assertTrue($evaluate((int) $student->id));
+
+        $item->set_hidden(1);
+        $this->assertFalse($evaluate((int) $student->id));
+        $this->assertTrue($evaluate((int) $teacher->id));
+
+        $item->set_hidden(time() + DAYSECS);
+        $this->assertFalse($evaluate((int) $student->id));
+
+        $item->set_hidden(0);
+        $this->assertTrue($evaluate((int) $student->id));
+        $grade = \grade_grade::fetch(['itemid' => $item->id, 'userid' => $student->id]);
+        $grade->set_hidden(1);
+        $this->assertFalse($evaluate((int) $student->id));
     }
 }

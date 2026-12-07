@@ -41,12 +41,14 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the ac observer condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_ac_observer::class)]
+#[Group('notificationsagent')]
 final class ac_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -109,8 +111,6 @@ final class ac_observer_test extends \advanced_testcase {
 
     /**
      * Check if the group has been deleted.
-     *
-     * @covers       \notificationscondition_ac_observer::group_deleted
      */
     public function test_group_deleted(): void {
         global $DB;
@@ -148,8 +148,6 @@ final class ac_observer_test extends \advanced_testcase {
 
     /**
      * Check if the grouping has been deleted.
-     *
-     * @covers       \notificationscondition_ac_observer::grouping_deleted
      */
     public function test_grouping_deleted(): void {
         global $DB;

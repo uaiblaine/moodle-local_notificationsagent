@@ -41,12 +41,16 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationsaction_bootstrapnotifications\bootstrapnotifications;
 use local_notificationsagent\helper\test\mock_base_logger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test boostrapnotificationss
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_bootstrapnotifications\bootstrapnotifications::class)]
+#[CoversClass(\notificationsaction_bootstrapnotifications\bootstrapmessages::class)]
+#[Group('notificationsagent')]
 final class bootstrapnotifications_test extends \advanced_testcase {
     /**
      * @var rule
@@ -125,14 +129,12 @@ final class bootstrapnotifications_test extends \advanced_testcase {
      * Test execute action.
      *
      * @param string $param
-     *
-     * @covers       \notificationsaction_bootstrapnotifications\bootstrapnotifications::execute_action
-     * @covers       \notificationsaction_bootstrapnotifications\bootstrapmessages::get_records
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute_action($param): void {
         global $USER;
+        // The action runs with its rule owner's capabilities in the course.
+        self::$rule->set_createdby(get_admin()->id);
         self::$context->set_params($param);
         self::$context->set_rule(self::$rule);
         self::$context->set_userid(self::$user->id);
@@ -149,9 +151,12 @@ final class bootstrapnotifications_test extends \advanced_testcase {
         $params = self::$context->get_params();
         $test = json_decode($params, false);
 
-        $this->assertStringContainsString($test->message, $messages[0]->get('message'));
-        $this->assertEquals(self::$context->get_userid(), $messages[0]->get('userid'));
-        $this->assertEquals(self::$context->get_courseid(), $messages[0]->get('courseid'));
+        // Persistent::get_records() keys its result by record id.
+        $this->assertCount(1, $messages);
+        $message = reset($messages);
+        $this->assertStringContainsString($test->message, $message->get('message'));
+        $this->assertEquals(self::$context->get_userid(), $message->get('userid'));
+        $this->assertEquals(self::$context->get_courseid(), $message->get('courseid'));
     }
 
     /**
@@ -166,8 +171,6 @@ final class bootstrapnotifications_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -175,8 +178,6 @@ final class bootstrapnotifications_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -184,8 +185,6 @@ final class bootstrapnotifications_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -193,20 +192,16 @@ final class bootstrapnotifications_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationsaction/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationsaction/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test get title.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -217,8 +212,6 @@ final class bootstrapnotifications_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -231,8 +224,6 @@ final class bootstrapnotifications_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -259,8 +250,6 @@ final class bootstrapnotifications_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::process_markups
      */
     public function test_processmarkups(): void {
         $uimessage = 'test message';
@@ -281,7 +270,6 @@ final class bootstrapnotifications_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationsaction_bootstrapnotifications\bootstrapnotifications::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);

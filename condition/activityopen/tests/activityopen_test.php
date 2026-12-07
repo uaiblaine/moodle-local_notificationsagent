@@ -40,12 +40,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_activityopen\activityopen;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the activityopen observer.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activityopen\activityopen::class)]
+#[Group('notificationsagent')]
 final class activityopen_test extends \advanced_testcase {
     /**
      * @var rule
@@ -147,11 +150,9 @@ final class activityopen_test extends \advanced_testcase {
      * @param bool $complementary
      * @param bool $expected
      *
-     * @covers       \notificationscondition_activityopen\activityopen::evaluate
-     *
-     * @dataProvider dataprovider
      * @throws \coding_exception
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $param, $complementary, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -192,8 +193,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test get_subtype.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -201,8 +200,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test is_generic.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -210,8 +207,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test get_elements.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -219,12 +214,10 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test check_capability.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
@@ -235,10 +228,8 @@ final class activityopen_test extends \advanced_testcase {
      * @param int $timeaccess
      * @param string $param
      * @param bool $complementary
-     *
-     * @covers       \notificationscondition_activityopen\activityopen::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $param, $complementary): void {
         $this->mock_clock_with_frozen($timeaccess);
         self::$context->set_complementary($complementary);
@@ -291,8 +282,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test get_title.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -303,8 +292,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test get_description.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -318,8 +305,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -337,8 +322,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test process_markups.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -362,8 +345,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test get_ui.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -402,8 +383,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test set_default.
-     *
-     * @covers \notificationscondition_activityopen\activityopen::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -447,8 +426,6 @@ final class activityopen_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activityopen\activityopen::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

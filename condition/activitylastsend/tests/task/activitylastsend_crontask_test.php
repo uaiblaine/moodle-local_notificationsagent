@@ -37,12 +37,16 @@ namespace notificationscondition_activitylastsend\task;
 use local_notificationsagent\rule;
 use notificationscondition_activityend\task\activityend_crontask;
 use notificationscondition_activitylastsend\activitylastsend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the activitylastsend_crontask task.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitylastsend\task\activitylastsend_crontask::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class activitylastsend_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -93,11 +97,8 @@ final class activitylastsend_crontask_test extends \advanced_testcase {
      *
      * @param int $fileuploadtime File uploaded time
      * @param int $crontimestarted Cron task time
-     *
-     * @covers       \notificationscondition_activitylastsend\task\activitylastsend_crontask::execute
-     * @covers       \local_notificationsagent\helper\helper::custom_mtrace
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($fileuploadtime, $crontimestarted): void {
         global $DB, $USER;
 
@@ -186,7 +187,6 @@ final class activitylastsend_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_activitylastsend\task\activitylastsend_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {
