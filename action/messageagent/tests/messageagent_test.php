@@ -115,6 +115,8 @@ final class messageagent_test extends \advanced_testcase {
         );
         self::$coursecontext = \context_course::instance(self::$coursetest->id);
         self::$user = self::getDataGenerator()->create_user();
+        // Owner of the rule in one data set: the action runs with its owner's capabilities.
+        self::getDataGenerator()->enrol_user(self::$user->id, self::$coursetest->id, 'editingteacher');
         self::$context = new evaluationcontext();
         self::$context->set_userid(self::$user->id);
         self::$context->set_courseid(self::$coursetest->id);
@@ -134,7 +136,7 @@ final class messageagent_test extends \advanced_testcase {
         self::$context->set_params($param);
         self::$context->set_rule(self::$rule);
         self::$context->set_userid(self::$user->id);
-        self::$context->set_courseid(self::$coursecontext->id);
+        self::$context->set_courseid(self::$coursetest->id);
         self::$context->set_usertimesfired(1);
         self::$subplugin->set_id(self::CONDITIONID);
         self::$rule->set_createdby($user === 0 ? self::$user->id : $user);

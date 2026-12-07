@@ -196,7 +196,7 @@ final class check_rule_context_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance'],
+                'No instance' => [1, 0, 'nopermissions'],
                 'Permissions' => [2, 1, ''],
                 'No Permissions' => [0, 1, 'nopermissions'],
         ];

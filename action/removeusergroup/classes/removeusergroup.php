@@ -119,11 +119,12 @@ class removeusergroup extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
+     * @param int|null $userid The user asked, the current one by default.
      *
      * @return bool
      */
-    public function check_capability($context) {
-        return has_capability('notificationsaction/removeusergroup:removeusergroup', $context);
+    public function check_capability($context, $userid = null) {
+        return has_capability('notificationsaction/removeusergroup:removeusergroup', $context, $userid);
     }
 
     /**
@@ -179,7 +180,11 @@ class removeusergroup extends notificationactionplugin {
         // Add user to a specified group.
         $placeholdershuman = json_decode($params);
         $user = $context->get_userid();
-        return groups_remove_member($placeholdershuman->{self::UI_ACTIVITY}, $user);
+        $group = groups_get_group((int) ($placeholdershuman->{self::UI_ACTIVITY} ?? 0));
+        if (!$this->owner_may_execute($context) || !$group || (int) $group->courseid !== (int) $context->get_courseid()) {
+            return false;
+        }
+        return groups_remove_member($group, $user);
     }
 
     /**
@@ -213,7 +218,9 @@ class removeusergroup extends notificationactionplugin {
 
         $data = json_decode($this->get_parameters(), true);
 
-        if (!groups_group_exists($data[self::UI_ACTIVITY])) {
+        // The picker lists the course's groups only; a group of another course is no choice.
+        $group = groups_get_group((int) ($data[self::UI_ACTIVITY] ?? 0));
+        if (!$group || (int) $group->courseid !== (int) $courseid) {
             $array[$this->get_name_ui(self::UI_ACTIVITY)] = get_string('editrule_required_error', 'local_notificationsagent');
             return $validation = false;
         }
@@ -260,7 +267,7 @@ class removeusergroup extends notificationactionplugin {
         if (!$rec || !$rec->newitemid) {
             // If we are on the same course (e.g. duplicate) then we can just
             // use the existing one.
-            if ($DB->record_exists('groups', ['id' => $oldgroupid, 'course' => $courseid])) {
+            if ($DB->record_exists('groups', ['id' => $oldgroupid, 'courseid' => $courseid])) {
                 return false;
             }
             // Otherwise it's a warning.

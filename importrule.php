@@ -32,76 +32,33 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use local_notificationsagent\form\import_form;
+use local_notificationsagent\rule;
+
 require(__DIR__ . '/../../config.php');
-global $CFG, $DB;
 
 $courseid = required_param('courseid', PARAM_INT);
-$context = context_course::instance($courseid);
-$capability = 'local/notificationsagent:importrule';
-$pluginname = '';
-$timer = 0;
-
-if (!$courseid) {
-    require_login();
-    throw new \moodle_exception('needcourseid', 'local_notificationsagent');
-    ;
-}
-if (!has_capability($capability, $context)) {
-    require_capability($capability, $context);
-}
+$course = get_course($courseid);
+require_login($course, false);
+require_sesskey();
+$context = context_course::instance($course->id);
+rule::require_use_allowed($context);
+require_capability('local/notificationsagent:importrule', $context);
 
 if (!isset($_FILES['userfile']) || $_FILES['userfile']['error'] == UPLOAD_ERR_NO_FILE) {
     $message = get_string('no_file_selected', 'local_notificationsagent');
     echo \core\notification::error($message);
 } else {
     // Read json file.
-    $data = file_get_contents($_FILES['userfile']['tmp_name']);
-    $data = json_decode($data, true);
-    // Check if file uploaded is a JSON.
-    if (json_last_error() !== JSON_ERROR_NONE || mime_content_type(($_FILES['userfile']['tmp_name'])) !== 'application/json') {
+    $data = json_decode((string) file_get_contents($_FILES['userfile']['tmp_name']), true);
+    // Only the export format is accepted: it goes through the same checks as the import form, so
+    // nothing in the file decides the owner, the template flag or a raw row.
+    if (!is_array($data) || mime_content_type($_FILES['userfile']['tmp_name']) !== 'application/json') {
         $message = get_string('no_json_file', 'local_notificationsagent');
-        echo \core\notification::error($message . ": " . json_last_error_msg());
+        echo \core\notification::error($message);
     } else {
-        $transaction = $DB->start_delegated_transaction();
-        $sqlrule = new \stdClass();
-        $sqlrule->name = s($data['rule']['name']);
-        $sqlrule->description = s($data['rule']['description']);
-        $sqlrule->createdby = $data['rule']['createdby'];
-        $sqlrule->createdat = $data['rule']['createdat'];
-        $sqlrule->template = $data['rule']['template'];
-        $sqlrule->timesfired = $data['rule']['timesfired'];
-        $sqlrule->runtime = $data['rule']['runtime'];
-
-        if ($idrule = $DB->insert_record('notificationsagent_rule', $sqlrule)) {
-            $sqlcontext = new \stdClass();
-            $sqlcontext->ruleid = $idrule;
-            $sqlcontext->contextid = CONTEXT_COURSE;
-            $sqlcontext->objectid = $courseid;
-
-            $idcontext = $DB->insert_record('notificationsagent_context', $sqlcontext);
-        }
-
-        if ($data['actions']) {
-            $sqlactions = [];
-            foreach ($data['actions'] as $key => $value) {
-                $value['ruleid'] = $idrule;
-                $sqlactions[$key] = $value;
-            }
-            $DB->insert_records('notificationsagent_action', $sqlactions);
-        }
-
-        if ($data['conditions']) {
-            $sqlconditions = [];
-            foreach ($data['conditions'] as $key => $value) {
-                    $value['ruleid'] = $idrule;
-                    $sqlconditions[$key] = $value;
-            }
-                $DB->insert_records('notificationsagent_condition', $sqlconditions);
-        }
-        $transaction->allow_commit();
-
-        \local_notificationsagent\notificationsagent::invalidate_conditions_cache();
+        import_form::import_rule($data, (int) $course->id);
     }
 }
 
-redirect('index.php?courseid=' . $courseid);
+redirect(new moodle_url('/local/notificationsagent/index.php', ['courseid' => $course->id]));

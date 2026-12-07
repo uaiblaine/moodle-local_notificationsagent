@@ -46,7 +46,7 @@ use core_privacy\local\request\writer;
 /**
  *  Privacy provider class
  */
-class provider implements \core_privacy\local\metadata\provider, core_userlist_provider, request\subsystem\provider {
+class provider implements \core_privacy\local\metadata\provider, core_userlist_provider, request\plugin\provider {
     /**
      *  Data stored by plugin
      *
@@ -124,14 +124,18 @@ class provider implements \core_privacy\local\metadata\provider, core_userlist_p
         $userid = $contextlist->get_user()->id;
 
         foreach ($contextlist->get_contexts() as $context) {
-            $courseid = $context->instanceid;
-
-            $record = $DB->get_record('notificationsagent_cmview', [
+            if (!$context instanceof \context_course) {
+                continue;
+            }
+            // One row per activity the user opened, so a course holds several.
+            $records = $DB->get_records('notificationsagent_cmview', [
                 'userid' => $userid,
-                'courseid' => $courseid,
-            ]);
-            writer::with_context($context)
-                ->export_data(['notificationsagent_cmview'], $record);
+                'courseid' => $context->instanceid,
+            ], 'id');
+            if ($records) {
+                writer::with_context($context)
+                    ->export_data(['notificationsagent_cmview'], (object) ['records' => array_values($records)]);
+            }
         }
     }
 

@@ -62,6 +62,7 @@ class rule_assignment {
     public static function set_assigned_contexts(int $ruleid, array $categories = [], array $courses = []): void {
         global $DB;
 
+        self::require_targets_allowed($ruleid, $categories, $courses);
         $instance = rule::create_instance($ruleid);
         $DB->delete_records('notificationsagent_context', ['ruleid' => $ruleid]);
         $instance->set_default_context(SITEID);
@@ -91,6 +92,53 @@ class rule_assignment {
         }
 
         notificationsagent::invalidate_conditions_cache();
+    }
+
+    /**
+     * Refuses a replacement that adds or removes a course or category the user may not assign to.
+     *
+     * The rule's actions run in every course it is assigned to, so the right to assign is asked in
+     * each target's own context, not only in the rule's course; a target kept as it was is not
+     * asked. A course or category that is missing, or that the user may not see, reads as refused,
+     * and so does the site course, which is the rule's own default row.
+     *
+     * @param int $ruleid Rule id
+     * @param array $categories Category ids requested
+     * @param array $courses Course ids requested
+     * @throws \moodle_exception nopermissions
+     */
+    public static function require_targets_allowed(int $ruleid, array $categories, array $courses): void {
+        $capability = 'local/notificationsagent:assignrule';
+        $refusal = new \moodle_exception('nopermissions', '', '', get_capability_string($capability));
+        $current = rule::create_instance($ruleid)->get_assignedcontext();
+        $current['course'] = array_diff(array_map('intval', $current['course']), [SITEID]);
+        $categories = array_map('intval', $categories);
+        $courses = array_map('intval', $courses);
+        $current['category'] = array_map('intval', $current['category']);
+
+        // An added target must exist; a removed one that no longer exists is let go unasked.
+        $added = array_diff($categories, $current['category']);
+        foreach (array_unique(array_merge($added, array_diff($current['category'], $categories))) as $categoryid) {
+            $category = \core_course_category::get($categoryid, IGNORE_MISSING);
+            $context = \context_coursecat::instance($categoryid, IGNORE_MISSING);
+            if (!$context && !in_array($categoryid, $added, true)) {
+                continue;
+            }
+            if (!$category || !$context || !has_capability($capability, $context)) {
+                throw $refusal;
+            }
+        }
+
+        $added = array_diff($courses, $current['course']);
+        foreach (array_unique(array_merge($added, array_diff($current['course'], $courses))) as $courseid) {
+            $context = $courseid === SITEID ? false : \context_course::instance($courseid, IGNORE_MISSING);
+            if (!$context && $courseid !== SITEID && !in_array($courseid, $added, true)) {
+                continue;
+            }
+            if (!$context || !has_capability($capability, $context)) {
+                throw $refusal;
+            }
+        }
     }
 
     /**

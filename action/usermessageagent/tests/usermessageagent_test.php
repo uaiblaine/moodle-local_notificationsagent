@@ -129,6 +129,8 @@ final class usermessageagent_test extends \advanced_testcase {
         self::$subplugin->set_id(5);
         self::$coursecontext = \context_course::instance(self::$coursetest->id);
         self::$user = self::getDataGenerator()->create_user();
+        // The recipient is a participant, and the rule's owner in one data set.
+        self::getDataGenerator()->enrol_user(self::$user->id, self::$coursetest->id, 'editingteacher');
         self::$context = new evaluationcontext();
         self::$context->set_userid(self::$user->id);
         self::$context->set_courseid(self::$coursetest->id);

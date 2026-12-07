@@ -1241,6 +1241,54 @@ final class notificationsagent_test extends \advanced_testcase {
     }
 
     /**
+     * An event of another user on a student's rule sets no trigger and leaves no transaction open.
+     */
+    public function test_generate_cache_triggers_foreign_user_leaves_no_transaction(): void {
+        global $DB;
+
+        $this->reset_isgeneric_cache();
+        $owner = self::getDataGenerator()->create_and_enrol(self::$course, 'student');
+        $other = self::getDataGenerator()->create_and_enrol(self::$course, 'student');
+        $this->setUser($owner);
+        $ruleid = (new rule())->create((object) [
+            'title' => 'Student rule',
+            'type' => rule::RULE_TYPE,
+            'courseid' => self::$course->id,
+            'timesfired' => 2,
+            'runtime_group' => ['runtime_days' => 2, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+        ]);
+        $now = time();
+        $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'type' => 'condition',
+            'pluginname' => ondates::NAME,
+            'parameters' => json_encode(['startdate' => $now - DAYSECS, 'enddate' => $now + YEARSECS]),
+            'cmid' => 0,
+        ]);
+        $subplugin = new ondates($ruleid, $conditionid);
+        $context = new evaluationcontext();
+        $context->set_params($subplugin->get_parameters());
+        $context->set_complementary(false);
+        $context->set_timeaccess($now);
+        $context->set_courseid(self::$course->id);
+
+        // The test runner may hold a transaction of its own, so count the delegated ones.
+        $transactions = new \ReflectionProperty(\moodle_database::class, 'transactions');
+        $open = count($transactions->getValue($DB));
+
+        $context->set_userid($other->id);
+        notificationsagent::generate_cache_triggers($subplugin, $context);
+        $this->assertCount($open, $transactions->getValue($DB));
+        $this->assertFalse($DB->record_exists('notificationsagent_triggers', ['ruleid' => $ruleid]));
+
+        $context->set_userid($owner->id);
+        notificationsagent::generate_cache_triggers($subplugin, $context);
+        $this->assertCount($open, $transactions->getValue($DB));
+        $this->assertTrue($DB->record_exists('notificationsagent_triggers', ['ruleid' => $ruleid, 'userid' => $owner->id]));
+    }
+
+    /**
      * Consolidation keeps a single trigger row per user with the latest startdate.
      */
     public function test_consolidate_rule_triggers_single_row_per_user(): void {

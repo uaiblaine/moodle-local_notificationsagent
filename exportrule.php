@@ -36,19 +36,19 @@ use local_notificationsagent\rule;
 
 require(__DIR__ . '/../../config.php');
 
-global $DB;
-require_login();
 $ruleid = required_param('ruleid', PARAM_INT);
 $courseid = required_param('courseid', PARAM_INT);
-$capability = 'local/notificationsagent:exportrule';
-$context = \context_course::instance($courseid);
-$json = [];
+$course = get_course($courseid);
+require_login($course, false);
+$context = \context_course::instance($course->id);
 
-if (!has_capability($capability, $context)) {
-    require_capability($capability, $context);
-}
-$ruleparams = ['id' => $ruleid];
-$rule = new rule($ruleid);
+$rule = rule::require_manage_allowed(
+    $context,
+    $ruleid,
+    'local/notificationsagent:exportrule',
+    rule::EFFECT_VIEW,
+    rule::RULE_ADD
+);
 $dataexport = $rule->load_dataexport();
 $rs = json_encode($dataexport);
 

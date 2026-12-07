@@ -486,4 +486,58 @@ final class itemgraded_test extends \advanced_testcase {
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
     }
+
+    /**
+     * A hidden grade is not graded for a student who may not see it, by core's rule for hidden grades.
+     *
+     * The same grade, visible, meets the condition (the control); hidden on the item, on the grade or
+     * until a later date, it does not. A subject who holds moodle/grade:viewhidden still meets it,
+     * so the rule follows the reader, not the rule's author.
+     *
+     * @return void
+     */
+    public function test_hidden_grade_is_not_graded_for_a_student(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/grade/grade_item.php');
+        require_once($CFG->libdir . '/grade/grade_grade.php');
+
+        $generator = self::getDataGenerator();
+        $student = $generator->create_user();
+        $teacher = $generator->create_user();
+        $generator->enrol_user($student->id, self::$coursetest->id, 'student');
+        $generator->enrol_user($teacher->id, self::$coursetest->id, 'editingteacher');
+        $assign = $generator->create_module('assign', ['course' => self::$coursetest->id, 'grade' => 100]);
+        $item = \grade_item::fetch([
+            'itemtype' => 'mod',
+            'itemmodule' => 'assign',
+            'iteminstance' => $assign->id,
+            'courseid' => self::$coursetest->id,
+        ]);
+        $item->update_final_grade($student->id, 80);
+        $item->update_final_grade($teacher->id, 80);
+
+        $evaluate = function (int $userid) use ($assign): bool {
+            $context = new evaluationcontext();
+            $context->set_userid($userid);
+            $context->set_courseid(self::$coursetest->id);
+            $context->set_complementary(notificationplugin::COMPLEMENTARY_CONDITION);
+            $context->set_params(json_encode(['op' => '>', 'grade' => 50, 'cmid' => $assign->cmid]));
+            return self::$subplugin->evaluate($context);
+        };
+
+        $this->assertTrue($evaluate((int) $student->id));
+
+        $item->set_hidden(1);
+        $this->assertFalse($evaluate((int) $student->id));
+        $this->assertTrue($evaluate((int) $teacher->id));
+
+        $item->set_hidden(time() + DAYSECS);
+        $this->assertFalse($evaluate((int) $student->id));
+
+        $item->set_hidden(0);
+        $this->assertTrue($evaluate((int) $student->id));
+        $grade = \grade_grade::fetch(['itemid' => $item->id, 'userid' => $student->id]);
+        $grade->set_hidden(1);
+        $this->assertFalse($evaluate((int) $student->id));
+    }
 }

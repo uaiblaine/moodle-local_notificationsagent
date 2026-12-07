@@ -18,8 +18,52 @@ named `<upstream release>+uai.<N>`.
 
 ### Changed
 
+- An action now runs only while the rule's owner holds that action's capability in the course,
+  so an existing rule whose owner left the course or never held it (a student's rule with a
+  forum or message action) records a failed action instead of sending. Review such rules after
+  upgrading.
+- Deleting a rule erases it with its conditions, actions, assignments and history; it used to
+  leave them behind.
+- A course restore decides each rule as a save of the rule form does: the restorer owns it
+  unless they hold `manageallrule`, it is a plain course rule unless they hold `managesiterule`,
+  a rule with an element they may not add is not restored, and one naming a group, forum or user
+  the restore did not bring stays paused. A restore that deletes the course's contents detaches
+  the course from site templates and other courses' rules instead of deleting them.
+- An action runs for an owner who holds its capability only in the course while their enrolment
+  there is active; forum actions ask the forum's own permissions.
+- A trigger that fails in the cron pauses only a rule assigned to that one course; a template or a
+  rule of several courses drops that trigger and keeps running elsewhere.
+
 ### Removed
 
 - Upstream's GitHub workflows (Moodle directory release, issue auto-assignment).
 
 ### Fixed
+
+Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.md`, D1-D13):
+
+- Every door that takes a rule (the rule editor, export, import, the nine web services) now loads
+  the rule, binds it to its course and checks its owner or `manageallrule`; a missing rule and a
+  refused one give the same answer. `action=add` with a rule id no longer edits someone else's
+  rule, and `createrule`, `editrule` and `managesessions` are enforced.
+- A rule save or import accepts only its own conditions and actions, asks each subplugin's
+  capability and checks the pickers' scope (group, forum and recipient of the course); actions
+  run only while the rule's owner holds their capability, and the private forum message posts
+  as the owner.
+- `importrule.php` requires login and the session key; an import sets the owner to the importer
+  and decides the template flag itself. Rule titles and user names are escaped in the report.
+- "Disable students use" applies to every page, web service and the import.
+- Assigning a template asks `assignrule` in every course and category it is added to or
+  removed from.
+- One failing rule no longer stops the scheduled task for every course: it is paused and its
+  owner notified. A delegated transaction is no longer left open by the trigger rebuild.
+- A course backup without users carries no firing history or report; restore maps users and
+  cleans rule names.
+- Privacy: the provider is a plugin provider, finds every row it deletes and erases a rule whole
+  (conditions, actions, assignments, triggers, cache) unless another course still uses it.
+  Deleting a user, a category or an activity cleans the rows that name it.
+- The "item graded" condition ignores grades hidden from the student.
+
+Other:
+
+- The subplugins' tests run in CI (`phpunit.xml`), and the gates are clean on Moodle 5.3.

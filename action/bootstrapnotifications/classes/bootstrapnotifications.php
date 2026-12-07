@@ -100,11 +100,12 @@ class bootstrapnotifications extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
+     * @param int|null $userid The user asked, the current one by default.
      *
      * @return bool
      */
-    public function check_capability($context) {
-        return has_capability('notificationsaction/bootstrapnotifications:bootstrapnotifications', $context);
+    public function check_capability($context, $userid = null) {
+        return has_capability('notificationsaction/bootstrapnotifications:bootstrapnotifications', $context, $userid);
     }
 
     /**
@@ -157,6 +158,9 @@ class bootstrapnotifications extends notificationactionplugin {
      * @return mixed The result of the action execution.
      */
     public function execute_action($context, $params) {
+        if (!$this->owner_may_execute($context)) {
+            return false;
+        }
         $placeholdershuman = json_decode($params);
         $sendmessage = notificationactionplugin::get_message_by_timesfired($context, $placeholdershuman->{self::UI_MESSAGE});
 

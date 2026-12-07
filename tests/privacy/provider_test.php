@@ -47,6 +47,7 @@ use PHPUnit\Framework\Attributes\Group;
  * Testing privacy provider class
  */
 #[CoversClass(\local_notificationsagent\privacy\provider::class)]
+#[CoversClass(\local_notificationsagent\local\rule_eraser::class)]
 #[Group('notificationsagent')]
 final class provider_test extends \advanced_testcase {
     /**
@@ -116,6 +117,8 @@ final class provider_test extends \advanced_testcase {
 
         $cache = new \stdClass();
         $cache->userid = self::$user->id;
+        $cache->courseid = self::$course->id;
+        $cache->conditionid = 2;
         $result = $DB->insert_record('notificationsagent_cache', $cache);
         $this->assertIsInt($result);
 
@@ -329,5 +332,267 @@ final class provider_test extends \advanced_testcase {
         provider::export_user_data($delapprvlist);
         $this->assertEquals('mod_quiz', $delapprvlist->get_component());
         $this->assertNotEmpty($delapprvlist);
+    }
+
+    /**
+     * The plugin and every subplugin found in the tree answer core's compliance check.
+     *
+     * Core's own compliance test sweeps every component but is not in this plugin's suite, which is all
+     * moodle-plugin-ci runs ({@see \core_privacy\manager::component_is_compliant()}). The subplugins are
+     * listed from the tree, so a new one is checked without editing this test.
+     *
+     * @return void
+     */
+    public function test_every_component_is_compliant(): void {
+        $manager = new \core_privacy\manager();
+        $components = [self::COMPONENT];
+        foreach (['notificationscondition', 'notificationsaction'] as $type) {
+            foreach (array_keys(\core_component::get_plugin_list($type)) as $name) {
+                $components[] = $type . '_' . $name;
+            }
+        }
+        $this->assertGreaterThan(25, count($components));
+
+        foreach ($components as $component) {
+            $this->assertTrue($manager->component_is_compliant($component), $component);
+        }
+    }
+
+    /**
+     * Purging one course keeps a rule assigned to another course, and erases a rule assigned to it alone.
+     *
+     * @return void
+     */
+    public function test_course_purge_detaches_shared_rules_and_erases_the_rest(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $coursea = $generator->create_course();
+        $courseb = $generator->create_course();
+        $teacher = $generator->create_user();
+        $student = $generator->create_user();
+        $shared = $this->create_rule_rows($teacher->id, [$coursea->id, $courseb->id], [$student->id]);
+        $only = $this->create_rule_rows($teacher->id, [$coursea->id], [$student->id]);
+
+        (new \core_privacy\manager())->delete_data_for_all_users_in_context(\context_course::instance($coursea->id));
+
+        // The rule assigned to course A alone is gone with everything that names it.
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $only->ruleid]));
+        foreach (['condition', 'action', 'context', 'triggers', 'launched', 'report'] as $table) {
+            $this->assertFalse($DB->record_exists('notificationsagent_' . $table, ['ruleid' => $only->ruleid]), $table);
+        }
+        $this->assertFalse($DB->record_exists('notificationsagent_cache', ['conditionid' => $only->conditionid]));
+
+        // Control: the shared rule stays whole for course B and loses only course A.
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $shared->ruleid]));
+        $this->assertTrue($DB->record_exists('notificationsagent_condition', ['ruleid' => $shared->ruleid]));
+        $this->assertTrue($DB->record_exists('notificationsagent_action', ['ruleid' => $shared->ruleid]));
+        $this->assertEquals(
+            [$courseb->id],
+            array_values($DB->get_fieldset_select('notificationsagent_context', 'objectid', 'ruleid = ?', [$shared->ruleid]))
+        );
+        foreach (['triggers', 'launched', 'report', 'cache'] as $table) {
+            $this->assertTrue($DB->record_exists('notificationsagent_' . $table, ['courseid' => $courseb->id]), $table);
+            $this->assertFalse($DB->record_exists('notificationsagent_' . $table, ['courseid' => $coursea->id]), $table);
+        }
+    }
+
+    /**
+     * A user with only launched, trigger and cache rows is found, and erasing them leaves other users' rows.
+     *
+     * @return void
+     */
+    public function test_rows_without_a_report_are_found_and_erased(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $teacher = $generator->create_user();
+        $subject = $generator->create_user();
+        $other = $generator->create_user();
+        $rule = $this->create_rule_rows($teacher->id, [$course->id], [$subject->id, $other->id], false);
+        $context = \context_course::instance($course->id);
+        $this->assertFalse($DB->record_exists('notificationsagent_report', ['userid' => $subject->id]));
+
+        $contextlist = $this->get_contexts_for_userid((int) $subject->id, self::COMPONENT);
+        $this->assertEquals([$context->id], $contextlist->get_contextids());
+        $userlist = new userlist($context, self::COMPONENT);
+        provider::get_users_in_context($userlist);
+        $this->assertContains((int) $subject->id, $userlist->get_userids());
+
+        $approved = new approved_contextlist($subject, self::COMPONENT, $contextlist->get_contextids());
+        provider::delete_data_for_user($approved);
+
+        foreach (['launched', 'triggers', 'cache'] as $table) {
+            $this->assertFalse($DB->record_exists('notificationsagent_' . $table, ['userid' => $subject->id]), $table);
+            // Control: the same rows of another user of the course stay.
+            $this->assertTrue($DB->record_exists('notificationsagent_' . $table, ['userid' => $other->id]), $table);
+        }
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $rule->ruleid]));
+    }
+
+    /**
+     * A rule's creator is found in the course the rule is assigned to, not in a context whose instance id is the rule id.
+     *
+     * @return void
+     */
+    public function test_rule_creator_is_found_where_the_rule_is_assigned(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $teacher = $generator->create_user();
+        $colleague = $generator->create_user();
+        $own = $this->create_rule_rows($teacher->id, [$course->id], [], false);
+        $kept = $this->create_rule_rows($colleague->id, [$course->id], [], false);
+        $context = \context_course::instance($course->id);
+
+        $this->assertEquals([$context->id], $this->get_contexts_for_userid((int) $teacher->id, self::COMPONENT)->get_contextids());
+        $userlist = new userlist($context, self::COMPONENT);
+        provider::get_users_in_context($userlist);
+        $this->assertEqualsCanonicalizing([(int) $teacher->id, (int) $colleague->id], $userlist->get_userids());
+
+        provider::delete_data_for_users(new approved_userlist($context, self::COMPONENT, [$teacher->id]));
+
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $own->ruleid]));
+        $this->assertFalse($DB->record_exists('notificationsagent_action', ['ruleid' => $own->ruleid]));
+        // Control: the colleague's rule in the same course stays.
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $kept->ruleid]));
+        $this->assertTrue($DB->record_exists('notificationsagent_action', ['ruleid' => $kept->ruleid]));
+    }
+
+    /**
+     * Each course's export carries that course's rows only.
+     *
+     * @return void
+     */
+    public function test_export_keeps_each_course_to_its_own_rows(): void {
+        $generator = $this->getDataGenerator();
+        $course1 = $generator->create_course();
+        $course2 = $generator->create_course();
+        $teacher = $generator->create_user();
+        $subject = $generator->create_user();
+        $this->create_rule_rows($teacher->id, [$course1->id, $course2->id], [$subject->id]);
+        $context1 = \context_course::instance($course1->id);
+        $context2 = \context_course::instance($course2->id);
+
+        provider::export_user_data(new approved_contextlist($subject, self::COMPONENT, [$context1->id, $context2->id]));
+
+        foreach ([[$context1, $course1->id], [$context2, $course2->id]] as [$context, $courseid]) {
+            $records = writer::with_context($context)->get_data(['notificationsagent_report'])->records;
+            $this->assertCount(1, $records);
+            $this->assertEquals($courseid, reset($records)->courseid);
+        }
+    }
+
+    /**
+     * A rule assigned nowhere (a soft-deleted one) is its creator's data in the system context.
+     *
+     * @return void
+     */
+    public function test_unassigned_rule_is_found_and_erased_in_the_system_context(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $teacher = $generator->create_user();
+        $orphan = $this->create_rule_rows($teacher->id, [], [], false);
+        $assigned = $this->create_rule_rows($teacher->id, [$course->id], [], false);
+
+        $contextids = $this->get_contexts_for_userid((int) $teacher->id, self::COMPONENT)->get_contextids();
+        $this->assertEqualsCanonicalizing(
+            [\context_system::instance()->id, \context_course::instance($course->id)->id],
+            $contextids
+        );
+
+        provider::delete_data_for_user(
+            new approved_contextlist($teacher, self::COMPONENT, [\context_system::instance()->id])
+        );
+
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $orphan->ruleid]));
+        $this->assertFalse($DB->record_exists('notificationsagent_action', ['ruleid' => $orphan->ruleid]));
+        // Control: the rule still assigned to a course belongs to that course's context and stays.
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $assigned->ruleid]));
+    }
+
+    /**
+     * Get the contexts of a user through core's privacy manager, as a data request does.
+     *
+     * @param int $userid User id
+     * @param string $component Component
+     * @return \core_privacy\local\request\contextlist
+     */
+    private function get_contexts_for_userid(int $userid, string $component): \core_privacy\local\request\contextlist {
+        $collection = (new \core_privacy\manager())->get_contexts_for_userid($userid);
+        $contextlist = $collection->get_contextlist_for_component($component);
+
+        return $contextlist ?? new \core_privacy\local\request\contextlist();
+    }
+
+    /**
+     * Insert a rule with a condition and an action, assigned to courses, with rows for users in each course.
+     *
+     * @param int $creatorid Rule creator
+     * @param int[] $courseids Courses the rule is assigned to; none for an unassigned rule
+     * @param int[] $userids Users with trigger, launched and cache rows in each course
+     * @param bool $withreport Also give each user a report row
+     * @return \stdClass ruleid, conditionid, actionid
+     */
+    private function create_rule_rows(int $creatorid, array $courseids, array $userids, bool $withreport = true): \stdClass {
+        global $DB;
+
+        $ruleid = $DB->insert_record('notificationsagent_rule', (object) [
+            'name' => 'Rule of ' . $creatorid,
+            'createdby' => $creatorid,
+            'createdat' => time(),
+            'deleted' => $courseids ? 0 : 1,
+        ]);
+        $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'pluginname' => 'coursestart',
+            'type' => 'condition',
+            'parameters' => '{"time":0}',
+        ]);
+        $actionid = $DB->insert_record('notificationsagent_action', (object) [
+            'ruleid' => $ruleid,
+            'pluginname' => 'messageagent',
+            'type' => 'action',
+            'parameters' => '{"title":"T","message":{"text":"Authored text"}}',
+        ]);
+        foreach ($courseids as $courseid) {
+            $DB->insert_record('notificationsagent_context', (object) [
+                'ruleid' => $ruleid,
+                'contextid' => CONTEXT_COURSE,
+                'objectid' => $courseid,
+            ]);
+            foreach ($userids as $userid) {
+                $row = ['ruleid' => $ruleid, 'courseid' => $courseid, 'userid' => $userid];
+                $DB->insert_record('notificationsagent_triggers', (object) ($row + [
+                    'conditionid' => $conditionid,
+                    'startdate' => 1,
+                ]));
+                $DB->insert_record('notificationsagent_launched', (object) ($row + [
+                    'timesfired' => 1,
+                    'timecreated' => 1,
+                    'timemodified' => 1,
+                ]));
+                $DB->insert_record('notificationsagent_cache', (object) [
+                    'conditionid' => $conditionid,
+                    'pluginname' => 'coursestart',
+                    'courseid' => $courseid,
+                    'userid' => $userid,
+                    'startdate' => 1,
+                ]);
+                if ($withreport) {
+                    $DB->insert_record('notificationsagent_report', (object) ($row + [
+                        'actionid' => $actionid,
+                        'actiondetail' => 'Sent text',
+                        'timestamp' => 1,
+                    ]));
+                }
+            }
+        }
+
+        return (object) ['ruleid' => (int) $ruleid, 'conditionid' => (int) $conditionid, 'actionid' => (int) $actionid];
     }
 }

@@ -144,7 +144,7 @@ final class set_rule_assigned_contexts_test extends \advanced_testcase {
 
         $result = $this->execute_service(0, [], [], rule::NONFORCED_RULE);
 
-        $this->assertSame('nosuchinstance', $result['warnings'][0]['warningcode']);
+        $this->assertSame('nopermissions', $result['warnings'][0]['warningcode']);
     }
 
     /**

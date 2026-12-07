@@ -149,14 +149,47 @@ class privateforummessage extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
+     * @param int|null $userid The user asked, the current one by default.
      *
      * @return bool
      */
-    public function check_capability($context) {
-        return has_capability('notificationsaction/privateforummessage:privateforummessage', $context)
-                && has_capability('mod/forum:addnews', $context)
-                && has_capability('mod/forum:addquestion', $context)
-                && has_capability('mod/forum:startdiscussion', $context);
+    public function check_capability($context, $userid = null) {
+        return has_capability('notificationsaction/privateforummessage:privateforummessage', $context, $userid)
+                && has_capability('mod/forum:addnews', $context, $userid)
+                && has_capability('mod/forum:addquestion', $context, $userid)
+                && has_capability('mod/forum:startdiscussion', $context, $userid);
+    }
+
+    /**
+     * Validation subplugin: the forum is a forum of the course, as the picker lists them.
+     *
+     * @param int $courseid Course id
+     * @param array $array The array to be modified by reference. If is null, validation is not being called from the form
+     *                                  and return directly
+     * @param bool $onlyverifysiteid Default false. If true, only SITEID is verified
+     *
+     * @return bool|string
+     */
+    public function validation($courseid, &$array = null, $onlyverifysiteid = false) {
+        $validation = parent::validation($courseid, $array, $onlyverifysiteid);
+        if ($validation === 'break' || !$validation || $onlyverifysiteid) {
+            return $validation;
+        }
+
+        $data = json_decode($this->get_parameters() ?? '', true);
+        $cmid = (int) ($data[self::UI_ACTIVITY] ?? 0);
+        if ($cmid && $cmid !== notificationsagent::FORUM_NEWS_CMID) {
+            $cm = get_fast_modinfo($courseid)->cms[$cmid] ?? null;
+            if (!$cm || $cm->modname !== 'forum') {
+                if (!is_null($array)) {
+                    $error = get_string('editrule_required_error', 'local_notificationsagent');
+                    $array[$this->get_name_ui(self::UI_ACTIVITY)] = $error;
+                }
+                return false;
+            }
+        }
+
+        return $validation;
     }
 
     /**
@@ -231,7 +264,11 @@ class privateforummessage extends notificationactionplugin {
         $postmessage = notificationactionplugin::get_message_by_timesfired($context, $placeholdershuman->{self::UI_MESSAGE});
         $time = 0;
         $modinfo = get_fast_modinfo($context->get_courseid(), -1);
-        $forumid = $modinfo->get_cm($placeholdershuman->{self::UI_ACTIVITY})->instance;
+        $cm = $modinfo->cms[(int) $placeholdershuman->{self::UI_ACTIVITY}] ?? null;
+        if (!$cm || $cm->modname !== 'forum' || !$this->owner_may_execute($context, $cm->context)) {
+            return false;
+        }
+        $forumid = $cm->instance;
         $userid = $context->get_userid();
         $courseid = $context->get_courseid();
         // Set up the Moodle Web Services client.
@@ -278,12 +315,13 @@ class privateforummessage extends notificationactionplugin {
             $obj->discussion = $thread->discussionid;
             $obj->parent = $thread->postid;
             $obj->privatereplyto = $userid;
-            $obj->userid = get_admin()->id;
+            // The reply is the rule owner's, whose forum rights owner_may_execute() asked.
+            $obj->userid = (int) $context->get_rule()->get_createdby();
             $obj->created = $timenow;
             $obj->modified = $timenow;
             $obj->mailed = FORUM_MAILED_PENDING;
             $obj->subject = $postsubject;
-            $obj->message = $postmessage;
+            $obj->message = clean_text($postmessage, FORMAT_HTML);
             $obj->forum = $forumid;
             $obj->course = $courseid;
 

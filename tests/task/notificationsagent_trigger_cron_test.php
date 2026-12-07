@@ -37,6 +37,7 @@ namespace local_notificationsagent\task;
 use local_notificationsagent\rule;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationplugin;
+use local_notificationsagent\notificationsagent;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -47,6 +48,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[CoversClass(\local_notificationsagent\task\notificationsagent_trigger_cron::class)]
 #[CoversClass(\local_notificationsagent\helper\helper::class)]
 #[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[CoversClass(\local_notificationsagent\engine\notificationsagent_engine::class)]
 #[Group('notificationsagent')]
 final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     /**
@@ -448,5 +450,165 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
             'userid' => self::$user->id,
         ]);
         $this->assertCount(1, $reports);
+    }
+
+    /**
+     * A trigger whose action throws is isolated: its rule is paused, its owner told, and later triggers still run.
+     *
+     * The poison rule's first action records a report row and a launched count before its second action,
+     * whose stored message is not text, throws. The healthy rule's trigger sorts after it,
+     * and its report row is the control: a cron that stopped at the poison trigger would leave none.
+     *
+     * @param bool $genericuser Run the triggers for every user of the course instead of one user
+     * @return void
+     */
+    #[DataProvider('poison_trigger_provider')]
+    public function test_a_poison_trigger_does_not_stop_the_cron(bool $genericuser): void {
+        global $DB;
+
+        // The engine's transaction must be the outermost one, as in a cron run, for its rollback to happen.
+        $this->preventResetByRollback();
+        $date = 1706173200;
+
+        // A message stored as a list instead of text, as a hand-edited import leaves it, makes the action throw.
+        $poisonid = $this->create_cron_rule('Poison rule', [
+            ['pluginname' => 'messageagent', 'params' => '{"title":"First","message":{"text":"Sent before the throw"}}'],
+            ['pluginname' => 'messageagent', 'params' => '{"title":"Second","message":{"text":["not","text"]}}'],
+        ], $date - 60, $genericuser);
+        $healthyid = $this->create_cron_rule('Healthy rule', [
+            ['pluginname' => 'messageagent', 'params' => '{"title":"Second","message":{"text":"Still delivered"}}'],
+        ], $date, $genericuser);
+        set_config('cronlastrun', $date - 3600, 'local_notificationsagent');
+
+        $sink = $this->redirectMessages();
+        $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $task->set_timestarted($date);
+        $this->expectOutputRegex('/Rule ' . $poisonid . ' failed in course ' . self::$course->id . '.*paused/');
+        $task->execute();
+        $messages = $sink->get_messages();
+        $sink->close();
+
+        $this->assertFalse($DB->is_transaction_started());
+
+        // Control: the trigger sorted after the poison one ran and was recorded.
+        $healthyreports = $DB->get_records('notificationsagent_report', ['ruleid' => $healthyid]);
+        $this->assertNotEmpty($healthyreports);
+        foreach ($healthyreports as $report) {
+            $this->assertArrayNotHasKey('error', json_decode($report->actiondetail, true));
+        }
+        $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $healthyid]));
+        $this->assertEquals($date, (int) get_config('local_notificationsagent', 'cronlastrun'));
+
+        // The poison rule is paused and its half-run is undone, in the database and in the shared cache.
+        $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $poisonid]));
+        $this->assertFalse($DB->record_exists('notificationsagent_report', ['ruleid' => $poisonid]));
+        $this->assertFalse($DB->record_exists('notificationsagent_launched', ['ruleid' => $poisonid]));
+        $this->assertFalse(\cache::make('local_notificationsagent', 'launched')->get($poisonid));
+
+        // Its owner is told, as the broken-rule path of the observers does.
+        $subjects = array_column($messages, 'subject');
+        $this->assertContains('Poison rule ' . get_string('status_broken', 'local_notificationsagent'), $subjects);
+        $this->assertNotContains('Healthy rule ' . get_string('status_broken', 'local_notificationsagent'), $subjects);
+    }
+
+    /**
+     * r5: a failing trigger of a rule assigned to other courses too drops that trigger and leaves the rule
+     * running elsewhere; the rule of this course alone, failing the same way, is paused. Both owners are told.
+     *
+     * @return void
+     */
+    public function test_a_poison_trigger_pauses_only_a_rule_of_that_course_alone(): void {
+        global $DB;
+
+        $this->preventResetByRollback();
+        $date = 1706173200;
+        $poison = [['pluginname' => 'messageagent', 'params' => '{"title":"T","message":{"text":["not","text"]}}']];
+        $shared = $this->create_cron_rule('Shared rule', $poison, $date - 120, false);
+        $other = self::getDataGenerator()->create_course();
+        $DB->insert_record('notificationsagent_context', (object) [
+            'ruleid' => $shared,
+            'contextid' => CONTEXT_COURSE,
+            'objectid' => $other->id,
+        ]);
+        $alone = $this->create_cron_rule('Lone rule', $poison, $date - 60, false);
+        set_config('cronlastrun', $date - 3600, 'local_notificationsagent');
+        $sharedtrigger = $DB->get_field('notificationsagent_triggers', 'id', ['ruleid' => $shared], MUST_EXIST);
+
+        $sink = $this->redirectMessages();
+        $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $task->set_timestarted($date);
+        $this->expectOutputRegex('/Rule ' . $shared . ' failed.*trigger was dropped.*Rule ' . $alone . ' failed.*paused/s');
+        $task->execute();
+        $subjects = array_column($sink->get_messages(), 'subject');
+        $sink->close();
+
+        $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $shared]));
+        $this->assertFalse($DB->record_exists('notificationsagent_triggers', ['id' => $sharedtrigger]));
+        $this->assertContains('Shared rule ' . get_string('status_broken', 'local_notificationsagent'), $subjects);
+
+        // Control: the same failure in a rule of this course alone pauses it.
+        $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $alone]));
+        $this->assertContains('Lone rule ' . get_string('status_broken', 'local_notificationsagent'), $subjects);
+    }
+
+    /**
+     * Both engine paths: one user's trigger, and a generic trigger run for every user.
+     *
+     * @return array
+     */
+    public static function poison_trigger_provider(): array {
+        return [
+            'One user' => [false],
+            'Every user of the course' => [true],
+        ];
+    }
+
+    /**
+     * Create an active rule with a session-end condition, the given actions and one trigger.
+     *
+     * @param string $name Rule name
+     * @param array $actions Actions, each with pluginname and params
+     * @param int $startdate Trigger time
+     * @param bool $genericuser Trigger for every user of the course
+     * @return int Rule id
+     */
+    private function create_cron_rule(string $name, array $actions, int $startdate, bool $genericuser): int {
+        global $DB, $USER;
+
+        $dataform = new \stdClass();
+        $dataform->title = $name;
+        $dataform->type = 1;
+        $dataform->courseid = self::$course->id;
+        $dataform->timesfired = 2;
+        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0];
+        $teacher = self::getDataGenerator()->create_user();
+        self::getDataGenerator()->enrol_user($teacher->id, self::$course->id, 'editingteacher');
+        $USER->id = $teacher->id;
+        $ruleid = (new rule())->create($dataform);
+
+        $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'type' => 'condition',
+            'pluginname' => 'sessionend',
+            'parameters' => '{"time":864001}',
+            'cmid' => self::$cmtesttc->cmid,
+        ]);
+        foreach ($actions as $action) {
+            $DB->insert_record('notificationsagent_action', (object) [
+                'ruleid' => $ruleid,
+                'type' => 'action',
+                'pluginname' => $action['pluginname'],
+                'parameters' => $action['params'],
+            ]);
+        }
+        $DB->insert_record('notificationsagent_triggers', (object) [
+            'ruleid' => $ruleid,
+            'conditionid' => $conditionid,
+            'courseid' => self::$course->id,
+            'userid' => $genericuser ? notificationsagent::GENERIC_USERID : self::$user->id,
+            'startdate' => $startdate,
+        ]);
+
+        return (int) $ruleid;
     }
 }

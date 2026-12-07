@@ -353,4 +353,72 @@ final class usergroupadd_test extends \advanced_testcase {
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$course->id));
     }
+
+    /**
+     * The picker lists the course's groups: a group of another course is refused, the course's own accepted.
+     */
+    public function test_validation_refuses_a_group_of_another_course(): void {
+        $other = self::getDataGenerator()->create_course();
+        $foreign = self::getDataGenerator()->create_group(['courseid' => $other->id]);
+        $this->assertTrue(groups_group_exists($foreign->id));
+
+        self::$subplugin->set_parameters(json_encode(['cmid' => (int) $foreign->id]));
+        $errors = [];
+        $this->assertFalse(self::$subplugin->validation(self::$course->id, $errors));
+        $this->assertNotEmpty($errors);
+
+        // Control: the course's own group.
+        self::$subplugin->set_parameters(json_encode(['cmid' => (int) self::$group->id]));
+        $errors = [];
+        $this->assertTrue(self::$subplugin->validation(self::$course->id, $errors));
+        $this->assertSame([], $errors);
+    }
+
+    /**
+     * A restore maps the group to the one it restored; a group it did not bring keeps its id for validation.
+     */
+    public function test_update_after_restore_maps_the_group(): void {
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        $this->setAdminUser();
+        $ruleid = (new rule())->create((object) [
+            'title' => 'Group rule',
+            'type' => rule::RULE_TYPE,
+            'courseid' => self::$course->id,
+            'timesfired' => 1,
+            'runtime_group' => ['runtime_days' => 1, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+        ]);
+        $newgroup = self::getDataGenerator()->create_group(['courseid' => self::$course->id]);
+        $unmapped = 999999;
+        $rows = [];
+        foreach ([(int) self::$group->id, $unmapped] as $oldid) {
+            $rows[$oldid] = $DB->insert_record('notificationsagent_condition', [
+                'ruleid' => $ruleid,
+                'pluginname' => 'usergroupadd',
+                'type' => 'condition',
+                'parameters' => json_encode(['cmid' => $oldid]),
+                'cmid' => $oldid,
+                'complementary' => 0,
+            ]);
+        }
+        $restoreid = 'usergroupadd_restore';
+        \restore_controller_dbops::create_restore_temp_tables($restoreid);
+        \restore_dbops::set_backup_ids_record($restoreid, 'group', self::$group->id, $newgroup->id);
+        $logger = new mock_base_logger(0);
+        try {
+            $this->assertTrue((new usergroupadd($ruleid, $rows[(int) self::$group->id]))
+                ->update_after_restore($restoreid, self::$course->id, $logger));
+            $this->assertFalse((new usergroupadd($ruleid, $rows[$unmapped]))
+                ->update_after_restore($restoreid, self::$course->id, $logger));
+        } finally {
+            \restore_controller_dbops::drop_restore_temp_tables($restoreid);
+        }
+
+        $mapped = $DB->get_record('notificationsagent_condition', ['id' => $rows[(int) self::$group->id]]);
+        $this->assertSame((int) $newgroup->id, (int) json_decode($mapped->parameters)->cmid);
+        $this->assertSame((int) $newgroup->id, (int) $mapped->cmid);
+        $kept = $DB->get_record('notificationsagent_condition', ['id' => $rows[$unmapped]]);
+        $this->assertSame($unmapped, (int) json_decode($kept->parameters)->cmid);
+    }
 }

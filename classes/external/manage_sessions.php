@@ -51,6 +51,9 @@ require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.ph
  *
  */
 class manage_sessions extends external_api {
+    /** The user preference that keeps the order of the rule list ({@see \local_notificationsagent\rule::get_rules_index()}). */
+    public const PREFERENCE = 'orderid';
+
     /**
      * Define parameters for external function.
      *
@@ -89,9 +92,17 @@ class manage_sessions extends external_api {
             $context = \context_system::instance();
         }
         self::validate_context($context);
-        if (has_capability('local/notificationsagent:managecourserule', $context)) {
+        rule::require_use_allowed($context);
+        // The only preference the rule list keeps; the caller names it but may not choose another.
+        if ($sessionname !== self::PREFERENCE) {
+            throw new \invalid_parameter_exception('sessionname');
+        }
+        if (
+            has_capability('local/notificationsagent:managecourserule', $context)
+            && has_capability('local/notificationsagent:managesessions', $context)
+        ) {
             if ($orderid != -1) {
-                set_user_preference($sessionname, $orderid, $USER);
+                set_user_preference(self::PREFERENCE, $orderid, $USER);
             } else {
                 isset($USER->preference['orderid']) ? $orderid = $USER->preference['orderid'] : '';
             }

@@ -164,6 +164,8 @@ final class share_rule_all_test extends \advanced_testcase {
         $actionid = $DB->insert_record('notificationsagent_action', $objdb);
         $this->assertIsNumeric($actionid);
 
+        // The owner offered the rule; only an offered rule is reviewed.
+        $DB->set_field('notificationsagent_rule', 'shared', \local_notificationsagent\rule::SHARED_RULE, ['id' => $ruleid]);
         $instance = self::$rule::create_instance($ruleid);
 
         try {
@@ -189,7 +191,7 @@ final class share_rule_all_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance'],
+                'No instance' => [1, 0, 'nopermissions'],
                 'Permissions' => [2, 1, ''],
                 'No Permissions' => [0, 1, 'nopermissions'],
         ];

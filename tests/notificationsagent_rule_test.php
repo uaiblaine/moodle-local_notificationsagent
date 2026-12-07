@@ -534,10 +534,10 @@ final class notificationsagent_rule_test extends \advanced_testcase {
         $this->assertFalse($cache);
         $this->assertFalse($trigger);
         $this->assertFalse($conditions);
-        $this->assertNotEmpty($actions);
+        // A deleted rule is erased whole, so no row is left for a later door to find.
+        $this->assertFalse($actions);
         $this->assertFalse($context);
-        $this->assertNotEmpty($rule);
-        $this->assertEquals(1, $rule->deleted);
+        $this->assertFalse($rule);
     }
 
     /**

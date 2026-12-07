@@ -143,6 +143,8 @@ final class forummessage_test extends \advanced_testcase {
         self::$context->set_params($param);
         self::$context->set_userid(self::$user->id);
         self::$subplugin->set_id(self::CONDITIONID);
+        // The action runs with its rule owner's capabilities in the course.
+        self::$rule->set_createdby(get_admin()->id);
         self::$context->set_rule(self::$rule);
         self::$context->set_usertimesfired(1);
         // Test action.

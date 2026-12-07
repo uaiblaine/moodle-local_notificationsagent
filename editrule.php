@@ -51,8 +51,6 @@ if (is_siteadmin() || !empty($PAGE->settingsnav)) {
     }
 }
 
-require_login();
-
 $courseidparam = optional_param('courseid', 0, PARAM_INT);
 $typeaction = required_param('action', PARAM_ALPHANUMEXT);
 $ruletype = !is_null(optional_param('type', null, PARAM_INT)) ? optional_param('type', null, PARAM_INT) : rule::RULE_TYPE;
@@ -61,16 +59,11 @@ $cancel = optional_param('cancel', null, PARAM_TEXT);
 $submitbutton = optional_param('submitbutton', null, PARAM_TEXT);
 $keypost = optional_param('key', null, PARAM_TEXT);
 
-if ($courseidparam) {
-    $course = $DB->get_record('course', ['id' => $courseidparam], '*', MUST_EXIST);
-    $PAGE->set_course($course);
-    $context = $PAGE->context;
-} else {
-    $context = context_system::instance();
-    $PAGE->set_context($context);
-}
+$course = $courseidparam ? $DB->get_record('course', ['id' => $courseidparam], '*', MUST_EXIST) : get_site();
+require_login($course, false);
 
 $courseid = $COURSE->id;
+$context = context_course::instance($courseid);
 
 $url = new moodle_url('/local/notificationsagent/editrule.php');
 $PAGE->set_url($url);
@@ -151,10 +144,7 @@ $PAGE->requires->js_call_amd(
 // LOAD RULE.
 $ruleid = optional_param('ruleid', null, PARAM_INT);
 $ruleid = empty($ruleid) ? null : $ruleid;
-$rule = new rule($ruleid, $ruletype, $typeaction);
-
-// CHECK.
-$rule->check_permission($context, $courseid);
+$rule = rule::require_editor_allowed($context, $typeaction, $ruleid, $ruletype);
 
 $customdata = [
     'rule' => $rule->to_record(),
@@ -175,6 +165,9 @@ if ($mform->is_cancelled()) {
 } else if ($mform->no_submit_button_pressed()) {
     $mform->addorremovesubplugin();
 } else if ($fromform = $mform->get_data()) {
+    // The course and the template flag were decided above; the posted copies are not read.
+    $fromform->courseid = $courseid;
+    $fromform->type = (int) $rule->get_template();
     $rule->save_form($fromform);
 
     $message = $rule->was_rebuild_queued()

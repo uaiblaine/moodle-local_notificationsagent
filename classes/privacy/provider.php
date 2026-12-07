@@ -40,14 +40,31 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\contextlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request;
+use local_notificationsagent\local\rule_eraser;
 
 /**
  * Provider user data class
+ *
+ * A rule is its creator's data in every course or category it is assigned to, and in the system context
+ * once nothing is assigned (a soft-deleted rule keeps its row). The report, launched, triggers and cache
+ * rows are their user's data in the course they name. Every finder below reads the same sets the delete
+ * methods act on: {@see self::rules_of_users()} and {@see self::COURSE_USER_TABLES}.
  */
 class provider implements
     \core_privacy\local\metadata\provider,
     \core_privacy\local\request\core_userlist_provider,
-    \core_privacy\local\request\subsystem\provider {
+    \core_privacy\local\request\plugin\provider {
+    /** @var string[] Tables keyed by course and user */
+    private const COURSE_USER_TABLES = [
+        'notificationsagent_report',
+        'notificationsagent_launched',
+        'notificationsagent_triggers',
+        'notificationsagent_cache',
+    ];
+
+    /** @var int[] Context levels a rule assignment can name, as stored in notificationsagent_context.contextid */
+    private const ASSIGNMENT_LEVELS = [CONTEXT_COURSE, CONTEXT_COURSECAT];
+
     /**
      * Privacy  notifications agent  provider.
      *
@@ -122,27 +139,35 @@ class provider implements
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
         $contextlist = new contextlist();
-        $params = ['userid' => $userid];
-        $sql = "SELECT ctx.id
-                  FROM {notificationsagent_rule} nar
-                  JOIN {context} ctx ON ctx.instanceid = nar.id
-                 WHERE nar.createdby = :userid";
 
-        $contextlist->add_from_sql($sql, $params);
+        foreach (self::ASSIGNMENT_LEVELS as $level) {
+            $sql = "SELECT ctx.id
+                      FROM {notificationsagent_rule} nr
+                      JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id AND nctx.contextid = :assignmentlevel
+                      JOIN {context} ctx ON ctx.instanceid = nctx.objectid AND ctx.contextlevel = :contextlevel
+                     WHERE nr.createdby = :userid";
+            $contextlist->add_from_sql($sql, ['assignmentlevel' => $level, 'contextlevel' => $level, 'userid' => $userid]);
+        }
 
-        $params = ['userid' => $userid, 'contextcourse' => CONTEXT_COURSE];
-        $sql = "SELECT ctx.id
-                       FROM {context} ctx
-                       JOIN {notificationsagent_report} nar ON nar.courseid = ctx.instanceid AND nar.userid = :userid
-                   WHERE ctx.contextlevel = :contextcourse";
+        if (rule_eraser::unassigned_rules([$userid])) {
+            $contextlist->add_system_context();
+        }
 
-        $contextlist->add_from_sql($sql, $params);
+        foreach (self::COURSE_USER_TABLES as $table) {
+            $sql = "SELECT ctx.id
+                      FROM {context} ctx
+                      JOIN {{$table}} t ON t.courseid = ctx.instanceid AND t.userid = :userid
+                     WHERE ctx.contextlevel = :contextcourse";
+            $contextlist->add_from_sql($sql, ['userid' => $userid, 'contextcourse' => CONTEXT_COURSE]);
+        }
 
         return $contextlist;
     }
 
     /**
      * Export all user data for the specified user, in the specified contexts.
+     *
+     * Each context gets only its own rows: the rules assigned to it and the rows naming its course.
      *
      * @param approved_contextlist $contextlist The approved contexts to export information for.
      */
@@ -151,25 +176,32 @@ class provider implements
         if ($contextlist->get_component() != 'local_notificationsagent') {
             return;
         }
-        $contexts = array_filter($contextlist->get_contexts(), function ($context) {
-            if ($context->contextlevel == CONTEXT_COURSE) {
-                return $context;
-            }
-        });
-        $userid = $contextlist->get_user()->id;
-        $tables = [
-            'notificationsagent_rule' => ['createdby' => $userid],
-            'notificationsagent_launched' => ['userid' => $userid],
-            'notificationsagent_cache' => ['userid' => $userid],
-            'notificationsagent_triggers' => ['userid' => $userid],
-            'notificationsagent_report' => ['userid' => $userid],
-        ];
+        $userid = (int) $contextlist->get_user()->id;
 
-        foreach ($tables as $table => $conditions) {
-            $records = $DB->get_records($table, $conditions);
-            foreach ($records as $record) {
-                foreach ($contexts as $context) {
-                    request\writer::with_context($context)->export_data([$table], $record);
+        foreach ($contextlist->get_contexts() as $context) {
+            $ruleids = self::rules_of_users($context, [$userid]);
+            if ($ruleids) {
+                [$rulesql, $ruleparams] = $DB->get_in_or_equal($ruleids, SQL_PARAMS_NAMED);
+                $rules = $DB->get_records_select(
+                    'notificationsagent_rule',
+                    "id {$rulesql}",
+                    $ruleparams,
+                    'id',
+                    'id, name, description, status, createdat, template, deleted'
+                );
+                request\writer::with_context($context)->export_data(
+                    ['notificationsagent_rule'],
+                    (object) ['rules' => array_values($rules)]
+                );
+            }
+
+            if ($context->contextlevel != CONTEXT_COURSE) {
+                continue;
+            }
+            foreach (self::COURSE_USER_TABLES as $table) {
+                $records = $DB->get_records($table, ['userid' => $userid, 'courseid' => $context->instanceid], 'id');
+                if ($records) {
+                    request\writer::with_context($context)->export_data([$table], (object) ['records' => array_values($records)]);
                 }
             }
         }
@@ -178,12 +210,12 @@ class provider implements
     /**
      * Delete all data for all users in the specified context.
      *
+     * A rule assigned elsewhere too loses only this assignment; one assigned nowhere else is erased.
+     *
      * @param \context $context The specific context to delete data for.
      */
     public static function delete_data_for_all_users_in_context(\context $context) {
-        if ($context->contextlevel == CONTEXT_COURSE) {
-            static::delete_user_report($context->instanceid);
-        }
+        static::delete_in_context($context, null);
     }
 
     /**
@@ -196,9 +228,7 @@ class provider implements
             return;
         }
         foreach ($contextlist->get_contexts() as $context) {
-            if ($context->contextlevel == CONTEXT_COURSE) {
-                static::delete_user_report($context->instanceid, $contextlist->get_user()->id);
-            }
+            static::delete_in_context($context, [(int) $contextlist->get_user()->id]);
         }
     }
 
@@ -210,14 +240,37 @@ class provider implements
     public static function get_users_in_context(userlist $userlist) {
         $context = $userlist->get_context();
 
-        if (!$context instanceof \context_course) {
+        if ($context instanceof \context_system) {
+            $sql = "SELECT nr.createdby
+                      FROM {notificationsagent_rule} nr
+                 LEFT JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id
+                     WHERE nctx.id IS NULL";
+            $userlist->add_from_sql('createdby', $sql, []);
             return;
         }
 
-        $params = ['courseid' => $context->instanceid];
+        if (!in_array($context->contextlevel, self::ASSIGNMENT_LEVELS)) {
+            return;
+        }
 
-        $sql = "SELECT userid FROM {notificationsagent_report} WHERE courseid = :courseid";
-        $userlist->add_from_sql('userid', $sql, $params);
+        $sql = "SELECT nr.createdby
+                  FROM {notificationsagent_rule} nr
+                  JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id
+                 WHERE nctx.contextid = :assignmentlevel
+                   AND nctx.objectid = :objectid";
+        $userlist->add_from_sql(
+            'createdby',
+            $sql,
+            ['assignmentlevel' => $context->contextlevel, 'objectid' => $context->instanceid]
+        );
+
+        if ($context->contextlevel == CONTEXT_COURSE) {
+            foreach (self::COURSE_USER_TABLES as $table) {
+                // A generic trigger is stored with user id -1, nobody's.
+                $sql = "SELECT userid FROM {{$table}} WHERE courseid = :courseid AND userid > 0";
+                $userlist->add_from_sql('userid', $sql, ['courseid' => $context->instanceid]);
+            }
+        }
     }
 
     /**
@@ -226,60 +279,67 @@ class provider implements
      * @param approved_userlist $userlist The approved context and user information to delete information for.
      */
     public static function delete_data_for_users(approved_userlist $userlist) {
-        global $DB;
-
-        $context = $userlist->get_context();
-
-        if ($context instanceof \context_course) {
-            $userids = $userlist->get_userids();
-            if (!empty($userids)) {
-                [$usersql, $userparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
-                $select = "courseid = :courseid AND userid {$usersql}";
-                $params = ['courseid' => $context->instanceid] + $userparams;
-                $DB->delete_records_select('notificationsagent_report', $select, $params);
-                $DB->delete_records_select('notificationsagent_launched', $select, $params);
-                $DB->delete_records_select('notificationsagent_triggers', $select, $params);
-                $params = ['objectid' => $context->instanceid, 'contextid' => $context->contextlevel];
-                $rulestodelete = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
-                foreach ($rulestodelete as $ruletodelete) {
-                    foreach ($userids as $userid) {
-                        $DB->delete_records('notificationsagent_rule', ['id' => $ruletodelete->ruleid, 'createdby' => $userid]);
-                    }
-                }
-
-                if (!empty($rulestodelete)) {
-                    \local_notificationsagent\notificationsagent::invalidate_conditions_cache();
-                }
-            }
+        $userids = array_map('intval', $userlist->get_userids());
+        if ($userids) {
+            static::delete_in_context($userlist->get_context(), $userids);
         }
     }
 
     /**
-     * Deletes notification report for a given user.
+     * Delete the data of some users, or of everybody, in one context.
      *
-     * @param int $courseid
-     * @param int|null $userid User id to delete..
-     *
+     * @param \context $context Course, category or system context
+     * @param int[]|null $userids Users whose data goes; null for everybody
+     * @return void
      */
-    protected static function delete_user_report(int $courseid, ?int $userid = null) {
+    protected static function delete_in_context(\context $context, ?array $userids): void {
         global $DB;
-        $params = (isset($userid)) ? ['courseid' => $courseid, 'userid' => $userid] : ['courseid' => $courseid];
-        $DB->delete_records('notificationsagent_report', $params);
-        $DB->delete_records('notificationsagent_launched', $params);
-        $DB->delete_records('notificationsagent_triggers', $params);
 
-            $params = ['objectid' => $courseid, 'contextid' => CONTEXT_COURSE];
-            $rulestodelete = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
-        foreach ($rulestodelete as $ruletodelete) {
-            if (!isset($userid)) {
-                $DB->delete_records('notificationsagent_rule', ['id' => $ruletodelete->ruleid]);
-            } else {
-                $DB->delete_records('notificationsagent_rule', ['id' => $ruletodelete->ruleid, 'createdby' => $userid]);
+        if ($context instanceof \context_system) {
+            rule_eraser::erase_unassigned_rules($userids);
+            return;
+        }
+
+        if (!in_array($context->contextlevel, self::ASSIGNMENT_LEVELS)) {
+            return;
+        }
+
+        if ($context->contextlevel == CONTEXT_COURSE) {
+            $select = 'courseid = :courseid';
+            $params = ['courseid' => $context->instanceid];
+            if ($userids !== null) {
+                [$usersql, $userparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+                $select .= " AND userid {$usersql}";
+                $params += $userparams;
+            }
+            $launchedrules = $DB->get_fieldset_select('notificationsagent_launched', 'DISTINCT ruleid', $select, $params);
+            foreach (self::COURSE_USER_TABLES as $table) {
+                $DB->delete_records_select($table, $select, $params);
+            }
+            if ($launchedrules) {
+                \cache::make('local_notificationsagent', 'launched')->delete_many(array_map('intval', $launchedrules));
             }
         }
 
-        if (!empty($rulestodelete)) {
-            \local_notificationsagent\notificationsagent::invalidate_conditions_cache();
+        rule_eraser::detach_context($context->contextlevel, $context->instanceid, $userids);
+    }
+
+    /**
+     * Rules the users created that live in the context: assigned to the course or category, or assigned
+     * nowhere for the system context.
+     *
+     * @param \context $context Course, category or system context
+     * @param int[] $userids Creators
+     * @return int[] Rule ids
+     */
+    protected static function rules_of_users(\context $context, array $userids): array {
+        if ($context instanceof \context_system) {
+            return rule_eraser::unassigned_rules($userids);
         }
+        if (!in_array($context->contextlevel, self::ASSIGNMENT_LEVELS)) {
+            return [];
+        }
+
+        return rule_eraser::rules_in_context($context->contextlevel, $context->instanceid, $userids);
     }
 }

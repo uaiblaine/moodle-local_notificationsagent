@@ -45,7 +45,9 @@ use context_course;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\helper\helper;
+use local_notificationsagent\local\rule_eraser;
 use notificationscondition_ac\ac;
+use notificationscondition_ac\custominfo;
 use stdClass;
 
 /**
@@ -160,10 +162,27 @@ class rule {
     /** @var string Rule type identifier */
     public const RULE_ONLY = 'only';
 
+    /** Effect: read a rule in a course (export, report, context check, the source of a clone). */
+    public const EFFECT_VIEW = 'view';
+    /** Effect: change a rule (edit, pause or resume, assign). */
+    public const EFFECT_MANAGE = 'manage';
+    /** Effect: delete a rule. */
+    public const EFFECT_DELETE = 'delete';
+    /** Effect: offer one's own rule to the site, or withdraw the offer. */
+    public const EFFECT_SHARE = 'share';
+    /** Effect: an administrator accepts or rejects a rule its owner offered to the site. */
+    public const EFFECT_REVIEW_SHARE = 'reviewshare';
+
     /** @var int Status of a rule that is enabled */
     public const RESUME_RULE = 0;
     /** @var int The status of a rule that is disabled */
     public const PAUSE_RULE = 1;
+    /** @var string Verdict on a restored rule whose elements a save would accept */
+    public const RESTORE_ACCEPTED = 'accepted';
+    /** @var string Verdict on a restored rule that names an item the course does not have: it stays paused */
+    public const RESTORE_UNRESOLVED = 'unresolved';
+    /** @var string Verdict on a restored rule with an element the restorer may not write: it is not restored */
+    public const RESTORE_REFUSED = 'refused';
     /** @var int Status of a rule that is shared with the administrator */
     public const SHARED_RULE = 0;
     /** @var int The status of a rule that is not shared with the administrador */
@@ -752,17 +771,6 @@ class rule {
     }
 
     /**
-     * Delete conditions function from the notificationsagent_condition table based on the ruleid.
-     *
-     * @return array The deleted conditions
-     */
-    private function delete_conditions() {
-        global $DB;
-        $this->conditions = $DB->delete_records('notificationsagent_condition', ['ruleid' => $this->get_id()]);
-        return $this->conditions;
-    }
-
-    /**
      * Delete actions from the notificationsagent_action table based on the ruleid.
      *
      * @return array The deleted actions
@@ -771,29 +779,6 @@ class rule {
         global $DB;
         $this->actions = $DB->delete_records('notificationsagent_action', ['ruleid' => $this->get_id()]);
         return $this->actions;
-    }
-
-    /**
-     * Delete all context records of the rule
-     *
-     * @return void
-     */
-    private function delete_context() {
-        global $DB;
-
-        $DB->delete_records('notificationsagent_context', ['ruleid' => $this->get_id()]);
-    }
-
-    /**
-     * Delete all launched records of the rule
-     *
-     * @return void
-     */
-    private function delete_launched() {
-        global $DB;
-
-        $DB->delete_records('notificationsagent_launched', ['ruleid' => $this->get_id()]);
-        (\cache::make('local_notificationsagent', 'launched'))->delete($this->get_id());
     }
 
     /**
@@ -1384,126 +1369,148 @@ class rule {
             $createdbyuser = \core_user::get_user($idcreatedby, '*', MUST_EXIST);
         }
 
-        $jsonparams = json_decode($parameters);
+        foreach ($placeholders as $placeholder) {
+            if (strpos((string) $parameters, '{' . $placeholder . '}') !== false) {
+                switch ($placeholder) {
+                    case 'User_FirstName':
+                        $paramstoreplace[] = isset($user->firstname) ? $user->firstname : '';
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-        foreach ($jsonparams as $item) {
-            foreach ($placeholders as $placeholder) {
-                if (strpos($item, $placeholder) !== false) {
-                    switch ($placeholder) {
-                        case 'User_FirstName':
-                            $paramstoreplace[] = isset($user->firstname) ? $user->firstname : '';
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'User_LastName':
+                        $paramstoreplace[] = isset($user->lastname) ? $user->lastname : '';
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'User_LastName':
-                            $paramstoreplace[] = isset($user->lastname) ? $user->lastname : '';
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'User_Email':
+                        $paramstoreplace[] = isset($user->email) ? $user->email : '';
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'User_Email':
-                            $paramstoreplace[] = isset($user->email) ? $user->email : '';
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'User_Username':
+                        $paramstoreplace[] = isset($user->username) ? $user->username : '';
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'User_Username':
-                            $paramstoreplace[] = isset($user->username) ? $user->username : '';
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'User_Address':
+                        $paramstoreplace[] = isset($user->address) ? $user->address : '';
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'User_Address':
-                            $paramstoreplace[] = isset($user->address) ? $user->address : '';
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Course_Category_Name':
+                        $paramstoreplace[] = \core_course_category::get($course->category)->name;
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Course_Category_Name':
-                            $paramstoreplace[] = \core_course_category::get($course->category)->name;
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Course_FullName':
+                        $paramstoreplace[] = $course->fullname;
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Course_FullName':
-                            $paramstoreplace[] = $course->fullname;
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Course_Url':
+                        $paramstoreplace[] = new moodle_url('/course/view.php', [
+                            'id' => $courseid,
+                        ]);
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Course_Url':
-                            $paramstoreplace[] = new moodle_url('/course/view.php', [
-                                'id' => $courseid,
-                            ]);
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Teacher_FirstName':
+                        $paramstoreplace[] = $createdbyuser->firstname;
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Teacher_FirstName':
-                            $paramstoreplace[] = $createdbyuser->firstname;
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Teacher_LastName':
+                        $paramstoreplace[] = $createdbyuser->lastname;
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Teacher_LastName':
-                            $paramstoreplace[] = $createdbyuser->lastname;
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Teacher_Email':
+                        $paramstoreplace[] = $createdbyuser->email;
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Teacher_Email':
-                            $paramstoreplace[] = $createdbyuser->email;
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Teacher_Username':
+                        $paramstoreplace[] = $createdbyuser->username;
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Teacher_Username':
-                            $paramstoreplace[] = $createdbyuser->username;
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Teacher_Address':
+                        $paramstoreplace[] = $createdbyuser->address;
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Teacher_Address':
-                            $paramstoreplace[] = $createdbyuser->address;
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
+                    case 'Current_time':
+                        $paramstoreplace[] = date('d-m-Y h:i:s', $context->get_startdate() ?? notificationsagent::now());
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
 
-                        case 'Current_time':
-                            $paramstoreplace[] = date('d-m-Y h:i:s', $context->get_startdate() ?? notificationsagent::now());
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
-
-                        case 'Follow_Link':
-                            $paramstoreplace[] = \local_notificationsagent\helper\helper::get_follow_link($context);
-                            $placeholderstoreplace[] = '{' . $placeholder . '}';
-                            break;
-                    }
+                    case 'Follow_Link':
+                        $paramstoreplace[] = \local_notificationsagent\helper\helper::get_follow_link($context);
+                        $placeholderstoreplace[] = '{' . $placeholder . '}';
+                        break;
                 }
             }
         }
 
-        $humanvalue = str_replace($placeholderstoreplace, $paramstoreplace, $parameters);
+        // Each value is put into the decoded strings in one pass and encoded again: spliced into the
+        // JSON text, a quote or backslash in a name would break or rewrite the parameters, and a
+        // value holding another placeholder would be expanded by a later pair.
+        $decoded = json_decode((string) $parameters);
+        if (empty($placeholderstoreplace) || $decoded === null) {
+            return $parameters;
+        }
+        $map = array_combine($placeholderstoreplace, array_map('strval', $paramstoreplace));
 
-        return $humanvalue;
+        return json_encode(self::replace_in_strings($decoded, $map));
     }
 
     /**
-     * Hook to execute before deleting a rule
+     * Replaces placeholders in every string of a decoded JSON value, in one pass.
+     *
+     * @param mixed $value A decoded JSON value.
+     * @param array $map Placeholder to value.
+     * @return mixed The value with its strings replaced.
+     */
+    private static function replace_in_strings($value, array $map) {
+        if (is_string($value)) {
+            return strtr($value, $map);
+        }
+        if (is_array($value)) {
+            foreach ($value as $key => $item) {
+                $value[$key] = self::replace_in_strings($item, $map);
+            }
+            return $value;
+        }
+        if (is_object($value)) {
+            foreach (get_object_vars($value) as $key => $item) {
+                $value->{$key} = self::replace_in_strings($item, $map);
+            }
+        }
+        return $value;
+    }
+
+    /**
+     * Hook to execute before deleting a rule: erases every row that names it, the rule row included.
+     *
+     * Conditions, actions, assignments, triggers, launched counts, cache and report rows go through
+     * {@see rule_eraser::erase_rules()}, the one list every deletion door shares, so none leaves orphans.
      *
      * @return void
      */
     public function before_delete() {
-        $this->delete_launched();
-        $this->delete_cache();
-        $this->delete_triggers();
-        $this->delete_conditions();
-        $this->delete_context();
+        rule_eraser::erase_rules([(int) $this->get_id()]);
     }
 
     /**
-     * Delete rule entry from the database
+     * Delete the rule and every row that names it.
      *
      * @return bool
      */
     public function delete() {
-        global $DB;
-
         $this->before_delete();
         $this->set_deleted(1);
-        $result = $DB->update_record('notificationsagent_rule', ['id' => $this->get_id(), 'deleted' => $this->get_deleted()]);
 
-        notificationsagent::invalidate_conditions_cache();
-
-        return $result;
+        return true;
     }
 
     /**
@@ -1568,6 +1575,7 @@ class rule {
     public function save_form($data) {
         global $DB;
         $this->rebuildqueued = false;
+        $this->require_elements_allowed($data);
         $transaction = $DB->start_delegated_transaction();
 
         if ($this->is_new()) {
@@ -1856,8 +1864,8 @@ class rule {
         $data = $DB->get_records(
             'notificationsagent_context',
             ['ruleid' => $this->get_id(), 'contextid' => CONTEXT_COURSE],
-            '',
-            'objectid',
+            'id ASC',
+            'id, objectid',
             0,
             1
         );
@@ -2301,9 +2309,9 @@ class rule {
      * @return bool $data Is it the owner?
      */
     public function can_share() {
-        global $USER;
+        $context = context_course::instance((int) $this->get_default_context(), IGNORE_MISSING);
 
-        return $this->get_createdby() == $USER->id;
+        return $context && $this->allows($context, self::EFFECT_SHARE);
     }
 
     /**
@@ -2341,22 +2349,9 @@ class rule {
      * @return bool $hasdelete Is it the owner, or the administrator?
      */
     public function can_delete() {
-        global $USER;
-        $hasdelete = false;
+        $context = context_course::instance((int) $this->get_default_context(), IGNORE_MISSING);
 
-        $context = \context_course::instance($this->get_default_context(), IGNORE_MISSING);
-        if (
-            $this->get_createdby() == $USER->id
-            || ($context
-                && has_capability(
-                    'local/notificationsagent:managesiterule',
-                    $context
-                ))
-        ) {
-            $hasdelete = true;
-        }
-
-        return $hasdelete;
+        return $context && $this->allows($context, self::EFFECT_DELETE);
     }
 
     /**
@@ -2665,10 +2660,15 @@ class rule {
     /**
      * Get the owner of the rule
      *
-     * @return string $owner owner's fullname
+     * @return string $owner owner's fullname, or the deleted-user label once the account is deleted
      */
     public function get_owner() {
-        return fullname(\core_user::get_user($this->get_createdby(), '*', MUST_EXIST));
+        $owner = \core_user::get_user((int) $this->get_createdby());
+        if (!$owner || !empty($owner->deleted)) {
+            return get_string('deletedowner', 'local_notificationsagent');
+        }
+
+        return fullname($owner);
     }
 
     /**
@@ -2693,42 +2693,422 @@ class rule {
     }
 
     /**
-     * Check permission to access to rule
+     * Check permission to access to rule.
      *
-     * @param \context_system|context_course $context
-     * @param int $courseid
+     * Kept for the upstream API; the decision is {@see self::require_editor_allowed()}'s.
+     *
+     * @param \context $context The page context (unused: the course decides it).
+     * @param int $courseid The course the page acts in.
+     * @return bool True; a refusal throws.
+     * @throws \moodle_exception nopermissions
      */
     public function check_permission($context, $courseid) {
+        self::require_editor_allowed(
+            context_course::instance($courseid),
+            $this->ruleaction,
+            $this->get_id(),
+            (int) $this->get_template()
+        );
+        return true;
+    }
+
+    /**
+     * The exception every refusal of a rule door throws, a missing or deleted rule included.
+     *
+     * @param string $capability The capability named in the message.
+     * @return \moodle_exception
+     */
+    private static function refusal(string $capability): \moodle_exception {
+        return new \moodle_exception('nopermissions', '', '', get_capability_string($capability));
+    }
+
+    /**
+     * Whether the plugin is open to the current user in a course.
+     *
+     * The setting "disable_user_use" closes the plugin to everybody who cannot manage the course's
+     * rules. Every page, web service and form asks it through {@see self::require_use_allowed()}, and
+     * the course navigation through this predicate.
+     *
+     * @param \context $context The course context.
+     * @return bool
+     */
+    public static function use_allowed(\context $context): bool {
+        if (!get_config('local_notificationsagent', 'disable_user_use')) {
+            return true;
+        }
+        return has_capability('local/notificationsagent:managecourserule', $context);
+    }
+
+    /**
+     * Refuses a user to whom the plugin is closed in a course ({@see self::use_allowed()}).
+     *
+     * @param \context $context The course context.
+     * @throws \moodle_exception nopermissions
+     */
+    public static function require_use_allowed(\context $context): void {
+        if (!self::use_allowed($context)) {
+            throw self::refusal('local/notificationsagent:managecourserule');
+        }
+    }
+
+    /**
+     * The course context a door that receives only a rule id acts in: the rule's own course.
+     *
+     * @param int $ruleid The rule id.
+     * @return context_course|null Null for a missing or deleted rule, or one with no course, which
+     *     {@see self::require_manage_allowed()} refuses as it refuses a forbidden one.
+     */
+    public static function get_rule_course_context(int $ruleid): ?context_course {
+        global $DB;
+
+        if (!$DB->record_exists('notificationsagent_rule', ['id' => $ruleid, 'deleted' => 0])) {
+            return null;
+        }
+        $rule = new self($ruleid, self::RULE_TYPE, self::RULE_ONLY);
+        $context = context_course::instance((int) $rule->get_default_context(), IGNORE_MISSING);
+
+        return $context ?: null;
+    }
+
+    /**
+     * Refuses a user who may not have an effect on a rule in a course, and returns the rule.
+     *
+     * The one decision behind every door that takes a rule id (the pages, the web services, the
+     * editing form): the plugin is open to the user ({@see self::use_allowed()}), the door's
+     * capability is held in the course, the rule exists and is not deleted, the rule belongs to the
+     * course (assigned to it or to a category above it; the site course for site rules and offers),
+     * and the user owns it or holds the right the effect asks for ({@see self::allows()}). A missing
+     * rule and a forbidden one get the same exception.
+     *
+     * @param \context|null $context The course context the door acts in.
+     * @param int $ruleid The rule id, a key only.
+     * @param string|null $capability The door's capability, asked in $context.
+     * @param string $effect One of the EFFECT_* constants.
+     * @param string $ruleaction How much of the rule to load (RULE_ONLY, RULE_ADD, RULE_EDIT, RULE_CLONE).
+     * @param int $type Template flag of the copy, for RULE_CLONE only.
+     * @return rule The rule, loaded with $ruleaction.
+     * @throws \moodle_exception nopermissions
+     */
+    public static function require_manage_allowed(
+        ?\context $context,
+        int $ruleid,
+        ?string $capability,
+        string $effect = self::EFFECT_MANAGE,
+        string $ruleaction = self::RULE_ONLY,
+        int $type = self::RULE_TYPE
+    ): rule {
+        global $DB;
+
+        $refusal = self::refusal($capability ?? 'local/notificationsagent:managecourserule');
+        if (!$context instanceof context_course) {
+            throw $refusal;
+        }
+        self::require_use_allowed($context);
+        if ($capability !== null && !has_capability($capability, $context)) {
+            throw $refusal;
+        }
+        if (!$DB->record_exists('notificationsagent_rule', ['id' => $ruleid, 'deleted' => 0])) {
+            throw $refusal;
+        }
+        $rule = new self($ruleid, $type, $ruleaction);
+        if (!$rule->allows($context, $effect)) {
+            throw $refusal;
+        }
+
+        return $rule;
+    }
+
+    /**
+     * Refuses a user who may not create a rule or a template in a course.
+     *
+     * The plugin is open to them, they hold createrule in the course, and a template is created on
+     * the site course only (templates reach courses by assignment).
+     *
+     * @param \context $context The course context.
+     * @param int $type self::RULE_TYPE or self::TEMPLATE_TYPE.
+     * @throws \moodle_exception nopermissions
+     */
+    public static function require_create_allowed(\context $context, int $type): void {
+        $refusal = self::refusal('local/notificationsagent:createrule');
+        if (!$context instanceof context_course) {
+            throw $refusal;
+        }
+        self::require_use_allowed($context);
+        if (!has_capability('local/notificationsagent:createrule', $context)) {
+            throw $refusal;
+        }
+        if ($type !== self::RULE_TYPE && !($type === self::TEMPLATE_TYPE && (int) $context->instanceid === SITEID)) {
+            throw $refusal;
+        }
+    }
+
+    /**
+     * Refuses a user who may not open the rule editor for an action, and returns the rule to edit.
+     *
+     * The decision of editrule.php: a new rule (no id) is a creation; an edit manages the rule; a
+     * clone creates a rule from one the user may read in the course. Any other action, or an id
+     * given with "add", is refused.
+     *
+     * @param \context $context The course context the editor acts in.
+     * @param string $action self::RULE_ADD, self::RULE_EDIT or self::RULE_CLONE.
+     * @param int|null $ruleid The rule id, a key only.
+     * @param int $type Template flag of a new rule or a clone.
+     * @return rule
+     * @throws \moodle_exception nopermissions
+     */
+    public static function require_editor_allowed(\context $context, string $action, ?int $ruleid, int $type): rule {
+        if ($action === self::RULE_ADD && empty($ruleid)) {
+            self::require_create_allowed($context, $type);
+            return new self(null, $type);
+        }
+        if ($action === self::RULE_EDIT && !empty($ruleid)) {
+            return self::require_manage_allowed(
+                $context,
+                $ruleid,
+                'local/notificationsagent:editrule',
+                self::EFFECT_MANAGE,
+                self::RULE_EDIT
+            );
+        }
+        if ($action === self::RULE_CLONE && !empty($ruleid)) {
+            self::require_create_allowed($context, $type);
+            return self::require_manage_allowed(
+                $context,
+                $ruleid,
+                'local/notificationsagent:createrule',
+                self::EFFECT_VIEW,
+                self::RULE_CLONE,
+                $type
+            );
+        }
+
+        throw self::refusal('local/notificationsagent:editrule');
+    }
+
+    /**
+     * Whether the current user may have an effect on this rule in a course.
+     *
+     * Read: the owner from any course they hold the door's capability in (assign.php offers their
+     * rules for cloning); anybody else only for a rule of the course, as the rule lists show it to
+     * them. Every other effect needs a rule of the course, and: manage, the owner, manageallrule,
+     * managecourserule over a rule (not a template) assigned to the course itself whose creator is a
+     * non-student of it, or managesiterule on the site course; delete, the owner, manageallrule or
+     * managesiterule; share, the owner or manageallrule; review a share, a rule its owner offered (the
+     * door's capability is the right).
+     *
+     * @param context_course $context The course context the door acts in.
+     * @param string $effect One of the EFFECT_* constants.
+     * @return bool
+     */
+    private function allows(context_course $context, string $effect): bool {
         global $USER;
 
-        $isownrule = $this->get_createdby() == $USER->id;
-        $hasmanageallrule = has_capability('local/notificationsagent:manageallrule', $context);
-        $hasviewcourserules = has_capability('local/notificationsagent:viewcourserule', $context);
-        $hasmanagecourserule = has_capability('local/notificationsagent:managecourserule', $context);
+        $courseid = (int) $context->instanceid;
+        $isowner = (int) $this->get_createdby() === (int) $USER->id;
+        $manageall = has_capability('local/notificationsagent:manageallrule', $context);
+        $managesite = $courseid === SITEID && has_capability('local/notificationsagent:managesiterule', $context);
+        $managecourse = has_capability('local/notificationsagent:managecourserule', $context);
 
-        if ($this->ruleaction == self::RULE_ADD || $isownrule || $hasmanageallrule) {
+        if ($effect === self::EFFECT_VIEW && $isowner) {
             return true;
         }
-
-        if (
-            $this->ruleaction === self::RULE_CLONE
-            && isset(self::get_assigned_templates($courseid)[$this->get_id()])
-            && ($hasviewcourserules || $hasmanagecourserule)
-        ) {
-            return true;
+        if (!$this->in_course_scope($courseid)) {
+            return false;
         }
 
-        if ($hasviewcourserules || $hasmanagecourserule) {
-            if (self::get_course_rules($courseid, true, $this->get_id())) {
-                return true;
+        switch ($effect) {
+            case self::EFFECT_VIEW:
+                return $manageall || $managesite
+                    || (($managecourse || has_capability('local/notificationsagent:viewcourserule', $context))
+                        && $this->listed_for_course_staff($courseid));
+            case self::EFFECT_MANAGE:
+                // The course's own rules as its list shows them ({@see self::get_rules_index()}): a rule assigned to a
+                // category is not this course's to manage because its creator teaches another course of it.
+                return $isowner || $manageall || $managesite
+                    || ($managecourse && !empty(self::get_course_rules($courseid, true, $this->get_id(), false, true)));
+            case self::EFFECT_DELETE:
+                return $isowner || $manageall || has_capability('local/notificationsagent:managesiterule', $context);
+            case self::EFFECT_SHARE:
+                return $isowner || $manageall;
+            case self::EFFECT_REVIEW_SHARE:
+                return (int) $this->get_shared() === self::SHARED_RULE;
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the rule belongs to a course: assigned to it or to a category above it, or, on the
+     * site course, a site rule or a rule offered to the site.
+     *
+     * @param int $courseid The course id.
+     * @return bool
+     */
+    private function in_course_scope(int $courseid): bool {
+        if ($courseid === SITEID) {
+            return (int) $this->get_default_context() === SITEID || (int) $this->get_shared() === self::SHARED_RULE;
+        }
+
+        return !empty(self::get_course_rules($courseid, false, $this->get_id()));
+    }
+
+    /**
+     * Whether the course's rule lists show the rule to its staff ({@see self::get_rules_index()},
+     * {@see self::get_rules_assign()}): a rule of a non-student, a forced rule or an assigned template.
+     *
+     * @param int $courseid The course id.
+     * @return bool
+     */
+    private function listed_for_course_staff(int $courseid): bool {
+        $id = $this->get_id();
+
+        return !empty(self::get_course_rules($courseid, true, $id))
+            || isset(self::get_course_rules_forced($courseid)[$id])
+            || isset(self::get_assigned_templates($courseid)[$id]);
+    }
+
+    /**
+     * Refuses a save whose posted conditions, exceptions or actions the user may not write.
+     *
+     * The form lists only the subplugins the user's capabilities allow and only this rule's
+     * elements; a forged post or an imported file can name anything, so the save asks again,
+     * before anything is written: an element updated or deleted is a row of this rule with the same
+     * subplugin; a new one is an enabled subplugin; and each one written passes its subplugin's
+     * capability check and validation (the scopes of its pickers) in the rule's course.
+     *
+     * @param stdClass $data Form data, courseid set by the server.
+     * @throws \moodle_exception invalidruleelement
+     */
+    private function require_elements_allowed(stdClass $data): void {
+        global $DB;
+
+        $context = context_course::instance((int) $data->courseid);
+        $maps = [
+            editrule_form::FORM_JSON_CONDITION => notificationplugin::TYPE_CONDITION,
+            editrule_form::FORM_JSON_EXCEPTION => notificationplugin::TYPE_CONDITION,
+            editrule_form::FORM_JSON_ACTION => notificationplugin::TYPE_ACTION,
+        ];
+        $invalid = new \moodle_exception('invalidruleelement', 'local_notificationsagent');
+
+        foreach ($maps as $field => $type) {
+            $json = $data->{$field} ?? '';
+            $entries = ($json === '' || $json === null) ? [] : json_decode((string) $json, true);
+            if (!is_array($entries)) {
+                throw $invalid;
+            }
+            $table = $type === notificationplugin::TYPE_ACTION ? 'notificationsagent_action' : 'notificationsagent_condition';
+            $rows = $this->is_new() ? [] : $DB->get_records_menu($table, ['ruleid' => $this->get_id()], '', 'id, pluginname');
+            $enabled = \core_plugin_manager::instance()->get_enabled_plugins('notifications' . $type) ?? [];
+
+            foreach ($entries as $key => $entry) {
+                if (!is_array($entry) || !is_string($entry['pluginname'] ?? null) || $entry['pluginname'] === ac::NAME) {
+                    throw $invalid;
+                }
+                $pluginname = $entry['pluginname'];
+                $action = $entry['action'] ?? null;
+                if ($action === editrule_form::FORM_JSON_ACTION_INSERT) {
+                    if (!isset($enabled[$pluginname])) {
+                        throw $invalid;
+                    }
+                } else if (
+                    $action === editrule_form::FORM_JSON_ACTION_UPDATE
+                    || $action === editrule_form::FORM_JSON_ACTION_DELETE
+                ) {
+                    if (!is_int($key) || ($rows[$key] ?? null) !== $pluginname) {
+                        throw $invalid;
+                    }
+                    if ($action === editrule_form::FORM_JSON_ACTION_DELETE) {
+                        continue;
+                    }
+                } else {
+                    throw $invalid;
+                }
+
+                $plugin = notificationplugin::create_instance($key, $type, $pluginname, $this->to_record());
+                if (!$plugin || !$plugin->check_capability($context)) {
+                    throw $invalid;
+                }
+                $plugin->convert_parameters($data);
+                if (!self::element_valid($plugin, (int) $data->courseid)) {
+                    throw $invalid;
+                }
             }
         }
 
-        throw new \moodle_exception(
-            'nopermissions',
-            '',
-            '',
-            get_capability_string('local/notificationsagent:managecourserule')
-        );
+        // The availability tree has no capability of its own (core's editor builds it for everybody), but
+        // what it names must be items of the course, as the editor lists them.
+        $availability = $data->{editrule_form::FORM_JSON_AC} ?? '';
+        if ($availability !== '' && $availability !== null) {
+            $plugin = is_string($availability)
+                ? notificationplugin::create_instance(null, notificationplugin::TYPE_CONDITION, ac::NAME, $this->to_record())
+                : null;
+            if (!$plugin) {
+                throw $invalid;
+            }
+            $plugin->convert_parameters($data);
+            if (!custominfo::is_empty($plugin->get_parameters()) && !self::element_valid($plugin, (int) $data->courseid)) {
+                throw $invalid;
+            }
+        }
+    }
+
+    /**
+     * Decides a rule a course restore wrote, with the checks a save of the rule form makes.
+     *
+     * The backup file is not trusted: each condition, exception, availability and action row is an
+     * element the restorer writes. It must be an enabled subplugin with a type and flag the form writes,
+     * pass its subplugin's capability check for the current user, who is the restorer (core runs an
+     * asynchronous restore as the user who started it), and pass its validation in the course, the scope
+     * of its picker included, once the restore has mapped its ids.
+     *
+     * @param int $courseid The course the rule was restored into.
+     * @return string self::RESTORE_REFUSED for an element the restorer may not write, self::RESTORE_UNRESOLVED
+     *     for one naming an item the course does not have, else self::RESTORE_ACCEPTED.
+     */
+    public function restore_verdict(int $courseid): string {
+        global $DB;
+
+        $context = context_course::instance($courseid);
+        $tables = [
+            notificationplugin::TYPE_CONDITION => 'notificationsagent_condition',
+            notificationplugin::TYPE_ACTION => 'notificationsagent_action',
+        ];
+        $flags = [notificationplugin::COMPLEMENTARY_CONDITION, notificationplugin::COMPLEMENTARY_EXCEPTION];
+        $verdict = self::RESTORE_ACCEPTED;
+        foreach ($tables as $type => $table) {
+            $enabled = \core_plugin_manager::instance()->get_enabled_plugins('notifications' . $type) ?? [];
+            foreach ($DB->get_records($table, ['ruleid' => $this->get_id()]) as $row) {
+                $isac = $type === notificationplugin::TYPE_CONDITION && $row->pluginname === ac::NAME;
+                $plugin = $row->type === $type
+                    ? notificationplugin::create_instance($row->id, $type, $row->pluginname, $this->to_record())
+                    : null;
+                if (
+                    !$plugin
+                    || ($type === notificationplugin::TYPE_CONDITION && !in_array((int) $row->complementary, $flags, true))
+                    || (!$isac && (!isset($enabled[$row->pluginname]) || !$plugin->check_capability($context)))
+                ) {
+                    return self::RESTORE_REFUSED;
+                }
+                if (!self::element_valid($plugin, $courseid)) {
+                    $verdict = self::RESTORE_UNRESOLVED;
+                }
+            }
+        }
+
+        return $verdict;
+    }
+
+    /**
+     * Whether an element passes its subplugin's validation in a course, the scope of its picker included.
+     *
+     * @param notificationplugin $plugin The element, with the parameters to write.
+     * @param int $courseid The rule's course.
+     * @return bool
+     */
+    private static function element_valid(notificationplugin $plugin, int $courseid): bool {
+        $errors = [];
+        $result = $plugin->validation($courseid, $errors);
+
+        return $result !== false && empty($errors);
     }
 }

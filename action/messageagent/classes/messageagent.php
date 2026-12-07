@@ -113,12 +113,13 @@ class messageagent extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
+     * @param int|null $userid The user asked, the current one by default.
      *
      * @return bool
      */
-    public function check_capability($context) {
-        return has_capability('notificationsaction/messageagent:messageagent', $context)
-                && has_capability('moodle/site:sendmessage', $context);
+    public function check_capability($context, $userid = null) {
+        return has_capability('notificationsaction/messageagent:messageagent', $context, $userid)
+                && has_capability('moodle/site:sendmessage', $context, $userid);
     }
 
     /**
@@ -173,6 +174,9 @@ class messageagent extends notificationactionplugin {
      * @return mixed The result of the action execution.
      */
     public function execute_action($context, $params) {
+        if (!$this->owner_may_execute($context)) {
+            return false;
+        }
         $placeholdershuman = json_decode($params);
         $sendmessage = notificationactionplugin::get_message_by_timesfired($context, $placeholdershuman->{self::UI_MESSAGE});
         $userfrom = $context->get_rule()->get_createdby();

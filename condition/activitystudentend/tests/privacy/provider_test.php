@@ -121,9 +121,34 @@ final class provider_test extends \advanced_testcase {
             $this->assertTrue($writer->has_any_data());
             $exporteddata = $writer->get_data(['notificationsagent_cmview']);
             $this->assertNotEmpty($exporteddata);
-            $this->assertEquals(self::$user->id, $exporteddata->userid);
-            $this->assertEquals(self::$course->id, $exporteddata->courseid);
+            $record = reset($exporteddata->records);
+            $this->assertEquals(self::$user->id, $record->userid);
+            $this->assertEquals(self::$course->id, $record->courseid);
         }
+    }
+
+    /**
+     * Every activity the user opened in the course is exported, not one of them.
+     *
+     * @return void
+     */
+    public function test_export_has_every_activity_of_the_course(): void {
+        $lastaccess = new cmlastaccess();
+        $lastaccess->set('userid', self::$user->id);
+        $lastaccess->set('courseid', self::$course->id);
+        $lastaccess->set('idactivity', 3);
+        $lastaccess->set('firstaccess', time());
+        $lastaccess->save();
+        $context = \context_course::instance(self::$course->id);
+
+        provider::export_user_data(new approved_contextlist(
+            self::$user,
+            'notificationscondition_activitystudentend',
+            [$context->id]
+        ));
+
+        $records = writer::with_context($context)->get_data(['notificationsagent_cmview'])->records;
+        $this->assertEqualsCanonicalizing([2, 3], array_map('intval', array_column($records, 'idactivity')));
     }
     /**
      *  Delete data for all users

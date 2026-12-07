@@ -128,7 +128,11 @@ class rule extends base {
             ->add_join($rulejoin)
             ->set_type(column::TYPE_TEXT)
             ->set_is_sortable(true)
-            ->add_field("{$ruleealias}.name");
+            ->add_field("{$ruleealias}.name")
+            ->add_callback(static function (?string $value): string {
+                // The report prints columns as given: a rule title is user text.
+                return format_string((string) $value, true, ['context' => \context_system::instance()]);
+            });
 
         $fullnameselect = user::get_name_fields_select($useralias);
         $fullnamesort = explode(', ', $fullnameselect);
@@ -156,7 +160,7 @@ class rule extends base {
                         '/user/profile.php',
                         ['id' => $row->id]
                     ),
-                    $row->firstname . ' ' . $row->lastname
+                    s($row->firstname . ' ' . $row->lastname)
                 );
             });
 

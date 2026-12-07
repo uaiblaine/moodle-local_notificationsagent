@@ -36,6 +36,8 @@ namespace local_notificationsagent\task;
 
 use core\task\scheduled_task;
 use local_notificationsagent\engine\notificationsagent_engine;
+use local_notificationsagent\helper\helper;
+use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\notificationsagent;
 
 /**
@@ -55,6 +57,8 @@ class notificationsagent_trigger_cron extends scheduled_task {
      * Execute the cron.
      */
     public function execute() {
+        global $DB;
+
         $timestarted = $this->get_timestarted();
         \local_notificationsagent\helper\helper::custom_mtrace("Task started-> " . $timestarted);
         // Get cron task lastrun.
@@ -64,14 +68,22 @@ class notificationsagent_trigger_cron extends scheduled_task {
 
         // Evalutate rules.
         foreach ($triggers as $trigger) {
-            notificationsagent_engine::notificationsagent_engine_evaluate_rule(
-                [$trigger->ruleid],
-                $timestarted,
-                $trigger->userid,
-                $trigger->courseid,
-                $trigger->conditionid,
-                $trigger->startdate
-            );
+            try {
+                notificationsagent_engine::notificationsagent_engine_evaluate_rule(
+                    [$trigger->ruleid],
+                    $timestarted,
+                    $trigger->userid,
+                    $trigger->courseid,
+                    $trigger->conditionid,
+                    $trigger->startdate
+                );
+            } catch (\Throwable $e) {
+                if ($DB->is_transaction_started()) {
+                    // Run inside a caller's transaction, nothing can be undone for this trigger alone.
+                    throw $e;
+                }
+                $this->contain_failure($trigger, $e);
+            }
             $cronlastrun = $trigger->startdate;
         }
         // Set cron task lastrun.
@@ -80,5 +92,38 @@ class notificationsagent_trigger_cron extends scheduled_task {
             "Task finished-> " . \local_notificationsagent\notificationsagent::now()
         );
         \local_notificationsagent\helper\helper::custom_mtrace("RUNTIME: " . $tasklastrunttime);
+    }
+
+    /**
+     * Keep one failing trigger from stopping the run for every course.
+     *
+     * The engine has already rolled its transaction back. A rule assigned to this course alone is paused,
+     * which takes its triggers out of {@see notificationsagent::get_triggersbytimeinterval()}. A template or a
+     * rule assigned elsewhere too keeps running in the other courses: only the failing trigger is dropped, so
+     * one course's or one user's data cannot stop it everywhere. The owner is told either way, and the run
+     * goes on past it. A failure of the write itself (the database is gone) ends the run as before, so an
+     * outage pauses nothing.
+     *
+     * @param \stdClass $trigger Trigger row that failed
+     * @param \Throwable $e What the engine threw
+     * @return void
+     */
+    private function contain_failure(\stdClass $trigger, \Throwable $e): void {
+        global $DB;
+
+        if (broken_rule::is_single_course_rule((int) $trigger->ruleid, (int) $trigger->courseid)) {
+            mtrace('Rule ' . $trigger->ruleid . ' failed in course ' . $trigger->courseid . ': ' . $e->getMessage()
+                . '; the rule was paused.');
+            broken_rule::pause((int) $trigger->ruleid);
+        } else {
+            mtrace('Rule ' . $trigger->ruleid . ' failed in course ' . $trigger->courseid . ': ' . $e->getMessage()
+                . '; its trigger was dropped and the rule keeps running in its other courses.');
+            $DB->delete_records('notificationsagent_triggers', ['id' => $trigger->id]);
+        }
+        try {
+            helper::broken_rule_notify((int) $trigger->courseid, (int) $trigger->ruleid);
+        } catch (\Throwable $notifyerror) {
+            mtrace('Rule ' . $trigger->ruleid . ': the owner could not be notified: ' . $notifyerror->getMessage());
+        }
     }
 }

@@ -8,21 +8,86 @@ Status is updated as fixes land.
 
 | Id | Defect | Findings | Verdicts | Status |
 |---|---|---|---|---|
-| D1 | editrule.php: `action=add` with a `ruleid` skips `check_permission()`; any logged-in user reads and overwrites any rule; `createrule`/`editrule` never enforced | p1-1, p2-1 | confirmed/blocking | open |
-| D2 | Condition and action ids in the form JSON are not bound to the rule being saved: elements of other rules are deleted or taken over | p1-2, p2-2 | confirmed/blocking | open |
-| D3 | Rule web services check a course capability students hold, never the owner: students delete or pause teachers' rules | p1-3, p2-3, p3-2 | confirmed/blocking | open |
-| D4 | exportrule.php checks the capability on a course the caller names; the rule id is not bound to it, so any rule of the site is exported | p1-4, p2-4, p3-1, p46-2, p7-2, p46-5 | confirmed/blocking, minor | open |
-| D5 | Subplugin capabilities and picker scopes (group, user, forum ids) are enforced only when the form lists them, not at save, import or run | p1-5, p2-6, p3-5, p1-8, p7-6, p7-9 | confirmed/blocking, minor | open |
-| D6 | `disable_user_use` is held at 3 of about 18 doors | p1-6, p2-8 | confirmed/blocking, minor | open |
-| D7 | importrule.php: no `require_login`, no sesskey; `createdby`, `template` and raw rows taken from the uploaded file | p2-5, p3-3, p1-7, p46-6 | confirmed/blocking, minor | open |
-| D8 | One poison trigger stops the hourly cron for every course | p46-1 | confirmed/blocking | open |
-| D9 | Course backup without users still writes `launched` and `report` rows (user ids, message text) | p5-1 | confirmed/blocking | open |
-| D10 | Privacy: erasure deletes the rule row only; finders miss rows the delete methods act on | p5-4, p5-2, p5-3, p5-9 | confirmed/blocking, confirmed/minor, minor | open |
-| D11 | Stored XSS: import decodes entities after cleaning; the rule title and user names reach the report unescaped | p7-1, p7-8, p2-15 | confirmed/blocking, minor | open |
-| D12 | The `itemgraded` condition reads hidden grades: a student can use a rule as an oracle | p7-4 | confirmed/blocking | open |
-| D13 | `set_rule_assigned_contexts` assigns a rule to any course or category without a per-target check | p2-7, p1-12, p3-10 | confirmed/minor, minor | open |
+| D1 | editrule.php: `action=add` with a `ruleid` skips `check_permission()`; any logged-in user reads and overwrites any rule; `createrule`/`editrule` never enforced | p1-1, p2-1 | confirmed/blocking | fixed |
+| D2 | Condition and action ids in the form JSON are not bound to the rule being saved: elements of other rules are deleted or taken over | p1-2, p2-2 | confirmed/blocking | fixed |
+| D3 | Rule web services check a course capability students hold, never the owner: students delete or pause teachers' rules | p1-3, p2-3, p3-2 | confirmed/blocking | fixed |
+| D4 | exportrule.php checks the capability on a course the caller names; the rule id is not bound to it, so any rule of the site is exported | p1-4, p2-4, p3-1, p46-2, p7-2, p46-5 | confirmed/blocking, minor | fixed |
+| D5 | Subplugin capabilities and picker scopes (group, user, forum ids) are enforced only when the form lists them, not at save, import or run | p1-5, p2-6, p3-5, p1-8, p7-6, p7-9 | confirmed/blocking, minor | fixed |
+| D6 | `disable_user_use` is held at 3 of about 18 doors | p1-6, p2-8 | confirmed/blocking, minor | fixed |
+| D7 | importrule.php: no `require_login`, no sesskey; `createdby`, `template` and raw rows taken from the uploaded file | p2-5, p3-3, p1-7, p46-6 | confirmed/blocking, minor | fixed |
+| D8 | One poison trigger stops the hourly cron for every course | p46-1 | confirmed/blocking | fixed |
+| D9 | Course backup without users still writes `launched` and `report` rows (user ids, message text) | p5-1 | confirmed/blocking | fixed |
+| D10 | Privacy: erasure deletes the rule row only; finders miss rows the delete methods act on | p5-4, p5-2, p5-3, p5-9 | confirmed/blocking, confirmed/minor, minor | fixed |
+| D11 | Stored XSS: import decodes entities after cleaning; the rule title and user names reach the report unescaped | p7-1, p7-8, p2-15 | confirmed/blocking, minor | fixed |
+| D12 | The `itemgraded` condition reads hidden grades: a student can use a rule as an oracle | p7-4 | confirmed/blocking | fixed |
+| D13 | `set_rule_assigned_contexts` assigns a rule to any course or category without a per-target check | p2-7, p1-12, p3-10 | confirmed/minor, minor | fixed |
 
 Minor findings and notes not folded into a defect above: p1-10, p1-11, p1-13, p1-14, p1-9, p2-10, p2-11, p2-12, p2-13, p2-14, p2-9, p3-11, p3-4, p3-6, p3-7, p3-8, p3-9, p46-3, p46-4, p46-7, p5-5, p5-6, p5-7, p5-8, p7-3, p7-5, p7-7.
+
+
+## Round 2: security-diff-read of the fixes
+
+The fleet's `security-diff-read` over the D1-D13 fix diff (one `fleet-reader`, one `fleet-verifier`
+per blocking finding). The restore route was the door the first round's fixes never touched.
+
+| Id | Finding | Verdict | Status |
+|---|---|---|---|
+| r1 | Course restore writes rules raw: createdby, shared, template, forced and every condition and action skip all new checks (backup/moodle2/restore_local_notificationsagent_plugin.class.php:98-103,162-189,389-402) | confirmed/blocking | open |
+| r2 | Restore with 'delete existing contents' hard-deletes site templates and other users' rules assigned to the course, for every course (backup/moodle2/restore_local_notificationsagent_plugin.class.php:349-350 with classes/rule.php:1494-1504) | confirmed/blocking | open |
+| r3 | EFFECT_MANAGE reads a category-assigned rule list not bound to the viewed course, so a teacher can edit or take over a sibling course's rule (classes/rule.php:2913 with 2085-2105 (get_course_rules category branch)) | confirmed/blocking | open |
+| r4 | owner_may_execute asks the owner's capability only, not an active enrolment (classes/notificationactionplugin.php:118-124) | minor | open |
+| r5 | Cron pauses a rule for every course when one trigger throws (classes/task/notificationsagent_trigger_cron.php:80-86,108-117) | minor | open |
+| r6 | delete() erases the audit history of every user (classes/rule.php:1494-1504; classes/local/rule_eraser.php (erase_rules)) | minor | open |
+| r7 | The availability (ac) JSON is saved by the import and the form without the element checks (classes/rule.php:1684-1700; classes/form/import_form.php (import_rule)) | minor | open |
+| r8 | Owner of a deleted account is still shown and never paused (classes/rule.php:2658-2660; classes/observer.php (user_deleted)) | minor | open |
+
+### r1 (blocking) Course restore writes rules raw: createdby, shared, template, forced and every condition and action skip all new checks
+
+- Where: backup/moodle2/restore_local_notificationsagent_plugin.class.php:98-103,162-189,389-402
+- Claim: The restore is a route to every value of the rule form (D2, D5, D7) and the diff did not close it. createdby falls back to the raw old user id when the backup is same-site and that user exists (map_userid). shared, template, forced and defaultrule are taken verbatim. Conditions and actions are inserted as rows with no check_capability(), no require_elements_allowed() and no owner binding. Because owner_may_execute() trusts the owner recorded in the row, a forged createdby turns the new run-time check into a check of the wrong person.
+- Fix: In process_local_notificationsagent_rule use createdby = $this->task->get_userid() unless that user holds manageallrule in the target course. Never take shared/template/forced/defaultrule from the file unless the restorer holds managesiterule. Run every restored condition and action through the same check as rule::save_form (check_capability for the restorer plus validation) and drop or pause what fails. Add tests with a forged createdby and a forged shared flag.
+
+### r2 (blocking) Restore with 'delete existing contents' hard-deletes site templates and other users' rules assigned to the course, for every course
+
+- Where: backup/moodle2/restore_local_notificationsagent_plugin.class.php:349-350 with classes/rule.php:1494-1504
+- Claim: delete_rules() calls rule->delete() for every rule with a context row on the course that is not in the backup, without the EFFECT_DELETE decision. delete() now erases the rule row for good (rule_eraser::erase_rules). A site template or a category rule that is merely assigned to the course, or another teacher's rule, is destroyed for every course that uses it, together with its report and launched history.
+- Fix: In delete_rules() only detach the course assignment (rule_eraser::detach_context for this course) and erase a rule only when it has no other assignment and its owner is the restorer or the restorer holds manageallrule. Never erase a template or a rule assigned to a category from a course restore.
+
+### r3 (blocking) EFFECT_MANAGE reads a category-assigned rule list not bound to the viewed course, so a teacher can edit or take over a sibling course's rule
+
+- Where: classes/rule.php:2913 with 2085-2105 (get_course_rules category branch)
+- Claim: allows(MANAGE) grants managecourserule holders every rule in get_course_rules($courseid, true, id). In its category branch the 'creator is a non-student' join runs over JOIN {course} c ON cc.id = c.category (line 2085) with e.courseid = c.id, so c is any course of the category, not $courseid. The docblock promises 'a rule of a non-student of the course' and the lists (get_rules_index passes notcatcontext=false) do not show these rules. The predicate is broader than the listing it claims to mirror.
+- Fix: For EFFECT_MANAGE call get_course_rules($courseid, true, id, false) (no category branch), or bind c.id = :courseid in the category branch. Add a fixture where the owner is a teacher of a sibling course only.
+
+### r4 (minor) owner_may_execute asks the owner's capability only, not an active enrolment
+
+- Where: classes/notificationactionplugin.php:118-124
+- Claim: The run-time check is has_capability in the course context for the owner. Core keeps the role when an enrolment is suspended or ended (CLAUDE.md fleet rule, K22). A teacher whose enrolment was suspended still has every rule running in their name (messages, forum posts, group changes), and a forum's module-level overrides or privatereply right are never asked (the check is at the course context).
+- Fix: Add is_enrolled($coursecontext, $ownerid, '', true) or is_siteadmin to owner_may_execute, and ask the forum actions in the forum's module context.
+
+### r5 (minor) Cron pauses a rule for every course when one trigger throws
+
+- Where: classes/task/notificationsagent_trigger_cron.php:80-86,108-117
+- Claim: Any Throwable from one trigger pauses the whole rule. A site template assigned to many courses is paused for all of them because of one user's or one course's data (for example forum_add_discussion throwing couldnotadd). Only the owner can resume, and no notice goes to the administrators. A student whose action input throws can pause a teacher's rule.
+- Fix: Count failures per rule and course, pause the rule only after a repeated failure or only for that course, and log it for administrators.
+
+### r6 (minor) delete() erases the audit history of every user
+
+- Where: classes/rule.php:1494-1504; classes/local/rule_eraser.php (erase_rules)
+- Claim: Deleting a rule used to keep the rule row (deleted=1). It now removes the report, launched, trigger, cache, action, condition and context rows. A teacher or student who deletes their own rule also deletes the record of what it sent to other people, and the privacy export no longer shows it.
+- Fix: Keep the report rows (or the rows of other users) until retention, or soft-delete as before and erase on a schedule.
+
+### r7 (minor) The availability (ac) JSON is saved by the import and the form without the element checks
+
+- Where: classes/rule.php:1684-1700; classes/form/import_form.php (import_rule)
+- Claim: require_elements_allowed() loops only over the condition, exception and action JSON and rejects 'ac' there (line 2989). The FORM_JSON_AC value from a post or an imported file goes straight to save_form_ac with no validation call. Impact not shown: ac::check_capability returns false (ac.php:142) and the availability tree is evaluated for the viewing user only.
+- Fix: Run ac->validation on the posted JSON at save, or document why it needs none.
+
+### r8 (minor) Owner of a deleted account is still shown and never paused
+
+- Where: classes/rule.php:2658-2660; classes/observer.php (user_deleted)
+- Claim: user_deleted removes the user's rows but not the rules they created. The rules stay inert (has_capability is false for a deleted user) but still count, show the name through core_user::get_user(... MUST_EXIST) and would break the card if the row were purged.
+- Fix: Pause or detach the rules of a deleted creator in user_deleted, and read the deleted flag in get_owner().
 
 ## Findings
 
@@ -532,3 +597,21 @@ Minor findings and notes not folded into a defect above: p1-10, p1-11, p1-13, p1
 - Claim: `get_role_users(5, $context, false, 'u.*', '', true, ...)` passes `$all=true`, so core skips the `user_enrolments` join. Anyone with the student role assignment who is not enrolled, whose enrolment is suspended, or has expired still gets messages, forum posts and bootstrap notices from every engine path (notificationsagent_engine.php:83, :200, :218) and the trigger rows (notificationsagent.php:721). Only `u.suspended = 0` (the account) is filtered. Role id 5 is the default student id and is not guaranteed on a custom site.
 - Evidence: notificationsagent.php:462-473; core accesslib `if (!$all and $coursecontext)` is the only place the enrolment join is added.
 - Fix: Use `get_enrolled_users($context, '', 0, 'u.*', null, 0, 0, true)` (onlyactive) after filtering the student archetype, or pass `$all=false` plus a `ue.status = 0` and time-window check. Look the role up by archetype.
+
+## Pre-push read of the fix diff (r1-r8)
+
+- r1 restore writes rules raw: fixed. `process_local_notificationsagent_rule` takes the owner and the
+  template, share and forced flags from the file only for a restorer who may write them, writes the rule
+  paused, and `after_restore_course` runs `rule::restore_verdict()` (the save's element checks on the stored
+  rows): refused rules are erased, unresolved ones stay paused. Context rows other than the target course are
+  dropped. `usermessageagent` and `usergroupadd` now map their ids on restore; `addusergroup` and
+  `removeusergroup` read `groups.courseid` (they read a column that does not exist).
+- r2 restore with deletion erased shared rules: fixed, `delete_rules()` detaches the course only.
+- r3 manage through a category rule of a sibling course: fixed, MANAGE reads the course's own list.
+- r4 owner with a suspended enrolment: fixed in `owner_may_execute()`; forum actions ask the module context.
+- r5 one failing trigger paused a shared rule everywhere: fixed in the cron's `contain_failure()`.
+- r6 delete erases every user's report history: kept. The report's only reader is the system report, whose
+  main table is the report rows themselves, and the privacy provider; neither reads a report row's rule.
+- r7 availability JSON skipped the element checks: fixed, the save runs the `ac` validation.
+- r8 deleted owner printed by name: fixed in `rule::get_owner()`.
+

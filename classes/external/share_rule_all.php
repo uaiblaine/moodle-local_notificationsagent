@@ -79,47 +79,30 @@ class share_rule_all extends external_api {
 
         $result = ['warnings' => []];
 
-        $instance = rule::create_instance($ruleid);
-        if (empty($instance)) {
-            try {
-                throw new \moodle_exception(
-                    'nosuchinstance',
-                    'local_notificationsagent',
-                );
-            } catch (\moodle_exception $e) {
-                $result['warnings'][] = [
-                        'item' => 'local_notificationsagent',
-                        'warningcode' => $e->errorcode,
-                        'message' => $e->getMessage(),
-                ];
-                return $result;
-            }
-        }
-
-        $context = \context_course::instance($instance->get_default_context(), IGNORE_MISSING);
-        self::validate_context($context);
+        $context = rule::get_rule_course_context($ruleid);
         try {
-            if ($context && has_capability('local/notificationsagent:shareruleall', $context)) {
-                if ($instance->get_template()) {
-                    $instance->clone($instance->get_id());
-                } else {
-                    throw new \moodle_exception(
-                        'isnotrule',
-                        'local_notificationsagent'
-                    );
+            if ($context) {
+                try {
+                    self::validate_context($context);
+                } catch (\require_login_exception $e) {
+                    // A course the caller cannot enter reads as a refusal, like a missing rule.
+                    $context = null;
                 }
-            } else {
-                throw new \moodle_exception(
-                    'nopermissions',
-                    '',
-                    '',
-                    get_capability_string('local/notificationsagent:shareruleall')
-                );
             }
+            $instance = rule::require_manage_allowed(
+                $context,
+                $ruleid,
+                'local/notificationsagent:shareruleall',
+                rule::EFFECT_REVIEW_SHARE
+            );
+            if (!$instance->get_template()) {
+                throw new \moodle_exception('isnotrule', 'local_notificationsagent');
+            }
+            $instance->clone($instance->get_id());
         } catch (\moodle_exception $e) {
             $result['warnings'][] = [
                     'item' => 'local_notificationsagent',
-                    'itemid' => $instance->get_id(),
+                    'itemid' => $ruleid,
                     'warningcode' => $e->errorcode,
                     'message' => $e->getMessage(),
             ];

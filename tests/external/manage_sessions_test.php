@@ -137,13 +137,13 @@ final class manage_sessions_test extends \advanced_testcase {
             $courseid = null;
         }
         $result = manage_sessions::execute(
-            'sessionname',
+            manage_sessions::PREFERENCE,
             $orderid,
             $courseid
         );
         // Where user_preference was saved.
         $result = manage_sessions::execute(
-            'sessionname',
+            manage_sessions::PREFERENCE,
             $orderid,
             $courseid
         );

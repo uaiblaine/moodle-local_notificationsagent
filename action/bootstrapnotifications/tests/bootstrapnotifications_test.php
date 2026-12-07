@@ -133,6 +133,8 @@ final class bootstrapnotifications_test extends \advanced_testcase {
     #[DataProvider('dataprovider')]
     public function test_execute_action($param): void {
         global $USER;
+        // The action runs with its rule owner's capabilities in the course.
+        self::$rule->set_createdby(get_admin()->id);
         self::$context->set_params($param);
         self::$context->set_rule(self::$rule);
         self::$context->set_userid(self::$user->id);

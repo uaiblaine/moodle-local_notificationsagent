@@ -187,7 +187,7 @@ final class update_rule_status_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance', rule::RESUME_RULE],
+                'No instance' => [1, 0, 'nopermissions', rule::RESUME_RULE],
                 'Permissions resume' => [2, 1, '', rule::RESUME_RULE],
                 'Permissions pause' => [2, 1, '', rule::PAUSE_RULE],
                 'No Permissions' => [0, 1, 'nopermissions', rule::RESUME_RULE],

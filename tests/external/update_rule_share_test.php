@@ -204,7 +204,7 @@ final class update_rule_share_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                'No instance' => [1, 0, 'nosuchinstance', rule::SHARED_RULE],
+                'No instance' => [1, 0, 'nopermissions', rule::SHARED_RULE],
                 'Permissions shared' => [2, 1, '', rule::SHARED_RULE],
                 'Permissions no shared' => [2, 1, '', rule::UNSHARED_RULE],
                 'No Permissions' => [0, 1, 'nopermissions', rule::SHARED_RULE],

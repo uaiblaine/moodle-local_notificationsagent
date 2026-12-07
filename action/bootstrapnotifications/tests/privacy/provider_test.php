@@ -118,10 +118,49 @@ final class provider_test extends \advanced_testcase {
             $this->assertTrue($writer->has_any_data());
             $exporteddata = $writer->get_data(['notificationsagent_bootstrap']);
             $this->assertNotEmpty($exporteddata);
-            $this->assertEquals('Message test', $exporteddata->message);
-            $this->assertEquals(self::$user->id, $exporteddata->userid);
-            $this->assertEquals(self::$course->id, $exporteddata->courseid);
+            $this->assertCount(1, $exporteddata->records);
+            $record = reset($exporteddata->records);
+            $this->assertEquals('Message test', $record->message);
+            $this->assertEquals(self::$user->id, $record->userid);
+            $this->assertEquals(self::$course->id, $record->courseid);
         }
+    }
+
+    /**
+     * Contexts are course contexts only, and each course exports its own messages.
+     *
+     * A row is stored with a course id that is the instance id of the user's own context and of no
+     * course: a finder without a context level returns that user context. The real course is the control.
+     *
+     * @return void
+     */
+    public function test_finder_and_export_keep_to_the_course(): void {
+        $other = self::getDataGenerator()->create_course();
+        $usercontext = \context_user::instance(self::$user->id);
+        foreach ([[$other->id, 'Other course'], [(int) $usercontext->instanceid, 'No course']] as [$courseid, $message]) {
+            $bootstrap = new bootstrapmessages();
+            $bootstrap->set('userid', self::$user->id);
+            $bootstrap->set('courseid', $courseid);
+            $bootstrap->set('message', $message);
+            $bootstrap->save();
+        }
+
+        $contextids = provider::get_contexts_for_userid(self::$user->id)->get_contextids();
+        $this->assertEqualsCanonicalizing(
+            [\context_course::instance(self::$course->id)->id, \context_course::instance($other->id)->id],
+            $contextids
+        );
+        $this->assertNotContains($usercontext->id, $contextids);
+
+        provider::export_user_data(new approved_contextlist(
+            self::$user,
+            'notificationsaction_bootstrapnotifications',
+            [\context_course::instance(self::$course->id)->id, $usercontext->id]
+        ));
+        $records = writer::with_context(\context_course::instance(self::$course->id))
+            ->get_data(['notificationsagent_bootstrap'])->records;
+        $this->assertEquals(['Message test'], array_column($records, 'message'));
+        $this->assertFalse(writer::with_context($usercontext)->has_any_data());
     }
 
     /**

@@ -143,6 +143,9 @@ final class removeusergroup_test extends \advanced_testcase {
         $param = json_encode($auxarray);
         self::$context->set_params($param);
         self::$context->set_userid(self::$user->id);
+        // The action runs with its rule owner's capabilities in the course.
+        self::$rule->set_createdby(get_admin()->id);
+        self::$context->set_rule(self::$rule);
         self::$subplugin->set_id(self::CONDITIONID);
         // Test action.
         $result = self::$subplugin->execute_action(self::$context, $param);

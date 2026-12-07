@@ -573,6 +573,14 @@ abstract class notificationplugin {
             $rule = $DB->get_record('notificationsagent_rule', ['id' => $ruleorid]);
         }
 
+        // The name may come from a post or a file: only an installed subplugin of the type is built.
+        if (
+            !in_array($type, [self::TYPE_CONDITION, self::TYPE_ACTION], true)
+            || !is_string($pluginname)
+            || !array_key_exists($pluginname, \core_component::get_plugin_list('notifications' . $type))
+        ) {
+            return null;
+        }
         $pluginclass = '\notifications' . $type . '_' . $pluginname . '\\' . $pluginname;
         if (class_exists($pluginclass)) {
             $plugin = new $pluginclass($rule, $id);

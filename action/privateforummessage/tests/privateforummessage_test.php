@@ -131,6 +131,9 @@ final class privateforummessage_test extends \advanced_testcase {
     public function test_execute_action($param, $creatediscussion): void {
         global $DB;
 
+        // The rule's owner, whose capabilities the action runs with.
+        $this->setAdminUser();
+
         // Simulate data from form.
         $dataform = new \StdClass();
         $dataform->title = "Rule Test";

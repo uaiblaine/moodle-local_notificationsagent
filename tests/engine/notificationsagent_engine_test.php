@@ -207,7 +207,8 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $dataform->courseid = self::$course->id;
         $dataform->timesfired = $timesfired;
         $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0];
-        $USER->id = self::$user->id;
+        // The rule's owner, whose capabilities the actions run with in the course.
+        $USER->id = get_admin()->id;
         $ruleid = self::$rule->create($dataform);
         self::$rule->set_id($ruleid);
 

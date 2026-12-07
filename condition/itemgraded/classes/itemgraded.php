@@ -93,7 +93,10 @@ class itemgraded extends notificationconditionplugin {
             return false;
         }
 
-        if (isset($usergrade->items[0]->grades[$userid]->grade)) {
+        if (
+            isset($usergrade->items[0]->grades[$userid]->grade)
+            && self::is_grade_visible_to($usergrade->items[0], $usergrade->items[0]->grades[$userid], $courseid, $userid)
+        ) {
             $gradeisachieved = notificationsagent::evaluate_expression(
                 $params->{self::UI_OP},
                 $usergrade->items[0]->grades[$userid]->grade,
@@ -106,6 +109,27 @@ class itemgraded extends notificationconditionplugin {
         }
 
         return $meetcondition;
+    }
+
+    /**
+     * Whether the person the grade is about may see it, by core's rule for hidden grades.
+     *
+     * The grade of a hidden item, a hidden grade or one hidden until a later date counts as not graded
+     * unless that person holds moodle/grade:viewhidden, as in core's user report. The rule's messages go
+     * to that person, whoever wrote the rule, so a rule must not tell them what the gradebook does not.
+     *
+     * @param \stdClass $item Item entry of grade_get_grades()
+     * @param \stdClass $grade The user's entry of that item
+     * @param int $courseid Course id
+     * @param int $userid User the grade is about
+     * @return bool
+     */
+    private static function is_grade_visible_to(\stdClass $item, \stdClass $grade, int $courseid, int $userid): bool {
+        if (empty($item->hidden) && empty($grade->hidden)) {
+            return true;
+        }
+
+        return has_capability('moodle/grade:viewhidden', \context_course::instance($courseid), $userid);
     }
 
     /**

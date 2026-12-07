@@ -1,0 +1,993 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Refusals of the rule doors, each beside the accepted call it must not hide.
+ *
+ * @package    local_notificationsagent
+ * @copyright  2026 Anderson Blaine
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace local_notificationsagent;
+
+use context_course;
+use context_coursecat;
+use context_system;
+use core_external\external_api;
+use core_reportbuilder\local\helpers\user_filter_manager;
+use core_reportbuilder\system_report_factory;
+use core_reportbuilder\table\system_report_table;
+use local_notificationsagent\form\editrule_form;
+use local_notificationsagent\form\import_form;
+use local_notificationsagent\reportbuilder\local\systemreports\rules;
+use notificationsaction_forummessage\forummessage;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * Every door that takes a rule id, a rule element or a target asks the rule's own decision.
+ *
+ * The actors hold the door's capability and not the effect: a student of the rule's course (who
+ * holds deleterule, updaterulestatus and checkrulecontext by default), a teacher of another
+ * course, a non-editing teacher who may import but not add a message action.
+ */
+#[CoversClass(rule::class)]
+#[CoversClass(helper\rule_assignment::class)]
+#[CoversClass(form\import_form::class)]
+#[CoversClass(notificationactionplugin::class)]
+#[CoversClass(notificationsagent::class)]
+#[CoversClass(local\rule_eraser::class)]
+#[Group('notificationsagent')]
+final class rule_access_test extends \advanced_testcase {
+    /** @var \stdClass Course A, the rules' course. */
+    private \stdClass $coursea;
+
+    /** @var \stdClass Course B, another course. */
+    private \stdClass $courseb;
+
+    /** @var \stdClass Editing teacher of course A, owner of the rules. */
+    private \stdClass $teacher;
+
+    /** @var \stdClass Student of course A. */
+    private \stdClass $student;
+
+    /** @var \stdClass Editing teacher of course B only. */
+    private \stdClass $teacherb;
+
+    /** @var \stdClass Non-editing teacher of course A. */
+    private \stdClass $assistant;
+
+    /**
+     * Two courses and their people.
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $this->coursea = $generator->create_course();
+        $this->courseb = $generator->create_course();
+        $this->teacher = $generator->create_and_enrol($this->coursea, 'editingteacher');
+        $this->student = $generator->create_and_enrol($this->coursea, 'student');
+        $this->teacherb = $generator->create_and_enrol($this->courseb, 'editingteacher');
+        $this->assistant = $generator->create_and_enrol($this->coursea, 'teacher');
+    }
+
+    /**
+     * Creates a rule as the current user, as the editor's save does.
+     *
+     * @param int $courseid Course of the rule.
+     * @param int $type rule::RULE_TYPE or rule::TEMPLATE_TYPE.
+     * @param string $title Rule title.
+     * @return int Rule id.
+     */
+    private function create_rule(int $courseid, int $type = rule::RULE_TYPE, string $title = 'Rule'): int {
+        $rule = new rule();
+
+        return (int) $rule->create((object) [
+            'title' => $title,
+            'type' => $type,
+            'courseid' => $courseid,
+            'timesfired' => 1,
+            'runtime_group' => ['runtime_days' => 1, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+        ]);
+    }
+
+    /**
+     * Calls one of the plugin's web services as the current user, as the AJAX door does.
+     *
+     * @param string $name Function name without the component prefix.
+     * @param array $args Arguments.
+     * @return array The response: error, exception, data.
+     */
+    private function call(string $name, array $args): array {
+        $_POST['sesskey'] = sesskey();
+
+        return external_api::call_external_function('local_notificationsagent_' . $name, $args);
+    }
+
+    /**
+     * The warning code of a web service answer, or null when it has none.
+     *
+     * @param array $response Response of {@see self::call()}.
+     * @return string|null
+     */
+    private function warning(array $response): ?string {
+        $this->assertFalse($response['error'], json_encode($response['exception'] ?? null));
+
+        return $response['data']['warnings'][0]['warningcode'] ?? null;
+    }
+
+    /**
+     * Runs an entry script of the plugin in this process, with its request parameters.
+     *
+     * @param string $script File name under the plugin root.
+     * @param array $params Request parameters.
+     * @return string What the script printed.
+     */
+    private function run_script(string $script, array $params): string {
+        // The scripts read these as their top-level globals.
+        global $CFG, $DB, $PAGE, $OUTPUT, $COURSE, $USER, $SITE, $SESSION;
+
+        $_GET = $params;
+        $_POST = isset($params['sesskey']) ? ['sesskey' => $params['sesskey']] : [];
+        $PAGE = new \moodle_page();
+        $OUTPUT = new \bootstrap_renderer();
+        // The test runner has printed already, so a script's header() calls warn here and only here.
+        $previous = set_error_handler(static function (int $errno, string $errstr, ...$rest) use (&$previous): bool {
+            if (str_starts_with($errstr, 'Cannot modify header information')) {
+                return true;
+            }
+            return $previous ? (bool) $previous($errno, $errstr, ...$rest) : false;
+        });
+        ob_start();
+        try {
+            require($CFG->dirroot . '/local/notificationsagent/' . $script);
+        } finally {
+            $output = ob_get_clean();
+            restore_error_handler();
+            $_GET = [];
+            $_POST = [];
+        }
+
+        return (string) $output;
+    }
+
+    /**
+     * Runs an entry script and returns the error code it stopped with.
+     *
+     * @param string $script File name under the plugin root.
+     * @param array $params Request parameters.
+     * @return string|null The moodle_exception error code, null when the script ended normally.
+     */
+    private function script_error(string $script, array $params): ?string {
+        try {
+            $this->run_script($script, $params);
+        } catch (\moodle_exception $e) {
+            return $e->errorcode;
+        }
+
+        return null;
+    }
+
+    /**
+     * An import payload with one action and an availability condition on a quiz of course A.
+     *
+     * @param array $action Action entry fields, keyed by the subplugin's form element names.
+     * @param array $json The action map.
+     * @return array
+     */
+    private function import_payload(array $action, array $json): array {
+        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+            'course' => $this->coursea->id,
+        ]);
+        $availability = '{"op":"&","c":[{"op":"&","c":[{"type":"completion","cm":' . $quiz->cmid . ',"e":1}]},'
+            . '{"op":"!|","c":[]}],"showc":[true,true],"errors":["availability:error_list_nochildren"]}';
+
+        return [
+            'title' => 'Imported',
+            'type' => (string) rule::RULE_TYPE,
+            'timesfired' => '1',
+            'runtime_group' => ['runtime_days' => '1', 'runtime_hours' => '0', 'runtime_minutes' => '0'],
+            editrule_form::FORM_JSON_AC => $availability,
+            editrule_form::FORM_JSON_CONDITION => '[]',
+            editrule_form::FORM_JSON_EXCEPTION => '[]',
+            editrule_form::FORM_JSON_ACTION => json_encode($json),
+        ] + $action;
+    }
+
+    /**
+     * Imports a payload into a course and returns the error code, null when it was saved.
+     *
+     * @param array $data Payload.
+     * @param int $courseid Course.
+     * @return string|null
+     */
+    private function import_error(array $data, int $courseid): ?string {
+        try {
+            import_form::import_rule($data, $courseid);
+        } catch (\moodle_exception $e) {
+            return $e->errorcode;
+        }
+
+        return null;
+    }
+
+    /**
+     * D3: delete_rule refuses a student of the course who holds deleterule, and a missing rule alike;
+     * the owner's delete leaves no row that names the rule.
+     */
+    public function test_delete_rule_refuses_non_owner_and_missing_rule_alike(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $children = $this->create_rule_children($ruleid, (int) $this->coursea->id);
+
+        $this->setUser($this->student);
+        $this->assertTrue(has_capability('local/notificationsagent:deleterule', context_course::instance($this->coursea->id)));
+        $refused = $this->call('delete_rule', ['ruleid' => $ruleid]);
+        $this->assertSame('nopermissions', $this->warning($refused));
+        $this->assertEquals(0, $DB->get_field('notificationsagent_rule', 'deleted', ['id' => $ruleid]));
+        $this->assertSame(array_fill_keys(array_keys($children), 1), $this->count_rule_children($children));
+
+        $missing = $this->call('delete_rule', ['ruleid' => $ruleid + 1000]);
+        $this->assertSame('nopermissions', $this->warning($missing));
+        $this->assertSame($refused['data']['warnings'][0]['message'], $missing['data']['warnings'][0]['message']);
+
+        $this->setUser($this->teacher);
+        $this->assertNull($this->warning($this->call('delete_rule', ['ruleid' => $ruleid])));
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $ruleid]));
+        $this->assertSame(array_fill_keys(array_keys($children), 0), $this->count_rule_children($children));
+    }
+
+    /**
+     * Course deletion drops the course's assignment of every rule type; a rule left with none is erased.
+     */
+    public function test_delete_all_by_course_detaches_every_rule_type(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $courserule = $this->create_rule((int) $this->coursea->id);
+        $children = $this->create_rule_children($courserule, (int) $this->coursea->id);
+        $this->setAdminUser();
+        $template = $this->create_rule(SITEID, rule::TEMPLATE_TYPE);
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $template,
+            'contextid' => CONTEXT_COURSE,
+            'objectid' => $this->coursea->id,
+        ]);
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $template,
+            'contextid' => CONTEXT_COURSE,
+            'objectid' => $this->courseb->id,
+        ]);
+
+        notificationsagent::delete_all_by_course((int) $this->coursea->id);
+
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $courserule]));
+        $this->assertSame(array_fill_keys(array_keys($children), 0), $this->count_rule_children($children));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $template]));
+        $this->assertFalse($DB->record_exists(
+            'notificationsagent_context',
+            ['ruleid' => $template, 'contextid' => CONTEXT_COURSE, 'objectid' => $this->coursea->id]
+        ));
+        $this->assertTrue($DB->record_exists(
+            'notificationsagent_context',
+            ['ruleid' => $template, 'contextid' => CONTEXT_COURSE, 'objectid' => $this->courseb->id]
+        ));
+        $this->assertTrue($DB->record_exists(
+            'notificationsagent_context',
+            ['ruleid' => $template, 'contextid' => CONTEXT_COURSE, 'objectid' => SITEID]
+        ));
+    }
+
+    /**
+     * One row of each table that names a rule, beside its own assignment row.
+     *
+     * @param int $ruleid Rule id.
+     * @param int $courseid Course id.
+     * @return array Table name => [field, value] the row is found by.
+     */
+    private function create_rule_children(int $ruleid, int $courseid): array {
+        global $DB;
+
+        $userid = (int) $this->student->id;
+        $conditionid = $DB->insert_record('notificationsagent_condition', [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'type' => 'condition',
+            'pluginname' => 'sessionstart',
+            'parameters' => '{"time":86400}',
+            'cmid' => 0,
+        ]);
+        $actionid = $DB->insert_record('notificationsagent_action', [
+            'ruleid' => $ruleid,
+            'pluginname' => 'messageagent',
+            'type' => 'action',
+            'parameters' => '{"title":"T","message":"M"}',
+        ]);
+        $DB->insert_record('notificationsagent_triggers', [
+            'ruleid' => $ruleid,
+            'conditionid' => $conditionid,
+            'courseid' => $courseid,
+            'userid' => $userid,
+            'startdate' => 1700000000,
+        ]);
+        $DB->insert_record('notificationsagent_launched', [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'userid' => $userid,
+            'timesfired' => 1,
+            'timecreated' => 1700000000,
+            'timemodified' => 1700000000,
+        ]);
+        $DB->insert_record('notificationsagent_report', [
+            'ruleid' => $ruleid,
+            'userid' => $userid,
+            'courseid' => $courseid,
+            'actionid' => $actionid,
+            'actiondetail' => '{}',
+            'timestamp' => 1700000000,
+        ]);
+        $DB->insert_record('notificationsagent_cache', [
+            'conditionid' => $conditionid,
+            'pluginname' => 'sessionstart',
+            'courseid' => $courseid,
+            'userid' => $userid,
+            'startdate' => 1700000000,
+        ]);
+
+        return [
+            'notificationsagent_condition' => ['ruleid', $ruleid],
+            'notificationsagent_action' => ['ruleid', $ruleid],
+            'notificationsagent_context' => ['ruleid', $ruleid],
+            'notificationsagent_triggers' => ['ruleid', $ruleid],
+            'notificationsagent_launched' => ['ruleid', $ruleid],
+            'notificationsagent_report' => ['ruleid', $ruleid],
+            'notificationsagent_cache' => ['conditionid', $conditionid],
+        ];
+    }
+
+    /**
+     * How many rows of each table still name a rule.
+     *
+     * @param array $children What {@see self::create_rule_children()} returned.
+     * @return array Table name => count.
+     */
+    private function count_rule_children(array $children): array {
+        global $DB;
+
+        $counts = [];
+        foreach ($children as $table => [$field, $value]) {
+            $counts[$table] = $DB->count_records($table, [$field => $value]);
+        }
+
+        return $counts;
+    }
+
+    /**
+     * D3: update_rule_status refuses a student of the course; the owner pauses the rule.
+     */
+    public function test_update_rule_status_refuses_non_owner(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
+
+        $this->setUser($this->student);
+        $args = ['ruleid' => $ruleid, 'status' => true];
+        $this->assertSame('nopermissions', $this->warning($this->call('update_rule_status', $args)));
+        $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]));
+
+        $this->setUser($this->teacher);
+        $this->assertNull($this->warning($this->call('update_rule_status', $args)));
+        $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]));
+    }
+
+    /**
+     * D3: update_rule_share refuses a teacher of another course, who holds updateruleshare there.
+     */
+    public function test_update_rule_share_refuses_teacher_of_another_course(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $DB->set_field('notificationsagent_rule', 'shared', rule::UNSHARED_RULE, ['id' => $ruleid]);
+
+        $this->setUser($this->teacherb);
+        $this->assertTrue(has_capability('local/notificationsagent:updateruleshare', context_course::instance($this->courseb->id)));
+        $response = $this->call('update_rule_share', ['ruleid' => $ruleid, 'status' => false]);
+        $this->assertSame('nopermissions', $this->warning($response));
+        $this->assertEquals(rule::UNSHARED_RULE, $DB->get_field('notificationsagent_rule', 'shared', ['id' => $ruleid]));
+
+        $this->setUser($this->teacher);
+        $this->assertNull($this->warning($this->call('update_rule_share', ['ruleid' => $ruleid, 'status' => false])));
+        $this->assertEquals(rule::SHARED_RULE, $DB->get_field('notificationsagent_rule', 'shared', ['id' => $ruleid]));
+    }
+
+    /**
+     * D3: share_rule_all and unshare_rule_all review only a rule its owner offered, even for the administrator.
+     */
+    public function test_share_review_refuses_a_rule_not_offered(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $DB->set_field('notificationsagent_rule', 'shared', rule::UNSHARED_RULE, ['id' => $ruleid]);
+        $count = $DB->count_records('notificationsagent_rule');
+
+        $this->setAdminUser();
+        $this->assertSame('nopermissions', $this->warning($this->call('share_rule_all', ['ruleid' => $ruleid])));
+        $this->assertSame('nopermissions', $this->warning($this->call('unshare_rule_all', ['ruleid' => $ruleid])));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+        $this->assertEquals(rule::UNSHARED_RULE, $DB->get_field('notificationsagent_rule', 'shared', ['id' => $ruleid]));
+
+        $DB->set_field('notificationsagent_rule', 'shared', rule::SHARED_RULE, ['id' => $ruleid]);
+        $this->assertNull($this->warning($this->call('share_rule_all', ['ruleid' => $ruleid])));
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+        $this->assertNull($this->warning($this->call('unshare_rule_all', ['ruleid' => $ruleid])));
+        $this->assertEquals(rule::UNSHARED_RULE, $DB->get_field('notificationsagent_rule', 'shared', ['id' => $ruleid]));
+    }
+
+    /**
+     * D3: check_rule_context and get_rule_assigned_contexts refuse a student reading a teacher's rule.
+     */
+    public function test_read_services_refuse_non_owner(): void {
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+
+        $this->setUser($this->student);
+        $this->assertSame('nopermissions', $this->warning($this->call('check_rule_context', ['ruleid' => $ruleid])));
+        $this->assertSame('nopermissions', $this->warning($this->call('get_rule_assigned_contexts', ['ruleid' => $ruleid])));
+
+        $this->setUser($this->teacher);
+        $this->assertNull($this->warning($this->call('check_rule_context', ['ruleid' => $ruleid])));
+        $this->setAdminUser();
+        $this->assertNull($this->warning($this->call('get_rule_assigned_contexts', ['ruleid' => $ruleid])));
+    }
+
+    /**
+     * D6: with "disable_user_use" on, the owner who cannot manage the course's rules is refused.
+     */
+    public function test_disable_user_use_refuses_student_owner(): void {
+        $this->setUser($this->student);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+
+        set_config('disable_user_use', 1, 'local_notificationsagent');
+        $this->assertSame('nopermissions', $this->warning($this->call('check_rule_context', ['ruleid' => $ruleid])));
+        $this->assertSame('nopermissions', $this->script_error('exportrule.php', [
+            'ruleid' => $ruleid,
+            'courseid' => $this->coursea->id,
+        ]));
+
+        set_config('disable_user_use', 0, 'local_notificationsagent');
+        $this->assertNull($this->warning($this->call('check_rule_context', ['ruleid' => $ruleid])));
+    }
+
+    /**
+     * D13: assigning a template asks assignrule in every category added, not only in the rule's course.
+     */
+    public function test_set_rule_assigned_contexts_asks_each_target(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $categorya = $generator->create_category();
+        $categoryb = $generator->create_category();
+        $delegate = $generator->create_user();
+        $roleid = create_role('Template manager', 'templatemanager', '');
+        assign_capability('local/notificationsagent:assignrule', CAP_ALLOW, $roleid, context_system::instance()->id);
+        role_assign($roleid, $delegate->id, context_course::instance(SITEID)->id);
+        role_assign($roleid, $delegate->id, context_coursecat::instance($categorya->id)->id);
+
+        $this->setUser($delegate);
+        $ruleid = $this->create_rule(SITEID, rule::TEMPLATE_TYPE);
+        $this->assertTrue(has_capability('local/notificationsagent:assignrule', context_course::instance(SITEID)));
+
+        $args = ['ruleid' => $ruleid, 'categories' => [$categoryb->id], 'courses' => [], 'forced' => 0];
+        $this->assertSame('nopermissions', $this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $categoryrow = ['ruleid' => $ruleid, 'contextid' => CONTEXT_COURSECAT];
+        $this->assertFalse($DB->record_exists('notificationsagent_context', $categoryrow));
+
+        $args['categories'] = [$categorya->id];
+        $this->assertNull($this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $this->assertTrue($DB->record_exists(
+            'notificationsagent_context',
+            ['ruleid' => $ruleid, 'contextid' => CONTEXT_COURSECAT, 'objectid' => $categorya->id]
+        ));
+    }
+
+    /**
+     * p2-11: manage_sessions writes only its own preference, and only for a course rule manager.
+     */
+    public function test_manage_sessions_writes_only_its_preference(): void {
+        $this->setUser($this->teacher);
+
+        $response = $this->call('manage_sessions', [
+            'sessionname' => 'auth_forcepasswordchange',
+            'orderid' => 3,
+            'courseid' => $this->coursea->id,
+        ]);
+        $this->assertTrue($response['error']);
+        $this->assertNull(get_user_preferences('auth_forcepasswordchange', null, $this->teacher->id));
+        $this->assertNull(get_user_preferences('orderid', null, $this->teacher->id));
+
+        $response = $this->call('manage_sessions', ['sessionname' => 'orderid', 'orderid' => 3, 'courseid' => $this->coursea->id]);
+        $this->assertFalse($response['error']);
+        $this->assertEquals(3, get_user_preferences('orderid', null, $this->teacher->id));
+    }
+
+    /**
+     * D4: exportrule.php reads a rule in its own course only; a missing rule reads like a forbidden one.
+     */
+    public function test_exportrule_binds_the_rule_to_the_course(): void {
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id, rule::RULE_TYPE, 'Exported rule');
+
+        $this->setUser($this->teacherb);
+        $this->assertTrue(has_capability('local/notificationsagent:exportrule', context_course::instance($this->courseb->id)));
+        $this->assertSame('nopermissions', $this->script_error('exportrule.php', [
+            'ruleid' => $ruleid,
+            'courseid' => $this->courseb->id,
+        ]));
+        $this->assertSame('nopermissions', $this->script_error('exportrule.php', [
+            'ruleid' => $ruleid + 1000,
+            'courseid' => $this->courseb->id,
+        ]));
+
+        $this->setUser($this->teacher);
+        $output = $this->run_script('exportrule.php', ['ruleid' => $ruleid, 'courseid' => $this->coursea->id]);
+        $this->assertStringContainsString('Exported rule', $output);
+    }
+
+    /**
+     * D1: editrule.php refuses "add" with a rule id and an edit by a non-owner; the owner edits.
+     */
+    public function test_editrule_refuses_add_with_ruleid_and_non_owner_edit(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id, rule::RULE_TYPE, 'Teacher rule');
+
+        $this->setUser($this->student);
+        $this->assertTrue(has_capability('local/notificationsagent:editrule', context_course::instance($this->coursea->id)));
+        foreach (['add', 'edit'] as $action) {
+            $this->assertSame('nopermissions', $this->script_error('editrule.php', [
+                'courseid' => $this->coursea->id,
+                'action' => $action,
+                'ruleid' => $ruleid,
+            ]), $action);
+        }
+        $this->assertSame('Teacher rule', $DB->get_field('notificationsagent_rule', 'name', ['id' => $ruleid]));
+
+        $this->setUser($this->teacher);
+        $output = $this->run_script('editrule.php', [
+            'courseid' => $this->coursea->id,
+            'action' => 'edit',
+            'ruleid' => $ruleid,
+        ]);
+        $this->assertStringContainsString('Teacher rule', $output);
+    }
+
+    /**
+     * D7: importrule.php asks the session key; the import is owned by the importer and is never a template in a course.
+     */
+    public function test_importrule_asks_sesskey_and_decides_owner_and_type(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $payload = $this->import_payload(
+            [
+                '1_messageagent_title' => 'Hello',
+                '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+            ],
+            ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $payload['type'] = (string) rule::TEMPLATE_TYPE;
+        $payload['createdby'] = (string) $this->teacherb->id;
+        $file = make_request_directory() . '/rule.json';
+        file_put_contents($file, json_encode($payload));
+        $_FILES['userfile'] = ['name' => 'rule.json', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => filesize($file)];
+        $count = $DB->count_records('notificationsagent_rule');
+
+        $this->assertSame('invalidsesskey', $this->script_error('importrule.php', [
+            'courseid' => $this->coursea->id,
+            'sesskey' => 'forged',
+        ]));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        $this->setUser($this->student);
+        $this->assertSame('nopermissions', $this->script_error('importrule.php', [
+            'courseid' => $this->coursea->id,
+            'sesskey' => sesskey(),
+        ]));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        $this->setUser($this->teacher);
+        $this->assertSame('redirecterrordetected', $this->script_error('importrule.php', [
+            'courseid' => $this->coursea->id,
+            'sesskey' => sesskey(),
+        ]));
+        unset($_FILES['userfile']);
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+        $records = $DB->get_records('notificationsagent_rule', null, 'id DESC', '*', 0, 1);
+        $record = reset($records);
+        $this->assertSame('Imported', $record->name);
+        $this->assertEquals($this->teacher->id, $record->createdby);
+        $this->assertEquals(rule::RULE_TYPE, $record->template);
+    }
+
+    /**
+     * D2: a save may not update an element of another rule through its id.
+     */
+    public function test_import_refuses_element_of_another_rule(): void {
+        global $DB;
+
+        $this->setUser($this->teacherb);
+        $otherrule = $this->create_rule((int) $this->courseb->id);
+        $otheraction = $DB->insert_record('notificationsagent_action', [
+            'ruleid' => $otherrule,
+            'pluginname' => 'messageagent',
+            'type' => 'action',
+            'parameters' => '{"title":"B","message":"Original"}',
+        ]);
+
+        $this->setUser($this->teacher);
+        $fields = [
+            $otheraction . '_messageagent_title' => 'Hijacked',
+            $otheraction . '_messageagent_message' => ['text' => 'Hijacked', 'format' => FORMAT_HTML],
+        ];
+        $count = $DB->count_records('notificationsagent_rule');
+        $forged = $this->import_payload(
+            $fields,
+            [$otheraction => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_UPDATE]]
+        );
+        $this->assertSame('invalidruleelement', $this->import_error($forged, (int) $this->coursea->id));
+        $this->assertSame(
+            '{"title":"B","message":"Original"}',
+            $DB->get_field('notificationsagent_action', 'parameters', ['id' => $otheraction])
+        );
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        $accepted = $this->import_payload(
+            $fields,
+            [$otheraction => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $this->assertNull($this->import_error($accepted, (int) $this->coursea->id));
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * D5: a save asks the subplugin's capability; a non-editing teacher may import, not add a message action.
+     */
+    public function test_import_asks_the_subplugin_capability(): void {
+        global $DB;
+
+        $payload = $this->import_payload(
+            [
+                '1_messageagent_title' => 'Hello',
+                '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+            ],
+            ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $count = $DB->count_records('notificationsagent_rule');
+
+        $this->setUser($this->assistant);
+        $this->assertTrue(has_capability('local/notificationsagent:importrule', context_course::instance($this->coursea->id)));
+        $this->assertSame('invalidruleelement', $this->import_error($payload, (int) $this->coursea->id));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        $this->setUser($this->teacher);
+        $this->assertNull($this->import_error($payload, (int) $this->coursea->id));
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * D5: a save asks the picker's scope; a forum of another course is refused.
+     */
+    public function test_import_refuses_forum_of_another_course(): void {
+        global $DB;
+
+        $forumgenerator = $this->getDataGenerator()->get_plugin_generator('mod_forum');
+        $foreign = $forumgenerator->create_instance(['course' => $this->courseb->id]);
+        $own = $forumgenerator->create_instance(['course' => $this->coursea->id]);
+        $json = ['1' => ['pluginname' => 'forummessage', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]];
+        $fields = [
+            '1_forummessage_title' => 'Post',
+            '1_forummessage_message' => ['text' => 'Body', 'format' => FORMAT_HTML],
+        ];
+        $count = $DB->count_records('notificationsagent_rule');
+
+        $this->setUser($this->teacher);
+        $forged = $this->import_payload($fields + ['1_forummessage_cmid' => (string) $foreign->cmid], $json);
+        $this->assertSame('invalidruleelement', $this->import_error($forged, (int) $this->coursea->id));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        $accepted = $this->import_payload($fields + ['1_forummessage_cmid' => (string) $own->cmid], $json);
+        $this->assertNull($this->import_error($accepted, (int) $this->coursea->id));
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * D5: an action runs only while the rule's owner holds its capability in the course.
+     */
+    public function test_forummessage_runs_with_the_owner_capability(): void {
+        global $DB;
+
+        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+            'course' => $this->coursea->id,
+        ]);
+        $params = json_encode(['title' => 'Post', 'message' => 'Body', 'cmid' => $forum->cmid]);
+        $coursecontext = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('notificationsaction/forummessage:forummessage', $coursecontext, $this->student));
+
+        $results = [];
+        foreach (['student' => $this->student, 'teacher' => $this->teacher] as $label => $owner) {
+            $this->setUser($owner);
+            $rule = rule::create_instance($this->create_rule((int) $this->coursea->id));
+            $this->setAdminUser();
+            $context = new evaluationcontext();
+            $context->set_rule($rule);
+            $context->set_courseid($this->coursea->id);
+            $context->set_userid($this->student->id);
+            $context->set_params($params);
+            $context->set_usertimesfired(1);
+            $subplugin = new forummessage($rule->to_record());
+            $subplugin->set_id(1);
+            $results[$label] = $subplugin->execute_action($context, $params);
+            $results[$label . 'posts'] = $DB->count_records('forum_discussions', ['forum' => $forum->id]);
+        }
+
+        $this->assertFalse($results['student']);
+        $this->assertSame(0, $results['studentposts']);
+        $this->assertNotEmpty($results['teacher']);
+        $this->assertSame(1, $results['teacherposts']);
+    }
+
+    /**
+     * D11: the report prints a rule title and an owner's name escaped.
+     */
+    public function test_report_escapes_rule_title_and_user_name(): void {
+        global $DB, $PAGE;
+
+        $owner = $this->getDataGenerator()->create_and_enrol($this->coursea, 'student');
+        // A name an authentication plugin or an upload wrote without the form's cleaning.
+        $DB->set_field('user', 'firstname', '<b>Bold</b>', ['id' => $owner->id]);
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id, rule::RULE_TYPE, '<script>alert(1)</script> & co');
+        $actionid = $DB->insert_record('notificationsagent_action', [
+            'ruleid' => $ruleid,
+            'pluginname' => 'messageagent',
+            'type' => 'action',
+            'parameters' => '{}',
+        ]);
+        $DB->insert_record('notificationsagent_report', [
+            'ruleid' => $ruleid,
+            'userid' => $owner->id,
+            'courseid' => $this->coursea->id,
+            'actionid' => $actionid,
+            'actiondetail' => '{}',
+            'timestamp' => 1700000000,
+        ]);
+
+        $this->setAdminUser();
+        $report = system_report_factory::create(rules::class, context_system::instance());
+        $reportid = $report->get_report_persistent()->get('id');
+        user_filter_manager::reset($reportid);
+        $PAGE->set_url('/');
+        $table = system_report_table::create($reportid, []);
+        $table->guess_base_url();
+        $table->setup();
+        $table->query_db(0, false);
+        $printed = '';
+        foreach ($table->rawdata as $record) {
+            // Only the table's columns are printed; format_row() also returns the row's raw fields.
+            $printed .= implode(' ', array_map('strval', array_intersect_key($table->format_row($record), $table->columns)));
+        }
+        $table->close_recordset();
+
+        $this->assertStringContainsString('alert(1)', $printed);
+        $this->assertStringNotContainsString('<script', $printed);
+        $this->assertStringContainsString('&lt;b&gt;Bold', $printed);
+        $this->assertStringNotContainsString('<b>Bold', $printed);
+    }
+
+    /**
+     * p2-13, p3-8, p7-3: a placeholder value with quotes keeps the parameters valid JSON and is expanded once.
+     */
+    public function test_replace_placeholders_keeps_json_valid(): void {
+        $name = 'Ana "Q" \\ {Course_FullName}';
+        $user = $this->getDataGenerator()->create_and_enrol($this->coursea, 'student', ['firstname' => $name]);
+        $this->setUser($this->teacher);
+        $rule = rule::create_instance($this->create_rule((int) $this->coursea->id));
+        $context = new evaluationcontext();
+        $context->set_rule($rule);
+        $context->set_courseid($this->coursea->id);
+        $context->set_userid($user->id);
+
+        $parameters = json_encode(['title' => 'Hi {User_FirstName}', 'message' => 'In {Course_FullName}']);
+        $replaced = $rule->replace_placeholders($context, $parameters);
+
+        // The name keeps its quotes and backslash, and a placeholder inside it is not expanded again.
+        $this->assertSame(
+            ['title' => 'Hi ' . $name, 'message' => 'In ' . $this->coursea->fullname],
+            json_decode($replaced, true)
+        );
+        $unchanged = json_encode(['title' => 'No placeholder']);
+        $this->assertSame($unchanged, $rule->replace_placeholders($context, $unchanged));
+    }
+
+    /**
+     * r3: a teacher may not manage a rule assigned to their course's category whose creator teaches only a
+     * sibling course of it; the course's list does not show it to them either.
+     */
+    public function test_manage_refuses_a_category_rule_of_a_sibling_course(): void {
+        global $DB;
+
+        $this->assertEquals($this->coursea->category, $this->courseb->category);
+        $this->setUser($this->teacherb);
+        $ruleid = $this->create_rule((int) $this->courseb->id, rule::RULE_TYPE, 'Sibling rule');
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $ruleid,
+            'contextid' => CONTEXT_COURSECAT,
+            'objectid' => $this->coursea->category,
+        ]);
+
+        $this->setUser($this->teacher);
+        $contexta = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $contexta));
+        $params = ['courseid' => $this->coursea->id, 'action' => 'edit', 'ruleid' => $ruleid];
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $params));
+        $this->assertEquals($this->teacherb->id, $DB->get_field('notificationsagent_rule', 'createdby', ['id' => $ruleid]));
+
+        // Control: assigned to course A, where its creator teaches too, it is a rule of the course's list.
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $ruleid,
+            'contextid' => CONTEXT_COURSE,
+            'objectid' => $this->coursea->id,
+        ]);
+        $this->getDataGenerator()->enrol_user($this->teacherb->id, $this->coursea->id, 'editingteacher');
+        $this->assertStringContainsString('Sibling rule', $this->run_script('editrule.php', $params));
+    }
+
+    /**
+     * r4: an action runs for an owner whose role outlives a suspended enrolment only while the enrolment
+     * is active; a manager of the category runs it without one.
+     */
+    public function test_action_needs_the_owner_active_in_the_course(): void {
+        global $DB;
+
+        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+            'course' => $this->coursea->id,
+        ]);
+        $coursecontext = context_course::instance($this->coursea->id);
+        $this->setUser($this->teacher);
+        $rule = rule::create_instance($this->create_rule((int) $this->coursea->id));
+        $this->setAdminUser();
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_SUSPENDED, ['userid' => $this->teacher->id]);
+        $this->assertTrue(has_capability('notificationsaction/forummessage:forummessage', $coursecontext, $this->teacher));
+        $this->assertTrue(has_capability('mod/forum:startdiscussion', $coursecontext, $this->teacher));
+        $this->assertFalse(is_enrolled($coursecontext, $this->teacher, '', true));
+        $this->assertFalse($this->run_forummessage($rule, (int) $forum->cmid));
+        $this->assertSame(0, $DB->count_records('forum_discussions', ['forum' => $forum->id]));
+
+        // Control: reactivated, the same owner's action runs.
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $this->teacher->id]);
+        $this->assertNotEmpty($this->run_forummessage($rule, (int) $forum->cmid));
+        $this->assertSame(1, $DB->count_records('forum_discussions', ['forum' => $forum->id]));
+
+        // A manager of the category holds the right above the course and is enrolled nowhere.
+        $manager = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->role_assign('manager', $manager->id, context_coursecat::instance($this->coursea->category));
+        $this->setUser($manager);
+        $managerrule = rule::create_instance($this->create_rule((int) $this->coursea->id));
+        $this->setAdminUser();
+        $this->assertFalse(is_enrolled($coursecontext, $manager));
+        $this->assertNotEmpty($this->run_forummessage($managerrule, (int) $forum->cmid));
+        $this->assertSame(2, $DB->count_records('forum_discussions', ['forum' => $forum->id]));
+    }
+
+    /**
+     * r4: a forum action asks the owner's rights in the forum, where an override may take them away.
+     */
+    public function test_forum_action_asks_the_forum_overrides(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_forum');
+        $closed = $generator->create_instance(['course' => $this->coursea->id]);
+        $open = $generator->create_instance(['course' => $this->coursea->id]);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('mod/forum:startdiscussion', CAP_PROHIBIT, $roleid, \context_module::instance($closed->cmid));
+        $this->setUser($this->teacher);
+        $rule = rule::create_instance($this->create_rule((int) $this->coursea->id));
+        $this->setAdminUser();
+
+        $contexta = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('mod/forum:startdiscussion', $contexta, $this->teacher));
+        $this->assertFalse($this->run_forummessage($rule, (int) $closed->cmid));
+        $this->assertSame(0, $DB->count_records('forum_discussions', ['forum' => $closed->id]));
+
+        // Control: the same owner posts in a forum without the override.
+        $this->assertNotEmpty($this->run_forummessage($rule, (int) $open->cmid));
+        $this->assertSame(1, $DB->count_records('forum_discussions', ['forum' => $open->id]));
+    }
+
+    /**
+     * Runs a forum message action of a rule in course A for the student, as the engine does.
+     *
+     * @param rule $rule The rule, whose owner the action runs as.
+     * @param int $cmid The forum's course module id.
+     * @return mixed What execute_action() returns.
+     */
+    private function run_forummessage(rule $rule, int $cmid) {
+        $params = json_encode(['title' => 'Post', 'message' => 'Body', 'cmid' => $cmid]);
+        $context = new evaluationcontext();
+        $context->set_rule($rule);
+        $context->set_courseid($this->coursea->id);
+        $context->set_userid($this->student->id);
+        $context->set_params($params);
+        $context->set_usertimesfired(1);
+        $subplugin = new forummessage($rule->to_record());
+        $subplugin->set_id(1);
+
+        return $subplugin->execute_action($context, $params);
+    }
+
+    /**
+     * r7: a save runs the availability tree's validation; one naming a quiz of another course is refused.
+     */
+    public function test_import_refuses_availability_of_another_course(): void {
+        global $DB;
+
+        $payload = $this->import_payload(
+            [
+                '1_messageagent_title' => 'Hello',
+                '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+            ],
+            ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $count = $DB->count_records('notificationsagent_rule');
+
+        $this->setUser($this->teacherb);
+        $this->assertSame('invalidruleelement', $this->import_error($payload, (int) $this->courseb->id));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        // Control: the course whose quiz the tree names accepts the same file.
+        $this->setUser($this->teacher);
+        $this->assertNull($this->import_error($payload, (int) $this->coursea->id));
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * r8: the owner of a rule whose account was deleted is shown as a deleted user, not by name.
+     */
+    public function test_owner_of_a_deleted_account_is_not_named(): void {
+        $owner = $this->getDataGenerator()->create_and_enrol($this->coursea, 'editingteacher', [
+            'firstname' => 'Visible',
+            'lastname' => 'Owner',
+        ]);
+        $this->setUser($owner);
+        $rule = rule::create_instance($this->create_rule((int) $this->coursea->id));
+        $this->setAdminUser();
+        $this->assertSame(fullname($owner), $rule->get_owner());
+
+        delete_user($owner);
+        $this->assertSame(get_string('deletedowner', 'local_notificationsagent'), $rule->get_owner());
+    }
+}
