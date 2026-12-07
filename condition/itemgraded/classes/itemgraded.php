@@ -125,6 +125,7 @@ class itemgraded extends notificationconditionplugin {
      * @return bool
      */
     private static function is_grade_visible_to(\stdClass $item, \stdClass $grade, int $courseid, int $userid): bool {
+        // Core folds the item's hidden state into the grade's (grade_grade::is_hidden()), so the item test is a floor.
         if (empty($item->hidden) && empty($grade->hidden)) {
             return true;
         }
@@ -176,7 +177,7 @@ class itemgraded extends notificationconditionplugin {
             $this->get_name_ui(self::UI_GRADE),
             '',
             [
-                        'class' => 'mr-2', 'size' => '7',
+                        'class' => 'me-2', 'size' => '7',
                         'placeholder' => get_string('condition_grade', 'local_notificationsagent'),
                 ]
         );
@@ -205,6 +206,10 @@ class itemgraded extends notificationconditionplugin {
                 $item->iteminstance,
                 $courseid
             );
+            // A grade item can outlive its module (a deletion in progress, a broken course): nothing to pick.
+            if (!$cm) {
+                continue;
+            }
             $listactivities[$cm->id] = format_string($item->get_name(true));
         }
 

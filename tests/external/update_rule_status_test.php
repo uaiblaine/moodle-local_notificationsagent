@@ -173,7 +173,7 @@ final class update_rule_status_test extends \advanced_testcase {
             $this->assertEquals("Course or activity not accessible. (Not enrolled)", $e->getMessage());
         }
 
-        if ($user == 2) {
+        if ($user == 2 && $expected === '') {
             $this->assertEmpty($result['warnings']);
         } else if ((isset($result['warnings'][0]['warningcode']))) {
             $this->assertEquals($expected, $result['warnings'][0]['warningcode']);
@@ -188,7 +188,8 @@ final class update_rule_status_test extends \advanced_testcase {
     public static function dataprovider(): array {
         return [
                 'No instance' => [1, 0, 'nopermissions', rule::RESUME_RULE],
-                'Permissions resume' => [2, 1, '', rule::RESUME_RULE],
+                // The fixture's condition names no subplugin, so a resume is refused and a pause is not.
+                'Permissions resume' => [2, 1, 'invalidruleelement', rule::RESUME_RULE],
                 'Permissions pause' => [2, 1, '', rule::PAUSE_RULE],
                 'No Permissions' => [0, 1, 'nopermissions', rule::RESUME_RULE],
         ];

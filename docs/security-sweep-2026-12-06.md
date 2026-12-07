@@ -615,3 +615,58 @@ per blocking finding). The restore route was the door the first round's fixes ne
 - r7 availability JSON skipped the element checks: fixed, the save runs the `ac` validation.
 - r8 deleted owner printed by name: fixed in `rule::get_owner()`.
 
+
+## Comment-audit findings and test gaps
+
+Five defects the comment audit found in the fixes, and the guards that had no test of their own. Gates
+are in `mutations/gates.conf` (tags in brackets).
+
+- A1 the cron ran the later rows of a rule it had just paused or dropped in the same batch: fixed, a
+  contained rule (or rule and course, when the trigger was only dropped) is skipped for the rest of the run
+  (`test_a_contained_rule_is_skipped_for_the_rest_of_the_run`) [A1_cron_runs_contained_rule_again].
+- A2 resuming a paused rule skipped the element checks a save makes, so a rule a restore had paused, or
+  one whose subplugin was disabled, ran again: fixed, `update_rule_status` asks
+  `rule::require_resume_allowed()`, which runs `restore_verdict()` as the user resuming; pausing asks
+  nothing. The other doors that write a status are the restore (paused unless the verdict accepts it) and
+  the editor (never writes one). `share_rule_all` writes no status of an existing rule: it copies the
+  offered rule's elements into a new site template owned by the reviewer (`shareruleall`), which runs only
+  once assigned. The copy does not re-check those elements; noted, not changed in this round
+  (`test_update_rule_status_refuses_to_resume_a_rule_failing_the_element_checks`,
+  `test_update_rule_status_refuses_to_resume_stored_elements_the_form_never_writes`)
+  [A2_resume_door_skips_element_check, A2_resume_accepts_any_verdict, B_verdict_*].
+- A3 the rule editor's tabs used the Bootstrap 4 `data-toggle`: fixed in the template and the YUI module
+  (`a[data-bs-toggle="tab"]`), with the other Bootstrap 4 attributes and classes of `templates/` and
+  `amd/src/`.
+- A4 `itemgraded` listed a grade item whose module is missing (an option with an empty value and a PHP
+  warning): fixed (`test_getui_skips_a_grade_item_without_its_module`) [A4_getui_keeps_orphan_grade_item].
+- A5 the import took `timesfired > 1` without a runtime, which the form refuses: fixed, both ask
+  `rule::runtime_missing()` (`test_import_requires_a_runtime_for_repeated_firing`)
+  [A5_import_skips_runtime_check, A5_runtime_missing_never]. The restore's rule of no course gets its own
+  log line (`test_restore_drops_a_rule_assigned_to_no_course`) [A5_restore_keeps_unassigned_rule].
+
+Test gaps, each now with a test through its door and a control in the same method, or decided:
+
+| Guard | Status | Test | Gate |
+|---|---|---|---|
+| `allows()`: `in_course_scope` | tested | `test_exportrule_refuses_a_manager_of_another_course` | B_allows_skips_course_scope |
+| `allows()`: `EFFECT_SHARE` | tested | `test_update_rule_share_refuses_a_co_teacher_of_the_course` | B_share_effect_allows_course_staff |
+| `require_manage_allowed()`: door capability | tested | `test_update_rule_status_asks_the_door_capability_of_the_owner` | B_manage_skips_door_capability |
+| `require_create_allowed()`: createrule, template on the site only, use setting | tested | `test_editrule_add_asks_createrule`, `test_editrule_add_refuses_a_template_in_a_course`, `test_editrule_add_asks_the_use_setting`, `test_importrule_asks_createrule` | B_create_* , B_import_rule_skips_create_check |
+| Import modal `check_access_for_dynamic_submission()` | tested | `test_import_form_asks_use_capability_and_enrolment` | B_import_form_* |
+| `require_elements_allowed()`: enabled, JSON shape, edit action | tested | `test_import_refuses_element_maps_the_form_never_posts` | B_elements_* |
+| `require_elements_allowed()`: `ac::NAME` rejection | decided redundant, removed | ac's `check_capability()` is false for everybody | - |
+| `restore_verdict()`: enabled, type, complementary flag | tested through resume | the two A2 tests | B_verdict_* |
+| Restore: student rule without manageallrule | tested | `test_restore_with_users_skips_a_student_rule_for_a_restorer_without_manageallrule` | B_restore_student_rule_given |
+| Restore: front page with managesiterule | tested | `test_frontpage_restore_keeps_assignments_for_a_site_rule_manager_only` | B_restore_site_assignments_for_anybody |
+| Restore: same-course guards on history | tested | `test_restore_into_another_course_brings_no_history`, `test_restore_deleting_detaches_shared_rules_from_the_course_only` | B_restore_launched_other_course, B_restore_report_other_course |
+| Restore: `get_restored_userid()` without users | decided redundant with core, kept as a floor: core maps users only when the restore brings them (`restore_load_included_users`, `restore_process_included_users`), so without users every lookup is 0 already | - | - |
+| D11 import title `clean_param` | tested | `test_import_cleans_the_decoded_title` | D11_import_title_not_cleaned |
+| Privacy: system-context users | tested | `test_users_in_the_system_context_are_creators_of_unassigned_rules` | B_privacy_system_users_dropped |
+| Privacy: `userid > 0` | tested | `test_generic_rows_name_nobody_in_the_course` | B_privacy_generic_rows_named |
+| `observer::course_deleted` | tested through `delete_course()` | `test_course_deletion_through_core_detaches_its_rules` | B_observer_course_deleted_dropped |
+| `rule_eraser::detach_context()` COURSE_ROWS delete | decided needed | a restore that deletes contents and a per-creator erasure leave those rows | D10_* |
+| `owner_may_execute()` at six action doors | tested | `tests/action_owner_test.php` | B_owner_* |
+| addusergroup / removeusergroup run-time group course | tested | `test_*usergroup_refuses_a_group_of_another_course_at_run_time` | B_group_course_* |
+| forummessage's first `owner_may_execute()` | decided needed | it keeps a refused owner from creating the news forum: `test_forummessage_refused_owner_creates_no_news_forum` | B_owner_forummessage_first |
+| `disable_user_use` at index, assign, report, importrule, manage_sessions, set_rule_assigned_contexts | tested | `test_pages_ask_the_use_setting`, `test_importrule_asks_the_use_setting`, `test_manage_sessions_asks_the_use_setting`, `test_set_rule_assigned_contexts_asks_the_use_setting` | D6_* |
+| adminmanageplugins `require_admin()`, `require_sesskey()` | tested; adminlib's own `check_permissions()` removed as a copy of `require_admin()` | `test_adminmanageplugins_asks_admin_and_sesskey` | B_adminmanageplugins_* |

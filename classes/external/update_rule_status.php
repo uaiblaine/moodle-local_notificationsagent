@@ -105,6 +105,9 @@ class update_rule_status extends external_api {
                 'local/notificationsagent:updaterulestatus',
                 rule::EFFECT_MANAGE
             );
+            if (!$status) {
+                $instance->require_resume_allowed();
+            }
             $request = new \stdClass();
             $request->id = $instance->get_id();
             $request->status = $status ? rule::PAUSE_RULE : rule::RESUME_RULE;

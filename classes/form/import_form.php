@@ -69,10 +69,10 @@ class import_form extends dynamic_form {
      * create a rule in the course ({@see rule::require_create_allowed()}), the template flag comes
      * from their rights (a template on the site course only), the owner is the importer
      * (rule::create()), the rule has a non-empty title (the form's required rule), a firing count
-     * within the bounds editrule_form::validation() enforces and at least one action and one
-     * condition (or availability condition), and every condition and action goes through the checks
-     * of a save from the form (rule::save_form()). The form's runtime check for repeated firing is
-     * not repeated here. Shared by this form and importrule.php.
+     * within the bounds editrule_form::validation() enforces, a runtime when it fires more than once
+     * (rule::runtime_missing(), the form's own check), at least one action and one condition (or
+     * availability condition), and every condition and action goes through the checks of a save
+     * from the form (rule::save_form()). Shared by this form and importrule.php.
      *
      * @param array $data Decoded export.
      * @param int $courseid Course the rule is imported into.
@@ -83,7 +83,7 @@ class import_form extends dynamic_form {
         global $CFG;
 
         $context = \context_course::instance($courseid);
-        $type = $courseid === SITEID && (int) ($data['type'] ?? rule::RULE_TYPE) === rule::TEMPLATE_TYPE
+        $type = $courseid === (int) SITEID && (int) ($data['type'] ?? rule::RULE_TYPE) === rule::TEMPLATE_TYPE
             ? rule::TEMPLATE_TYPE
             : rule::RULE_TYPE;
         rule::require_create_allowed($context, $type);
@@ -107,6 +107,7 @@ class import_form extends dynamic_form {
             || !is_numeric($timesfired)
             || $timesfired < rule::MINIMUM_EXECUTION
             || $timesfired > rule::MAXIMUM_EXECUTION
+            || rule::runtime_missing($timesfired, $data['runtime_group'] ?? [])
             || empty($actions)
             || (empty($conditions) && !$hasac)
         ) {
@@ -210,7 +211,7 @@ class import_form extends dynamic_form {
         }
         // A role outlives a lapsed enrolment, so its capability is not enough: an active enrolment or
         // moodle/course:view is required, as require_login() requires on the pages.
-        if ((int) $context->instanceid !== SITEID && !is_enrolled($context, null, '', true) && !is_viewing($context)) {
+        if ((int) $context->instanceid !== (int) SITEID && !is_enrolled($context, null, '', true) && !is_viewing($context)) {
             throw new moodle_exception('importrulemissingcapability', 'local_notificationsagent');
         }
     }

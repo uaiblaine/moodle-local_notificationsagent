@@ -66,8 +66,14 @@ class notificationsagent_trigger_cron extends scheduled_task {
         // Rules in the interval  $timestarted and $tasklastrunttime.
         $triggers = notificationsagent::get_triggersbytimeinterval($timestarted, $tasklastrunttime);
 
+        // Rules contained earlier in this run: the batch was read before, so their later rows are still in it.
+        $contained = [];
         // Evalutate rules.
         foreach ($triggers as $trigger) {
+            if (isset($contained[$trigger->ruleid]) || isset($contained[$trigger->ruleid . '/' . $trigger->courseid])) {
+                $cronlastrun = $trigger->startdate;
+                continue;
+            }
             try {
                 notificationsagent_engine::notificationsagent_engine_evaluate_rule(
                     [$trigger->ruleid],
@@ -82,7 +88,7 @@ class notificationsagent_trigger_cron extends scheduled_task {
                     // Run inside a caller's transaction, nothing can be undone for this trigger alone.
                     throw $e;
                 }
-                $this->contain_failure($trigger, $e);
+                $contained[$this->contain_failure($trigger, $e)] = true;
             }
             $cronlastrun = $trigger->startdate;
         }
@@ -104,26 +110,34 @@ class notificationsagent_trigger_cron extends scheduled_task {
      * goes on past it. A failure of the write itself (the database is gone) ends the run, so an outage
      * pauses nothing.
      *
+     * The batch {@see self::execute()} runs was read before the first failure, so it still holds the rule's later
+     * rows; the key returned names what they are skipped by for the rest of the run, so the rule fails and its owner
+     * is told once.
+     *
      * @param \stdClass $trigger Trigger row that failed
      * @param \Throwable $e What the engine threw
-     * @return void
+     * @return string The rule id for a paused rule, else rule id and course id
      */
-    private function contain_failure(\stdClass $trigger, \Throwable $e): void {
+    private function contain_failure(\stdClass $trigger, \Throwable $e): string {
         global $DB;
 
         if (broken_rule::is_single_course_rule((int) $trigger->ruleid, (int) $trigger->courseid)) {
             mtrace('Rule ' . $trigger->ruleid . ' failed in course ' . $trigger->courseid . ': ' . $e->getMessage()
                 . '; the rule was paused.');
             broken_rule::pause((int) $trigger->ruleid);
+            $key = (string) $trigger->ruleid;
         } else {
             mtrace('Rule ' . $trigger->ruleid . ' failed in course ' . $trigger->courseid . ': ' . $e->getMessage()
                 . '; its trigger was dropped and the rule keeps running in its other courses.');
             $DB->delete_records('notificationsagent_triggers', ['id' => $trigger->id]);
+            $key = $trigger->ruleid . '/' . $trigger->courseid;
         }
         try {
             helper::broken_rule_notify((int) $trigger->courseid, (int) $trigger->ruleid);
         } catch (\Throwable $notifyerror) {
             mtrace('Rule ' . $trigger->ruleid . ': the owner could not be notified: ' . $notifyerror->getMessage());
         }
+
+        return $key;
     }
 }

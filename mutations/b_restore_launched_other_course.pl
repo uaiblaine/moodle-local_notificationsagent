@@ -1,0 +1,2 @@
+# Firing counts are restored into another course.
+s~if \(\$this->task->get_old_courseid\(\) == \$this->task->get_courseid\(\)\) \{(\s*\$ruleid = \$this->get_restored_ruleid\(\$data\[.ruleid.\]\);\s*\$userid = \$this->get_restored_userid\(\(int\) \$data\[.userid.\]\);\s*if \(empty\(\$ruleid\) \|\| empty\(\$userid\)\) \{\s*return;\s*\}\s*\$record = new \\stdClass\(\);\s*\$record->ruleid = \$ruleid;\s*\$record->courseid)~if (true) {${1}~;

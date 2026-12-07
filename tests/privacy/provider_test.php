@@ -39,6 +39,7 @@ use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
+use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -513,6 +514,77 @@ final class provider_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('notificationsagent_action', ['ruleid' => $orphan->ruleid]));
         // Control: the rule still assigned to a course belongs to that course's context and stays.
         $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $assigned->ruleid]));
+    }
+
+    /**
+     * The users of the system context are the creators of rules assigned nowhere, as core's manager asks them;
+     * the creator of an assigned rule is a user of its course instead.
+     *
+     * @return void
+     */
+    public function test_users_in_the_system_context_are_creators_of_unassigned_rules(): void {
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $orphanowner = $generator->create_user();
+        $assignedowner = $generator->create_user();
+        $this->create_rule_rows($orphanowner->id, [], [], false);
+        $this->create_rule_rows($assignedowner->id, [$course->id], [], false);
+        $manager = new \core_privacy\manager();
+
+        // The collection holds no list for a component that names nobody: read that as an empty list, not an error.
+        $system = $manager->get_users_in_context(\context_system::instance())->get_userlist_for_component(self::COMPONENT);
+        $this->assertEquals([(int) $orphanowner->id], $system ? $system->get_userids() : []);
+
+        // Control: the course lists the creator of the rule assigned to it.
+        $incourse = $manager->get_users_in_context(\context_course::instance($course->id))
+            ->get_userlist_for_component(self::COMPONENT);
+        $this->assertEquals([(int) $assignedowner->id], $incourse ? $incourse->get_userids() : []);
+    }
+
+    /**
+     * A row of a generic trigger, run for every user of the course, carries -1 and names nobody.
+     *
+     * @return void
+     */
+    public function test_generic_rows_name_nobody_in_the_course(): void {
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $teacher = $generator->create_user();
+        $subject = $generator->create_user();
+        $this->create_rule_rows($teacher->id, [$course->id], [notificationsagent::GENERIC_USERID, $subject->id]);
+
+        $userlist = (new \core_privacy\manager())->get_users_in_context(\context_course::instance($course->id))
+            ->get_userlist_for_component(self::COMPONENT);
+        $this->assertEqualsCanonicalizing([(int) $teacher->id, (int) $subject->id], $userlist->get_userids());
+    }
+
+    /**
+     * Deleting a course through core drops its assignment of every rule, the rows of the course and the rules
+     * assigned to it alone; a rule also assigned to another course keeps that course's rows.
+     *
+     * @return void
+     */
+    public function test_course_deletion_through_core_detaches_its_rules(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $coursea = $generator->create_course();
+        $courseb = $generator->create_course();
+        $teacher = $generator->create_user();
+        $student = $generator->create_user();
+        $shared = $this->create_rule_rows($teacher->id, [$coursea->id, $courseb->id], [$student->id]);
+        $only = $this->create_rule_rows($teacher->id, [$coursea->id], [$student->id]);
+
+        delete_course($coursea, false);
+
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $only->ruleid]));
+        $this->assertFalse($DB->record_exists('notificationsagent_context', ['objectid' => $coursea->id]));
+        foreach (['triggers', 'launched', 'report', 'cache'] as $table) {
+            $this->assertFalse($DB->record_exists('notificationsagent_' . $table, ['courseid' => $coursea->id]), $table);
+            // Control: course B's rows of the shared rule stay.
+            $this->assertTrue($DB->record_exists('notificationsagent_' . $table, ['courseid' => $courseb->id]), $table);
+        }
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $shared->ruleid]));
     }
 
     /**

@@ -2693,6 +2693,26 @@ class rule {
     }
 
     /**
+     * Whether a rule that fires more than once lacks the runtime between two firings.
+     *
+     * The rule of editrule_form::validation(), asked by every door that sets the firing count: the form and
+     * the import ({@see \local_notificationsagent\form\import_form::import_rule()}).
+     *
+     * @param mixed $timesfired The firing count, as posted.
+     * @param mixed $runtimegroup The runtime group, as posted: runtime_days, runtime_hours and runtime_minutes.
+     * @return bool
+     */
+    public static function runtime_missing($timesfired, $runtimegroup): bool {
+        if (!is_numeric($timesfired) || $timesfired <= 1) {
+            return false;
+        }
+        $runtimegroup = is_array($runtimegroup) ? $runtimegroup : [];
+
+        return empty($runtimegroup['runtime_days']) && empty($runtimegroup['runtime_hours'])
+            && empty($runtimegroup['runtime_minutes']);
+    }
+
+    /**
      * Check permission to access to rule.
      *
      * Kept for the upstream API; the decision is {@see self::require_editor_allowed()}'s.
@@ -2837,7 +2857,7 @@ class rule {
         if (!has_capability('local/notificationsagent:createrule', $context)) {
             throw $refusal;
         }
-        if ($type !== self::RULE_TYPE && !($type === self::TEMPLATE_TYPE && (int) $context->instanceid === SITEID)) {
+        if ($type !== self::RULE_TYPE && !($type === self::TEMPLATE_TYPE && (int) $context->instanceid === (int) SITEID)) {
             throw $refusal;
         }
     }
@@ -2906,7 +2926,7 @@ class rule {
         $courseid = (int) $context->instanceid;
         $isowner = (int) $this->get_createdby() === (int) $USER->id;
         $manageall = has_capability('local/notificationsagent:manageallrule', $context);
-        $managesite = $courseid === SITEID && has_capability('local/notificationsagent:managesiterule', $context);
+        $managesite = $courseid === (int) SITEID && has_capability('local/notificationsagent:managesiterule', $context);
         $managecourse = has_capability('local/notificationsagent:managecourserule', $context);
 
         if ($effect === self::EFFECT_VIEW && $isowner) {
@@ -2945,8 +2965,8 @@ class rule {
      * @return bool
      */
     private function in_course_scope(int $courseid): bool {
-        if ($courseid === SITEID) {
-            return (int) $this->get_default_context() === SITEID || (int) $this->get_shared() === self::SHARED_RULE;
+        if ($courseid === (int) SITEID) {
+            return (int) $this->get_default_context() === (int) SITEID || (int) $this->get_shared() === self::SHARED_RULE;
         }
 
         return !empty(self::get_course_rules($courseid, false, $this->get_id()));
@@ -3001,7 +3021,9 @@ class rule {
             $enabled = \core_plugin_manager::instance()->get_enabled_plugins('notifications' . $type) ?? [];
 
             foreach ($entries as $key => $entry) {
-                if (!is_array($entry) || !is_string($entry['pluginname'] ?? null) || $entry['pluginname'] === ac::NAME) {
+                // The availability tree is never one of these entries: ac's check_capability() is false for everybody,
+                // which keeps it out of the form's lists and refuses it below.
+                if (!is_array($entry) || !is_string($entry['pluginname'] ?? null)) {
                     throw $invalid;
                 }
                 $pluginname = $entry['pluginname'];
@@ -3053,7 +3075,8 @@ class rule {
     }
 
     /**
-     * Decides a rule a course restore wrote, with the checks a save of the rule form makes.
+     * Decides a rule's stored elements with the checks a save of the rule form makes: after a course restore,
+     * and when a paused rule is resumed ({@see self::require_resume_allowed()}).
      *
      * The backup file is not trusted: each condition, exception, availability and action row is an
      * element the restorer writes. It must be an enabled subplugin with a type and flag the form writes,
@@ -3096,6 +3119,23 @@ class rule {
         }
 
         return $verdict;
+    }
+
+    /**
+     * Refuses to resume a rule whose stored elements a save of the rule form would refuse now.
+     *
+     * A paused rule may be one a restore left paused because an item was not resolved, or have lost a
+     * subplugin the administrator disabled or a subplugin capability of the user resuming it since it was
+     * saved. Resuming decides its stored rows with {@see self::restore_verdict()} in its course, as the user
+     * who resumes it; pausing asks nothing.
+     *
+     * @throws \moodle_exception invalidruleelement
+     */
+    public function require_resume_allowed(): void {
+        $courseid = (int) $this->get_default_context();
+        if ($courseid <= 0 || $this->restore_verdict($courseid) !== self::RESTORE_ACCEPTED) {
+            throw new \moodle_exception('invalidruleelement', 'local_notificationsagent');
+        }
     }
 
     /**

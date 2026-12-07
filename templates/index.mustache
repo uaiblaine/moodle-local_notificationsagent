@@ -50,25 +50,25 @@
 
 <div class="d-flex mb-4">
     {{#capabilities.import}}
-        <button type="button" class="btn btn-outline-primary importtemplate d-block mr-3" data-courseid={{{ courseid }}} data-toggle="modal" data-target="#importTemplateModal">{{#str}}import, local_notificationsagent{{/str}}</button>
+        <button type="button" class="btn btn-outline-primary importtemplate d-block me-3" data-courseid={{{ courseid }}}>{{#str}}import, local_notificationsagent{{/str}}</button>
     {{/capabilities.import}}
     {{#capabilities.create}}
         {{^ iscontextsite}}
-            <a href="{{{url.addrule}}}" class="btn btn-outline-primary mr-3">{{#str}}editrule_clonerule, local_notificationsagent{{/str}}</a>
+            <a href="{{{url.addrule}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_clonerule, local_notificationsagent{{/str}}</a>
         {{/ iscontextsite}}
         {{# iscontextsite}}
-            <a href="{{{url.newrule}}}" class="btn btn-outline-primary mr-3">{{#str}}editrule_newrule, local_notificationsagent{{/str}}</a>
-            <a href="{{{url.addtemplate}}}" class="btn btn-outline-primary mr-3">{{#str}}editrule_newtemplate, local_notificationsagent{{/str}}</a>
+            <a href="{{{url.newrule}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_newrule, local_notificationsagent{{/str}}</a>
+            <a href="{{{url.addtemplate}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_newtemplate, local_notificationsagent{{/str}}</a>
         {{/ iscontextsite}}
     {{/capabilities.create}}
     {{#capabilities.report}}
-        <a href="{{{url.reporturl}}}" class="btn btn-outline-primary mr-3">{{#str}}editrule_reports, local_notificationsagent{{/str}}</a>
+        <a href="{{{url.reporturl}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_reports, local_notificationsagent{{/str}}</a>
     {{/capabilities.report}}
-    <div class="d-flex flex-wrap ml-auto align-items-end">
-        <button type="button" id="applyordergroupbtn" class="btn btn-outline-primary mr-2">
+    <div class="d-flex flex-wrap ms-auto align-items-end">
+        <button type="button" id="applyordergroupbtn" class="btn btn-outline-primary me-2">
             {{#str}}editrule_orderby, local_notificationsagent{{/str}}
         </button>
-        <select id="orderrulesid" class="select custom-select">
+        <select id="orderrulesid" class="select form-select">
             <option value="1">{{#str}}status_active, local_notificationsagent{{/str}}</option>
             <option value="2">{{#str}}status_paused, local_notificationsagent{{/str}}</option>
             <option value="3">{{#str}}status_required, local_notificationsagent{{/str}}</option>
@@ -93,16 +93,16 @@
                         <div class="d-flex">
                             {{# canshare}}
                                 {{^ isallshared}}
-                                    <span class="badge badge-shared"><i class="fa fa-star mr-2"></i><span>{{#str}}editrule_sharedallrule, local_notificationsagent{{/str}}</span></span>
+                                    <span class="badge badge-shared"><i class="fa fa-star me-2"></i><span>{{#str}}editrule_sharedallrule, local_notificationsagent{{/str}}</span></span>
                                 {{/ isallshared}}
                             {{/ canshare}}
-                            <span class="badge badge-status{{^ forced }} badge-required{{/ forced}}{{# forced }} badge-{{^ validation }}broken{{/ validation }} badge-{{# status }}paused{{/ status }}{{^ status }}active{{/ status }}{{/forced}}"><i class="fa fa-circle mr-2"></i><span>{{{ status_lang }}}</span></span>
+                            <span class="badge badge-status{{^ forced }} badge-required{{/ forced}}{{# forced }} badge-{{^ validation }}broken{{/ validation }} badge-{{# status }}paused{{/ status }}{{^ status }}active{{/ status }}{{/forced}}"><i class="fa fa-circle me-2"></i><span>{{{ status_lang }}}</span></span>
                         </div>
                     {{/isrule}}
                 </div>
                 <div class="d-flex flex-column justify-content-between">
                     <h5 class="name mt-4 mb-1">{{{ name }}}</h5>
-                    <span class="createby d-flex align-items-center"><i class="fa fa-user mr-1"></i>{{ owner }}</span>
+                    <span class="createby d-flex align-items-center"><i class="fa fa-user me-1"></i>{{ owner }}</span>
                 </div>
             </div>
             <div class="card-body d-flex flex-column mx-3 my-2 p-0">
@@ -110,10 +110,10 @@
                     {{#conditions}}
                         {{#hascontent}}
                             <div class="conditions-content">
-                                <span class="d-block font-weight-bold mb-1">{{#str}}cardif, local_notificationsagent{{/str}}</span>
+                                <span class="d-block fw-bold mb-1">{{#str}}cardif, local_notificationsagent{{/str}}</span>
                                 {{#content}}
                                     <div class="d-flex align-items-center mb-3">
-                                        <i class="fa fa-clock-o mr-3"></i>
+                                        <i class="fa fa-clock-o me-3"></i>
                                         {{.}}
                                     </div>
                                 {{/content}}
@@ -123,10 +123,10 @@
                     {{#exceptions}}
                         {{#hascontent}}
                             <div class="exceptions-content">
-                                <span class="d-block font-weight-bold mb-1">{{#str}}cardunless, local_notificationsagent{{/str}}</span>
+                                <span class="d-block fw-bold mb-1">{{#str}}cardunless, local_notificationsagent{{/str}}</span>
                                 {{#content}}
                                     <div class="d-flex align-items-center mb-3">
-                                        <i class="fa fa-check-square-o mr-3"></i>
+                                        <i class="fa fa-check-square-o me-3"></i>
                                         {{.}}
                                     </div>
                                 {{/content}}
@@ -136,10 +136,10 @@
                     {{#actions}}
                         {{#hascontent}}
                             <div class="actions-content">
-                                <span class="d-block font-weight-bold mb-1">{{#str}}cardthen, local_notificationsagent{{/str}}</span>
+                                <span class="d-block fw-bold mb-1">{{#str}}cardthen, local_notificationsagent{{/str}}</span>
                                 {{#content}}
                                     <div class="d-flex align-items-center mb-3">
-                                        <i class="fa fa-bell-o mr-3"></i>
+                                        <i class="fa fa-bell-o me-3"></i>
                                         {{.}}
                                     </div>
                                 {{/content}}
@@ -153,12 +153,12 @@
                     {{#capabilities.resume}}
                         {{#isrule}}
                             {{#validation}}
-                                <a data-toggle="modal"{{^ iscontextsite}}{{^ forced }} class="disabled"{{/ forced}}{{/ iscontextsite}} id="status-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-status="{{{ status }}}" href="#">
+                                <a{{^ iscontextsite}}{{^ forced }} class="disabled"{{/ forced}}{{/ iscontextsite}} id="status-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-status="{{{ status }}}" href="#">
                                     {{^status}}
-                                        <i class="fa fa-pause mr-2"></i>{{#str}}editrule_pauserule, local_notificationsagent{{/str}}
+                                        <i class="fa fa-pause me-2"></i>{{#str}}editrule_pauserule, local_notificationsagent{{/str}}
                                     {{/status}}
                                     {{#status}}
-                                        <i class="fa fa-play mr-2"></i>{{#str}}editrule_activaterule, local_notificationsagent{{/str}}
+                                        <i class="fa fa-play me-2"></i>{{#str}}editrule_activaterule, local_notificationsagent{{/str}}
                                     {{/status}}
                                 </a>
                             {{/validation}}
@@ -166,36 +166,36 @@
                     {{/capabilities.resume}}
                     {{#capabilities.edit}}
                         {{# iscontextsite}}
-                            <a href="{{{editurl}}}"><i class="fa fa-pencil mr-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
+                            <a href="{{{editurl}}}"><i class="fa fa-pencil me-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
                         {{/ iscontextsite}}
                         {{^ iscontextsite}}
                             {{# isrule}}
-                                <a{{# forced}} href="{{{editurl}}}"{{/ forced}}{{^ forced }} class="disabled"{{/ forced}}><i class="fa fa-pencil mr-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
+                                <a{{# forced}} href="{{{editurl}}}"{{/ forced}}{{^ forced }} class="disabled"{{/ forced}}><i class="fa fa-pencil me-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
                             {{/ isrule}}
                         {{/ iscontextsite}}
                     {{/capabilities.edit}}
                     {{#capabilities.report}}
                         {{# isrule}}
                             {{#validation}}
-                                <a href="{{{reporturl}}}"><i class="fa fa-file mr-2"></i>{{#str}}editrule_reportrule, local_notificationsagent{{/str}}</a>
+                                <a href="{{{reporturl}}}"><i class="fa fa-file me-2"></i>{{#str}}editrule_reportrule, local_notificationsagent{{/str}}</a>
                             {{/validation}}
                         {{/ isrule}}
                     {{/capabilities.report}}
                     {{#capabilities.export}}
                         {{# iscontextsite}}
-                            <a href="{{{exporturl}}}"><i class="fa fa-download mr-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
+                            <a href="{{{exporturl}}}"><i class="fa fa-download me-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
                         {{/ iscontextsite}}
                         {{^ iscontextsite}}
                             {{# isrule}}
                                 {{#validation}}
-                                    <a href="{{{exporturl}}}"><i class="fa fa-download mr-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
+                                    <a href="{{{exporturl}}}"><i class="fa fa-download me-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
                                 {{/validation}}
                             {{/ isrule}}
                         {{/ iscontextsite}}
                     {{/capabilities.export}}
                     {{#capabilities.assign}}
                         {{# iscontextsite}}
-                            <a data-toggle="modal" data-idtemplate="{{{ id }}}" data-target="#assignTemplateModal" href="#"><i class="fa fa-graduation-cap mr-1"></i>{{#str}}assign, local_notificationsagent{{/str}}</a>
+                            <a data-bs-toggle="modal" data-idtemplate="{{{ id }}}" data-bs-target="#assignTemplateModal" href="#"><i class="fa fa-graduation-cap me-1"></i>{{#str}}assign, local_notificationsagent{{/str}}</a>
                         {{/ iscontextsite}}
                     {{/capabilities.assign}}
                     {{#capabilities.share}}
@@ -204,12 +204,12 @@
                                 {{#validation}}
                                     {{# canshare}}
                                         {{# isallshared}}
-                                            <a data-toggle="modal" {{^ forced }} class="disabled"{{/ forced}} id="share-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-shared="{{{ shared }}}" href="#">
+                                            <a {{^ forced }} class="disabled"{{/ forced}} id="share-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-shared="{{{ shared }}}" href="#">
                                                 {{^ shared}}
-                                                    <i class="fa fa-chain-broken mr-2"></i>{{#str}}editrule_unsharerule, local_notificationsagent{{/str}}
+                                                    <i class="fa fa-chain-broken me-2"></i>{{#str}}editrule_unsharerule, local_notificationsagent{{/str}}
                                                 {{/ shared}}
                                                 {{# shared}}
-                                                    <i class="fa fa-link mr-2"></i>{{#str}}editrule_sharerule, local_notificationsagent{{/str}}
+                                                    <i class="fa fa-link me-2"></i>{{#str}}editrule_sharerule, local_notificationsagent{{/str}}
                                                 {{/ shared}}
                                             </a>
                                         {{/ isallshared}}
@@ -220,8 +220,8 @@
                         {{# iscontextsite}}
                             {{# isrule}}
                                 {{^ shared}}
-                                    <a data-toggle="modal" id="share-all-rule-{{{ id }}}" data-ruleid="{{{ id }}}" href="#">
-                                        <i class="fa fa-share-alt mr-2"></i>{{#str}}editrule_shareallrule, local_notificationsagent{{/str}}
+                                    <a id="share-all-rule-{{{ id }}}" data-ruleid="{{{ id }}}" href="#">
+                                        <i class="fa fa-share-alt me-2"></i>{{#str}}editrule_shareallrule, local_notificationsagent{{/str}}
                                     </a>
                                 {{/ shared}}
                             {{/ isrule}}
@@ -232,26 +232,26 @@
                             {{# iscontextsite}}
                                 {{# isrule}}
                                     {{# shared}}
-                                        <a data-toggle="modal" id="delete-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
-                                            <i class="fa fa-trash mr-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
+                                        <a id="delete-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                            <i class="fa fa-trash me-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
                                         </a>
                                     {{/ shared}}
                                     {{^ shared}}
-                                        <a data-toggle="modal" id="unshare-all-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
-                                            <i class="fa fa-chain-broken mr-2"></i>{{#str}}editrule_unshareallrule, local_notificationsagent{{/str}}
+                                        <a id="unshare-all-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                            <i class="fa fa-chain-broken me-2"></i>{{#str}}editrule_unshareallrule, local_notificationsagent{{/str}}
                                         </a>
                                     {{/ shared}}
                                 {{/ isrule}}
                                 {{^ isrule}}
-                                    <a data-toggle="modal" id="delete-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
-                                        <i class="fa fa-trash mr-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
+                                    <a id="delete-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                        <i class="fa fa-trash me-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
                                     </a>
                                 {{/ isrule}}
                             {{/ iscontextsite}}
                             {{^ iscontextsite}}
                                 {{# isrule}}
-                                    <a data-toggle="modal" id="delete-rule-{{{ id }}}" {{^ forced }} class="disabled"{{/ forced}} data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
-                                        <i class="fa fa-trash mr-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
+                                    <a id="delete-rule-{{{ id }}}" {{^ forced }} class="disabled"{{/ forced}} data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                        <i class="fa fa-trash me-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
                                     </a>
                                 {{/ isrule}}
                             {{/ iscontextsite}}
@@ -272,15 +272,13 @@
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h3 class="modal-title font-weight-bold">{{#str}}assignassign, local_notificationsagent{{/str}}<span></span></h3>
-                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                    <span aria-hidden="true">&times;</span>
-                </button>
+                <h3 class="modal-title fw-bold">{{#str}}assignassign, local_notificationsagent{{/str}}<span></span></h3>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{#str}}closebuttontitle, core{{/str}}"></button>
             </div>
             <div class="modal-body">
                 <div class="d-flex align-items-center">
                     <span class="badge"></span>
-                    <h4 class="name font-weight-bold mb-0"></h4>
+                    <h4 class="name fw-bold mb-0"></h4>
                 </div>
                 <hr/>
                 {{{ output_categoriescourses }}}
@@ -290,7 +288,7 @@
                 {{{ capabilities.force }}}
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-light mb-1 mr-4" data-dismiss="modal">{{#str}}assigncancel, local_notificationsagent{{/str}}</button>
+                <button type="button" class="btn btn-light mb-1 me-4" data-bs-dismiss="modal">{{#str}}assigncancel, local_notificationsagent{{/str}}</button>
                 <button type="button" id="saveassignTemplateModal" class="btn btn-primary mb-1">{{#str}}assignsave, local_notificationsagent{{/str}}</button>
             </div>
         </div>

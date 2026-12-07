@@ -71,12 +71,7 @@ class behat_notificationsagent extends behat_base {
      * @When /^I click on "More" if it exists otherwise "My assistant"$/
      */
     public function i_click_on_more_if_exists_otherwise_my_assistant() {
-        $morebutton = $this->getSession()->getPage()->find('css', '.secondary-navigation .moremenu .more-nav .dropdownmoremenu');
-
-        if ($morebutton !== null && $morebutton->isVisible()) {
-            $morebutton->click();
-        }
-
-        $this->getSession()->getPage()->findLink('My assistant')->click();
+        // Core's step opens the secondary navigation's "More" menu when the node sits in it.
+        $this->execute('behat_navigation::i_navigate_to_in_current_page_administration', ['My assistant']);
     }
 }

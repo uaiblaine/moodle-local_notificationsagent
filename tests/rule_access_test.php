@@ -220,8 +220,9 @@ final class rule_access_test extends \advanced_testcase {
     private function import_error(array $data, int $courseid): ?string {
         try {
             import_form::import_rule($data, $courseid);
-        } catch (\moodle_exception $e) {
-            return $e->errorcode;
+        } catch (\Throwable $e) {
+            // A refusal of the plugin names its code; any other failure names its class, so an assertion fails on it.
+            return $e instanceof \moodle_exception ? $e->errorcode : get_class($e);
         }
 
         return null;
@@ -398,6 +399,115 @@ final class rule_access_test extends \advanced_testcase {
         $this->setUser($this->teacher);
         $this->assertNull($this->warning($this->call('update_rule_status', $args)));
         $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]));
+    }
+
+    /**
+     * Imports a valid rule into course A as the teacher (a message action and an availability tree on a quiz
+     * of course A), pauses it and returns its id.
+     *
+     * @return int Rule id.
+     */
+    private function create_paused_valid_rule(): int {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $rule = import_form::import_rule($this->import_payload(
+            [
+                '1_messageagent_title' => 'Hello',
+                '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+            ],
+            ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        ), (int) $this->coursea->id);
+        $DB->set_field('notificationsagent_rule', 'status', rule::PAUSE_RULE, ['id' => $rule->get_id()]);
+
+        return (int) $rule->get_id();
+    }
+
+    /**
+     * Resumes a rule through the update_rule_status service and returns the warning code, null when accepted.
+     *
+     * @param int $ruleid Rule id.
+     * @return string|null
+     */
+    private function resume(int $ruleid): ?string {
+        return $this->warning($this->call('update_rule_status', ['ruleid' => $ruleid, 'status' => false]));
+    }
+
+    /**
+     * Resuming a rule runs the element checks of a save: a disabled subplugin, a subplugin capability the
+     * owner lost and an element naming an item of another course (a restore's unresolved rule) are refused,
+     * the rule staying paused; pausing it stays free; the same rule made valid again resumes.
+     */
+    public function test_update_rule_status_refuses_to_resume_a_rule_failing_the_element_checks(): void {
+        global $DB;
+
+        $ruleid = $this->create_paused_valid_rule();
+        $paused = ['id' => $ruleid, 'status' => rule::PAUSE_RULE];
+        $contexta = context_course::instance($this->coursea->id);
+
+        // A subplugin the administrator disabled.
+        \local_notificationsagent\plugininfo\notificationsaction::enable_plugin('messageagent', 0);
+        $this->assertTrue(has_capability('local/notificationsagent:updaterulestatus', $contexta));
+        $this->assertSame('invalidruleelement', $this->resume($ruleid));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', $paused));
+        \local_notificationsagent\plugininfo\notificationsaction::enable_plugin('messageagent', 1);
+
+        // A subplugin capability the owner no longer holds.
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('notificationsaction/messageagent:messageagent', CAP_PROHIBIT, $roleid, $contexta->id);
+        $this->assertSame('invalidruleelement', $this->resume($ruleid));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', $paused));
+        unassign_capability('notificationsaction/messageagent:messageagent', $roleid, $contexta->id);
+
+        // An availability tree naming a quiz of another course, as a restore leaves a rule it could not resolve.
+        $ac = $DB->get_record('notificationsagent_condition', ['ruleid' => $ruleid, 'pluginname' => 'ac'], '*', MUST_EXIST);
+        $foreign = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+            'course' => $this->courseb->id,
+        ]);
+        $own = json_decode($ac->parameters, true)['c'][0]['c'][0]['cm'];
+        $DB->set_field('notificationsagent_condition', 'parameters', str_replace(
+            '"cm":' . $own,
+            '"cm":' . $foreign->cmid,
+            $ac->parameters
+        ), ['id' => $ac->id]);
+        $this->assertSame('invalidruleelement', $this->resume($ruleid));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', $paused));
+
+        // Pausing asks no element check.
+        $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
+        $this->assertNull($this->warning($this->call('update_rule_status', ['ruleid' => $ruleid, 'status' => true])));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', $paused));
+
+        // Control: with its own quiz again, the rule resumes.
+        $DB->set_field('notificationsagent_condition', 'parameters', $ac->parameters, ['id' => $ac->id]);
+        $this->assertNull($this->resume($ruleid));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $ruleid, 'status' => rule::RESUME_RULE]));
+    }
+
+    /**
+     * Resuming reads each stored element's type and flag as a save writes them: a condition row typed as an
+     * action, or with a flag that is neither condition nor exception, is refused; the rows as written resume.
+     */
+    public function test_update_rule_status_refuses_to_resume_stored_elements_the_form_never_writes(): void {
+        global $DB;
+
+        $ruleid = $this->create_paused_valid_rule();
+        $paused = ['id' => $ruleid, 'status' => rule::PAUSE_RULE];
+        $ac = $DB->get_record('notificationsagent_condition', ['ruleid' => $ruleid, 'pluginname' => 'ac'], '*', MUST_EXIST);
+
+        $DB->set_field('notificationsagent_condition', 'type', 'action', ['id' => $ac->id]);
+        $this->assertSame('invalidruleelement', $this->resume($ruleid));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', $paused));
+        $DB->set_field('notificationsagent_condition', 'type', $ac->type, ['id' => $ac->id]);
+
+        $DB->set_field('notificationsagent_condition', 'complementary', 7, ['id' => $ac->id]);
+        $this->assertSame('invalidruleelement', $this->resume($ruleid));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', $paused));
+        $DB->set_field('notificationsagent_condition', 'complementary', $ac->complementary, ['id' => $ac->id]);
+
+        // Control: the rows as the save wrote them.
+        $this->assertNull($this->resume($ruleid));
+        $this->assertTrue($DB->record_exists('notificationsagent_rule', ['id' => $ruleid, 'status' => rule::RESUME_RULE]));
     }
 
     /**
@@ -668,6 +778,77 @@ final class rule_access_test extends \advanced_testcase {
             $fields,
             [$otheraction => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
         );
+        $this->assertNull($this->import_error($accepted, (int) $this->coursea->id));
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * An import makes the form's runtime check: a rule that fires more than once needs a runtime.
+     */
+    public function test_import_requires_a_runtime_for_repeated_firing(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $payload = $this->import_payload(
+            [
+                '1_messageagent_title' => 'Hello',
+                '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+            ],
+            ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $payload['timesfired'] = '2';
+        $payload['runtime_group'] = ['runtime_days' => '0', 'runtime_hours' => '', 'runtime_minutes' => '0'];
+        $count = $DB->count_records('notificationsagent_rule');
+
+        $this->assertSame('import_error', $this->import_error($payload, (int) $this->coursea->id));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        // Control: the same file with a runtime of two hours.
+        $payload['runtime_group']['runtime_hours'] = '2';
+        $this->assertNull($this->import_error($payload, (int) $this->coursea->id));
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * A save refuses element maps the form never posts: a map that is not a list, an entry that is not one or
+     * names no subplugin, an availability tree among the conditions, an unknown edit action and a subplugin the
+     * administrator disabled. The same file with a well-formed map of an enabled subplugin is saved.
+     */
+    public function test_import_refuses_element_maps_the_form_never_posts(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $fields = [
+            '1_messageagent_title' => 'Hello',
+            '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+        ];
+        $insert = editrule_form::FORM_JSON_ACTION_INSERT;
+        $forged = [
+            'not a list' => '"messageagent"',
+            'entry not a map' => json_encode(['1' => 'messageagent']),
+            'no subplugin' => json_encode(['1' => ['action' => $insert]]),
+            'unknown edit action' => json_encode(['1' => ['pluginname' => 'messageagent', 'action' => 'replace']]),
+        ];
+        $count = $DB->count_records('notificationsagent_rule');
+        foreach ($forged as $label => $map) {
+            $payload = $this->import_payload($fields, []);
+            $payload[editrule_form::FORM_JSON_ACTION] = $map;
+            $this->assertSame('invalidruleelement', $this->import_error($payload, (int) $this->coursea->id), $label);
+        }
+
+        // An availability tree posted as a condition.
+        $payload = $this->import_payload($fields, ['1' => ['pluginname' => 'messageagent', 'action' => $insert]]);
+        $payload[editrule_form::FORM_JSON_CONDITION] = json_encode(['2' => ['pluginname' => 'ac', 'action' => $insert]]);
+        $this->assertSame('invalidruleelement', $this->import_error($payload, (int) $this->coursea->id), 'ac');
+
+        // A subplugin the administrator disabled.
+        $accepted = $this->import_payload($fields, ['1' => ['pluginname' => 'messageagent', 'action' => $insert]]);
+        \local_notificationsagent\plugininfo\notificationsaction::enable_plugin('messageagent', 0);
+        $this->assertSame('invalidruleelement', $this->import_error($accepted, (int) $this->coursea->id), 'disabled');
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        // Control: enabled again, the well-formed file is saved.
+        \local_notificationsagent\plugininfo\notificationsaction::enable_plugin('messageagent', 1);
         $this->assertNull($this->import_error($accepted, (int) $this->coursea->id));
         $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
     }
@@ -972,6 +1153,373 @@ final class rule_access_test extends \advanced_testcase {
         $this->setUser($this->teacher);
         $this->assertNull($this->import_error($payload, (int) $this->coursea->id));
         $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * Takes a capability away from a role in course A, or gives it back.
+     *
+     * @param string $capability The capability.
+     * @param string $role Role short name.
+     * @param bool $prohibit True to prohibit, false to restore the default.
+     */
+    private function prohibit(string $capability, string $role, bool $prohibit): void {
+        global $DB;
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => $role], MUST_EXIST);
+        $contextid = context_course::instance($this->coursea->id)->id;
+        if ($prohibit) {
+            assign_capability($capability, CAP_PROHIBIT, $roleid, $contextid);
+        } else {
+            unassign_capability($capability, $roleid, $contextid);
+        }
+    }
+
+    /**
+     * Sharing is the owner's: a non-editing teacher of the rule's own course, who holds updateruleshare and
+     * reads the rule, and a second editing teacher, who also manages it, are refused; the owner shares it.
+     */
+    public function test_update_rule_share_refuses_a_co_teacher_of_the_course(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $DB->set_field('notificationsagent_rule', 'shared', rule::UNSHARED_RULE, ['id' => $ruleid]);
+
+        $this->setUser($this->assistant);
+        $this->assertTrue(has_capability('local/notificationsagent:updateruleshare', context_course::instance($this->coursea->id)));
+        $this->assertNull($this->warning($this->call('check_rule_context', ['ruleid' => $ruleid])));
+        $response = $this->call('update_rule_share', ['ruleid' => $ruleid, 'status' => false]);
+        $this->assertSame('nopermissions', $this->warning($response));
+        $this->assertEquals(rule::UNSHARED_RULE, $DB->get_field('notificationsagent_rule', 'shared', ['id' => $ruleid]));
+
+        // A second editing teacher also holds managecourserule, which manages the rule but does not share it.
+        $coeditor = $this->getDataGenerator()->create_and_enrol($this->coursea, 'editingteacher');
+        $this->setUser($coeditor);
+        $coursecontext = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $coursecontext));
+        $this->assertTrue(has_capability('local/notificationsagent:updateruleshare', $coursecontext));
+        $this->assertFalse(has_capability('local/notificationsagent:manageallrule', $coursecontext));
+        $this->assertNull($this->warning($this->call('check_rule_context', ['ruleid' => $ruleid])));
+        $response = $this->call('update_rule_share', ['ruleid' => $ruleid, 'status' => false]);
+        $this->assertSame('nopermissions', $this->warning($response));
+        $this->assertEquals(rule::UNSHARED_RULE, $DB->get_field('notificationsagent_rule', 'shared', ['id' => $ruleid]));
+
+        $this->setUser($this->teacher);
+        $this->assertNull($this->warning($this->call('update_rule_share', ['ruleid' => $ruleid, 'status' => false])));
+        $this->assertEquals(rule::SHARED_RULE, $DB->get_field('notificationsagent_rule', 'shared', ['id' => $ruleid]));
+    }
+
+    /**
+     * A manager of another course, who reads every rule of their own course, may not read a rule of course A
+     * from it: the rule must belong to the course the door acts in.
+     */
+    public function test_exportrule_refuses_a_manager_of_another_course(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id, rule::RULE_TYPE, 'Course A rule');
+        $manager = $this->getDataGenerator()->create_and_enrol($this->courseb, 'manager');
+
+        $this->setUser($manager);
+        $this->assertTrue(has_capability('local/notificationsagent:manageallrule', context_course::instance($this->courseb->id)));
+        $params = ['ruleid' => $ruleid, 'courseid' => $this->courseb->id];
+        $this->assertSame('nopermissions', $this->script_error('exportrule.php', $params));
+
+        // Control: assigned to course B too, the rule is one of course B's.
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $ruleid,
+            'contextid' => CONTEXT_COURSE,
+            'objectid' => $this->courseb->id,
+        ]);
+        $this->assertStringContainsString('Course A rule', $this->run_script('exportrule.php', $params));
+    }
+
+    /**
+     * The owner needs the door's own capability: an owner whose role lost updaterulestatus may not pause the rule.
+     */
+    public function test_update_rule_status_asks_the_door_capability_of_the_owner(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
+        $args = ['ruleid' => $ruleid, 'status' => true];
+
+        $this->prohibit('local/notificationsagent:updaterulestatus', 'editingteacher', true);
+        $this->assertSame('nopermissions', $this->warning($this->call('update_rule_status', $args)));
+        $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]));
+
+        $this->prohibit('local/notificationsagent:updaterulestatus', 'editingteacher', false);
+        $this->assertNull($this->warning($this->call('update_rule_status', $args)));
+        $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]));
+    }
+
+    /**
+     * The editor's "add" asks createrule in the course.
+     */
+    public function test_editrule_add_asks_createrule(): void {
+        $this->setUser($this->teacher);
+        $params = ['courseid' => $this->coursea->id, 'action' => 'add', 'type' => rule::RULE_TYPE];
+
+        $this->prohibit('local/notificationsagent:createrule', 'editingteacher', true);
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $params));
+
+        $this->prohibit('local/notificationsagent:createrule', 'editingteacher', false);
+        $this->assertNull($this->script_error('editrule.php', $params));
+    }
+
+    /**
+     * A template is created on the site course only: the editor's "add" of a template in a course is refused.
+     */
+    public function test_editrule_add_refuses_a_template_in_a_course(): void {
+        $this->setUser($this->teacher);
+        $params = ['courseid' => $this->coursea->id, 'action' => 'add', 'type' => rule::TEMPLATE_TYPE];
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $params));
+
+        $params['type'] = rule::RULE_TYPE;
+        $this->assertNull($this->script_error('editrule.php', $params));
+    }
+
+    /**
+     * With "disable_user_use" on, the editor's "add" refuses a non-editing teacher, who holds createrule and not
+     * managecourserule.
+     */
+    public function test_editrule_add_asks_the_use_setting(): void {
+        $this->setUser($this->assistant);
+        $params = ['courseid' => $this->coursea->id, 'action' => 'add', 'type' => rule::RULE_TYPE];
+        $this->assertTrue(has_capability('local/notificationsagent:createrule', context_course::instance($this->coursea->id)));
+
+        set_config('disable_user_use', 1, 'local_notificationsagent');
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $params));
+
+        set_config('disable_user_use', 0, 'local_notificationsagent');
+        $this->assertNull($this->script_error('editrule.php', $params));
+    }
+
+    /**
+     * An import asks createrule itself: importrule.php asks importrule only, and a teacher whose role lost
+     * createrule imports nothing.
+     */
+    public function test_importrule_asks_createrule(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $this->put_import_file();
+        $params = ['courseid' => $this->coursea->id, 'sesskey' => sesskey()];
+        $count = $DB->count_records('notificationsagent_rule');
+
+        $this->prohibit('local/notificationsagent:createrule', 'editingteacher', true);
+        $this->assertTrue(has_capability('local/notificationsagent:importrule', context_course::instance($this->coursea->id)));
+        $this->assertSame('nopermissions', $this->script_error('importrule.php', $params));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        $this->prohibit('local/notificationsagent:createrule', 'editingteacher', false);
+        $this->assertSame('redirecterrordetected', $this->script_error('importrule.php', $params));
+        unset($_FILES['userfile']);
+        $this->assertSame($count + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
+     * With "disable_user_use" on, importrule.php refuses a non-editing teacher, who holds importrule and not
+     * managecourserule, with an upload and without one: the import repeats the check for an upload.
+     */
+    public function test_importrule_asks_the_use_setting(): void {
+        global $DB;
+
+        $this->setUser($this->assistant);
+        $this->put_import_file();
+        $params = ['courseid' => $this->coursea->id, 'sesskey' => sesskey()];
+        $count = $DB->count_records('notificationsagent_rule');
+
+        set_config('disable_user_use', 1, 'local_notificationsagent');
+        $this->assertSame('nopermissions', $this->script_error('importrule.php', $params));
+        $this->assertSame($count, $DB->count_records('notificationsagent_rule'));
+
+        // The import's own check refuses an upload too, so only a request without a file shows the door's.
+        unset($_FILES['userfile']);
+        $this->assertSame('nopermissions', $this->script_error('importrule.php', $params));
+
+        // Control: the setting off, the door lets them through to the import, which has its own checks.
+        set_config('disable_user_use', 0, 'local_notificationsagent');
+        $this->put_import_file();
+        $this->assertNotSame('nopermissions', $this->script_error('importrule.php', $params));
+        unset($_FILES['userfile']);
+    }
+
+    /**
+     * Puts an exported rule with a forum-free action (a pop-up) in the request's upload, as importrule.php reads it.
+     */
+    private function put_import_file(): void {
+        $payload = $this->import_payload(
+            ['1_bootstrapnotifications_message' => ['text' => 'Hello', 'format' => FORMAT_HTML]],
+            ['1' => ['pluginname' => 'bootstrapnotifications', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $file = make_request_directory() . '/rule.json';
+        file_put_contents($file, json_encode($payload));
+        $_FILES['userfile'] = ['name' => 'rule.json', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => filesize($file)];
+    }
+
+    /**
+     * With "disable_user_use" on, the rule list, the template assignment and the report pages refuse a student.
+     */
+    public function test_pages_ask_the_use_setting(): void {
+        $this->setUser($this->student);
+        $pages = [
+            'index.php' => ['courseid' => $this->coursea->id],
+            'assign.php' => ['courseid' => $this->coursea->id],
+            'report.php' => ['courseid' => $this->coursea->id],
+        ];
+
+        foreach ($pages as $script => $params) {
+            set_config('disable_user_use', 1, 'local_notificationsagent');
+            $this->assertSame('nopermissions', $this->script_error($script, $params), $script);
+
+            // Control: the same page with the setting off.
+            set_config('disable_user_use', 0, 'local_notificationsagent');
+            $this->assertNull($this->script_error($script, $params), $script);
+        }
+    }
+
+    /**
+     * With "disable_user_use" on, manage_sessions refuses a student, who holds managesessions.
+     */
+    public function test_manage_sessions_asks_the_use_setting(): void {
+        $this->setUser($this->student);
+        $args = ['sessionname' => 'orderid', 'orderid' => -1, 'courseid' => $this->coursea->id];
+        $this->assertTrue(has_capability('local/notificationsagent:managesessions', context_course::instance($this->coursea->id)));
+
+        set_config('disable_user_use', 1, 'local_notificationsagent');
+        $response = $this->call('manage_sessions', $args);
+        $this->assertTrue($response['error']);
+        $this->assertSame('nopermissions', $response['exception']->errorcode);
+
+        set_config('disable_user_use', 0, 'local_notificationsagent');
+        $this->assertFalse($this->call('manage_sessions', $args)['error']);
+    }
+
+    /**
+     * With "disable_user_use" on, set_rule_assigned_contexts refuses a template manager who holds assignrule and not
+     * managecourserule.
+     */
+    public function test_set_rule_assigned_contexts_asks_the_use_setting(): void {
+        global $DB;
+
+        $category = $this->getDataGenerator()->create_category();
+        $delegate = $this->getDataGenerator()->create_user();
+        $roleid = create_role('Template manager', 'templatemanager', '');
+        assign_capability('local/notificationsagent:assignrule', CAP_ALLOW, $roleid, context_system::instance()->id);
+        role_assign($roleid, $delegate->id, context_system::instance()->id);
+        $this->setUser($delegate);
+        $ruleid = $this->create_rule(SITEID, rule::TEMPLATE_TYPE);
+        $args = ['ruleid' => $ruleid, 'categories' => [$category->id], 'courses' => [], 'forced' => 0];
+        $row = ['ruleid' => $ruleid, 'contextid' => CONTEXT_COURSECAT, 'objectid' => $category->id];
+
+        set_config('disable_user_use', 1, 'local_notificationsagent');
+        $this->assertSame('nopermissions', $this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $this->assertFalse($DB->record_exists('notificationsagent_context', $row));
+
+        set_config('disable_user_use', 0, 'local_notificationsagent');
+        $this->assertNull($this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $this->assertTrue($DB->record_exists('notificationsagent_context', $row));
+    }
+
+    /**
+     * The import modal's door: the plugin open to the user, importrule, and an active way into the course.
+     */
+    public function test_import_form_asks_use_capability_and_enrolment(): void {
+        global $DB;
+
+        $submit = function (): array {
+            global $OUTPUT, $PAGE;
+
+            // Each call is its own request: a fresh page and renderer, as lib/setup.php gives the web service.
+            $PAGE = new \moodle_page();
+            $OUTPUT = new \bootstrap_renderer();
+            $_POST['sesskey'] = sesskey();
+
+            return external_api::call_external_function('core_form_dynamic_form', [
+                'form' => import_form::class,
+                'formdata' => http_build_query(['courseid' => $this->coursea->id], '', '&'),
+            ]);
+        };
+        $refusal = static fn(array $response): ?string => $response['error'] ? $response['exception']->errorcode : null;
+
+        // Importrule: a student holds none.
+        $this->setUser($this->student);
+        $this->assertSame('importrulemissingcapability', $refusal($submit()));
+
+        // The plugin closed by "disable_user_use" to a non-editing teacher, who holds importrule.
+        $this->setUser($this->assistant);
+        set_config('disable_user_use', 1, 'local_notificationsagent');
+        $this->assertSame('nopermissions', $refusal($submit()));
+        set_config('disable_user_use', 0, 'local_notificationsagent');
+        $this->assertNull($refusal($submit()));
+
+        // A teacher whose enrolment is suspended keeps the role and its capability, and enters a course open to
+        // guests without a password, so core's require_login() in validate_context() lets them through.
+        $DB->set_field(
+            'enrol',
+            'status',
+            ENROL_INSTANCE_ENABLED,
+            ['courseid' => $this->coursea->id, 'enrol' => 'guest']
+        );
+        $DB->set_field('enrol', 'password', '', ['courseid' => $this->coursea->id, 'enrol' => 'guest']);
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_SUSPENDED, ['userid' => $this->teacher->id]);
+        $this->setUser($this->teacher);
+        $contexta = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('local/notificationsagent:importrule', $contexta));
+        $this->assertTrue(can_access_course(get_course($this->coursea->id), null, '', true));
+        $this->assertSame('importrulemissingcapability', $refusal($submit()));
+
+        // Control: reactivated, the same teacher reaches the form's validation.
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $this->teacher->id]);
+        $response = $submit();
+        $this->assertNull($refusal($response), json_encode($response['exception'] ?? null));
+    }
+
+    /**
+     * An import cleans the title after decoding it: an encoded script in the file is not stored as markup.
+     */
+    public function test_import_cleans_the_decoded_title(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $payload = $this->import_payload(
+            [
+                '1_messageagent_title' => 'Hello',
+                '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+            ],
+            ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $payload['title'] = 'Plain &lt;script&gt;alert(1)&lt;/script&gt;';
+
+        $rule = import_form::import_rule($payload, (int) $this->coursea->id);
+        $name = $DB->get_field('notificationsagent_rule', 'name', ['id' => $rule->get_id()]);
+        $this->assertStringStartsWith('Plain', $name);
+        $this->assertStringNotContainsString('<script', $name);
+    }
+
+    /**
+     * Adminmanageplugins.php is the administrator's: a teacher hides no subplugin, and the administrator's own
+     * request needs the session key.
+     */
+    public function test_adminmanageplugins_asks_admin_and_sesskey(): void {
+        $enabled = fn(): bool => isset(
+            \core_plugin_manager::instance()->get_enabled_plugins('notificationsaction')['messageagent']
+        );
+        $params = ['subtype' => 'notificationsaction', 'action' => 'hide', 'plugin' => 'messageagent'];
+
+        $this->setUser($this->teacher);
+        $this->assertSame('nopermissions', $this->script_error('adminmanageplugins.php', $params + ['sesskey' => sesskey()]));
+        $this->assertTrue($enabled());
+
+        $this->setAdminUser();
+        $this->assertSame('invalidsesskey', $this->script_error('adminmanageplugins.php', $params + ['sesskey' => 'forged']));
+        $this->assertTrue($enabled());
+
+        // Control: the administrator's request with the session key hides it.
+        $this->assertNull($this->script_error('adminmanageplugins.php', $params + ['sesskey' => sesskey()]));
+        $this->assertFalse($enabled());
     }
 
     /**

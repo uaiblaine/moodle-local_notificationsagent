@@ -33,6 +33,10 @@ named `<upstream release>+uai.<N>`.
   there is active; forum actions ask the forum's own permissions.
 - A trigger that fails in the cron pauses only a rule assigned to that one course; a template or a
   rule of several courses drops that trigger and keeps running elsewhere.
+- A restored rule the backup assigns to no course of the restore is not kept, with its own line in
+  the restore log.
+- `adminmanageplugins.php` alone decides access to the subplugin manager (`require_admin()` and the
+  session key); the manager's duplicate check is gone.
 
 ### Removed
 
@@ -62,7 +66,24 @@ Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.
 - Privacy: the provider is a plugin provider, finds every row it deletes and erases a rule whole
   (conditions, actions, assignments, triggers, cache) unless another course still uses it.
   Deleting a user, a category or an activity cleans the rows that name it.
-- The "item graded" condition ignores grades hidden from the student.
+- The "item graded" condition ignores grades hidden from the student, and no longer lists a grade
+  item whose activity is missing.
+- Resuming a paused rule runs the element checks of a save, as the user resuming it: a rule a
+  restore paused, or one using a subplugin since disabled or no longer allowed, stays paused.
+- The scheduled task skips the remaining triggers of a rule it paused or dropped earlier in the
+  same run, so a failing rule is reported once.
+- An import refuses a rule that fires more than once without a runtime, as the form does.
+- The rule editor's Conditions, Exceptions and Actions tabs switch again on Moodle 5.3
+  (Bootstrap 5 `data-bs-toggle`); the template dialogs, checkboxes and selects use Bootstrap 5
+  attributes and classes.
+- The "activity student end" condition's first-access lookup never matched on MySQL and MariaDB,
+  because the backslashes of the event name were SQL literals. It now passes them as parameters
+  through `sql_concat()`.
+- Creating a template and the site checks of the rule decisions work on a real site: they
+  compared the course id strictly against `SITEID`, which a web request holds as a string. Every
+  comparison now casts it, and a scanning test keeps it so.
+- The rule form's spacing classes are Bootstrap 5 (`me-*`), which 5.3's Behat deprecation check
+  requires.
 
 Other:
 

@@ -340,13 +340,13 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         $courseid = (int) $this->task->get_courseid();
         foreach ($ruleids as $ruleid) {
             $verdict = (new rule($ruleid))->restore_verdict($courseid);
-            if (
-                $verdict === rule::RESTORE_REFUSED
-                || !$DB->record_exists('notificationsagent_context', ['ruleid' => $ruleid])
-            ) {
+            $unassigned = !$DB->record_exists('notificationsagent_context', ['ruleid' => $ruleid]);
+            if ($verdict === rule::RESTORE_REFUSED || $unassigned) {
                 \local_notificationsagent\local\rule_eraser::erase_rules([$ruleid]);
                 $this->task->get_logger()->process(
-                    'Rule ' . $ruleid . ' has an element the user restoring it may not add; it was not restored',
+                    'Rule ' . $ruleid . ($unassigned
+                        ? ' is assigned to no course this restore may write; it was not restored'
+                        : ' has an element the user restoring it may not add; it was not restored'),
                     \backup::LOG_WARNING
                 );
                 continue;

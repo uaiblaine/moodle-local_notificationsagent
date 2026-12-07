@@ -174,14 +174,14 @@ M.local_notificationsagent.List.prototype.constructorChildrenCustom = function(j
             '<div class="availability-header mb-1"><span>' +
             M.util.get_string('listheader_sign_before', 'availability') + '</span>' +
             ' <label><span class="accesshide">' + M.util.get_string('label_sign', 'availability') +
-            ' </span><select class="availability-neg custom-select mx-1"' +
+            ' </span><select class="availability-neg form-select mx-1"' +
             ' title="' + M.util.get_string('label_sign', 'availability') + '">' +
             '<option value="">' + M.util.get_string('listheader_sign_pos', 'availability') + '</option>' +
             '<option value="!">' + M.util.get_string('listheader_sign_neg', 'availability') + '</option></select></label> ' +
             '<span class="availability-single">' + M.util.get_string('listheader_single', 'availability') + '</span>' +
             '<span class="availability-multi">' + M.util.get_string('listheader_multi_before', 'availability') +
             ' <label><span class="accesshide">' + M.util.get_string('label_multi', 'availability') + ' </span>' +
-            '<select class="availability-op custom-select mx-1"' +
+            '<select class="availability-op form-select mx-1"' +
             ' title="' + M.util.get_string('label_multi', 'availability') + '"><option value="&">' +
             M.util.get_string('listheader_multi_and', 'availability') + '</option>' +
             '<option value="|">' + M.util.get_string('listheader_multi_or', 'availability') + '</option></select></label> ' +
@@ -407,7 +407,7 @@ M.local_notificationsagent.List.prototype.deleteDescendant = function(descendant
 };
 
 // Event to tab click
-document.querySelectorAll('a[data-toggle="tab"]').forEach(function(link) {
+document.querySelectorAll('a[data-bs-toggle="tab"]').forEach(function(link) {
     link.addEventListener('click', function(e) {
         showHideTab(e.target.id);
     });

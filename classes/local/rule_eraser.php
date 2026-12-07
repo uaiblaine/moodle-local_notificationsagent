@@ -74,6 +74,8 @@ final class rule_eraser {
 
         [$rulesql, $ruleparams] = $DB->get_in_or_equal($ruleids, SQL_PARAMS_NAMED, 'rule');
         if ($contextlevel == CONTEXT_COURSE) {
+            // Course deletion has emptied these already; a restore that deletes the course's contents and an erasure
+            // of one creator's rules have not, and a rule they detach keeps its other courses' rows.
             $courseparams = ['courseid' => $objectid] + $ruleparams;
             foreach (self::COURSE_ROWS as $table) {
                 $DB->delete_records_select($table, "courseid = :courseid AND ruleid {$rulesql}", $courseparams);

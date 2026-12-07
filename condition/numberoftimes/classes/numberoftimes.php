@@ -126,7 +126,7 @@ class numberoftimes extends notificationconditionplugin {
             $this->get_name_ui(self::N_TIMES),
             get_string('condition_number_times', 'notificationscondition_numberoftimes', ['typeelement' => '[N]']),
             [
-                        'class' => 'mr-2', 'size' => '7', 'maxlength' => '3',
+                        'class' => 'me-2', 'size' => '7', 'maxlength' => '3',
                         'placeholder' => get_string('condition_number', 'notificationscondition_numberoftimes'),
                         'oninput' => 'this.value = this.value.replace(/[^0-9]/g, "").replace(/(\..*)\./g, "$1")',
                 ]

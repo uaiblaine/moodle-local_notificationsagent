@@ -131,8 +131,8 @@ class rule_assignment {
 
         $added = array_diff($courses, $current['course']);
         foreach (array_unique(array_merge($added, array_diff($current['course'], $courses))) as $courseid) {
-            $context = $courseid === SITEID ? false : \context_course::instance($courseid, IGNORE_MISSING);
-            if (!$context && $courseid !== SITEID && !in_array($courseid, $added, true)) {
+            $context = (int) $courseid === (int) SITEID ? false : \context_course::instance($courseid, IGNORE_MISSING);
+            if (!$context && (int) $courseid !== (int) SITEID && !in_array($courseid, $added, true)) {
                 continue;
             }
             if (!$context || !has_capability($capability, $context)) {

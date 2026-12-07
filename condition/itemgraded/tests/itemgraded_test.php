@@ -455,6 +455,41 @@ final class itemgraded_test extends \advanced_testcase {
     }
 
     /**
+     * The activity picker skips a grade item whose module is gone and still lists the course's other activities.
+     */
+    public function test_getui_skips_a_grade_item_without_its_module(): void {
+        global $DB;
+
+        $courseid = self::$coursetest->id;
+        $form = new editrule_form(new \moodle_url('/'), [
+            'rule' => self::$rule->to_record(),
+            'timesfired' => rule::MINIMUM_EXECUTION,
+            'courseid' => $courseid,
+            'getaction' => 'add',
+        ]);
+        $form->definition();
+        $form->definition_after_data();
+        $mform = phpunitutil::get_property($form, '_form');
+        $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
+        $kept = $quizgenerator->create_instance(['course' => $courseid, 'grade' => 100.0, 'sumgrades' => 10]);
+        $orphan = $quizgenerator->create_instance(['course' => $courseid, 'grade' => 100.0, 'sumgrades' => 10]);
+        // A grade item left behind by a module whose course module row is gone.
+        $DB->delete_records('course_modules', ['id' => $orphan->cmid]);
+        rebuild_course_cache($courseid, true);
+        $orphanitem = ['courseid' => $courseid, 'iteminstance' => $orphan->id, 'itemtype' => 'mod'];
+        $this->assertNotEmpty(\grade_item::fetch_all($orphanitem));
+
+        self::$subplugin->get_ui($mform, $courseid, notificationplugin::TYPE_CONDITION);
+
+        $method = phpunitutil::get_method(self::$subplugin, 'get_name_ui');
+        $options = $mform->getElement($method->invoke(self::$subplugin, self::$subplugin::UI_ACTIVITY))->_options;
+        $listed = array_map(static fn(array $option): int => (int) $option['attr']['value'], $options);
+        $this->assertContains((int) $kept->cmid, $listed);
+        $this->assertNotContains((int) $orphan->cmid, $listed);
+        $this->assertNotContains(0, $listed);
+    }
+
+    /**
      * Test convert parameters.
      */
     public function test_convertparameters(): void {

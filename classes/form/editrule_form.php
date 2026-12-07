@@ -200,7 +200,7 @@ class editrule_form extends \moodleform {
             get_string('condition_days', 'local_notificationsagent')
         );
         $runtimegroup[] = $mform->createElement('float', 'runtime_days', '', [
-            'class' => 'mr-2', 'size' => 7, 'maxlength' => '3',
+            'class' => 'me-2', 'size' => 7, 'maxlength' => '3',
             'placeholder' => get_string('condition_days', 'local_notificationsagent'),
             'value' => 1,
         ]);
@@ -213,7 +213,7 @@ class editrule_form extends \moodleform {
             get_string('condition_hours', 'local_notificationsagent'),
         );
         $runtimegroup[] = $mform->createElement('float', 'runtime_hours', '', [
-            'class' => 'mr-2', 'size' => 7, 'maxlength' => '2',
+            'class' => 'me-2', 'size' => 7, 'maxlength' => '2',
             'placeholder' => get_string('condition_hours', 'local_notificationsagent'),
             'value' => 0,
         ]);
@@ -226,7 +226,7 @@ class editrule_form extends \moodleform {
             get_string('condition_minutes', 'local_notificationsagent'),
         );
         $runtimegroup[] = $mform->createElement('float', 'runtime_minutes', '', [
-            'class' => 'mr-2', 'size' => 7, 'maxlength' => '2',
+            'class' => 'me-2', 'size' => 7, 'maxlength' => '2',
             'placeholder' => get_string('condition_minutes', 'local_notificationsagent'),
             'value' => 0,
         ]);
@@ -490,20 +490,15 @@ class editrule_form extends \moodleform {
         }
 
         // If timesfired > 1, runtime > 0.
-        if ($data["timesfired"] > 1) {
-            if (
-                empty($data["runtime_group"]["runtime_days"]) && empty($data["runtime_group"]["runtime_hours"])
-                && empty($data["runtime_group"]["runtime_minutes"])
-            ) {
-                $errors["runtime_group"] = get_string(
-                    'editrule_runtime_error',
-                    'local_notificationsagent',
-                    ['timesfired' => get_string(
-                        'editrule_timesfired',
-                        'local_notificationsagent'
-                    )]
-                );
-            }
+        if (rule::runtime_missing($data["timesfired"], $data["runtime_group"] ?? [])) {
+            $errors["runtime_group"] = get_string(
+                'editrule_runtime_error',
+                'local_notificationsagent',
+                ['timesfired' => get_string(
+                    'editrule_timesfired',
+                    'local_notificationsagent'
+                )]
+            );
         }
 
         $ac = $data[self::FORM_JSON_AC] ?? '';
@@ -585,7 +580,7 @@ class editrule_form extends \moodleform {
             'new' . $type . '_select',
             '',
             $listoptions,
-            ['class' => 'col-sm-auto p-0 mr-3']
+            ['class' => 'col-sm-auto p-0 me-3']
         );
         $newgroup[] = $mform->createElement('submit', 'new' . $type . '_button', get_string('add'));
 

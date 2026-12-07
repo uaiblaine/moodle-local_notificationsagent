@@ -523,16 +523,26 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
         $this->preventResetByRollback();
         $date = 1706173200;
         $poison = [['pluginname' => 'messageagent', 'params' => '{"title":"T","message":{"text":["not","text"]}}']];
-        $shared = $this->create_cron_rule('Shared rule', $poison, $date - 120, false);
+        // A trigger for every user of the course is evaluated per user in a transaction that the failure rolls back,
+        // which restores the trigger row: only the cron's own delete removes it.
+        $shared = $this->create_cron_rule('Shared rule', $poison, $date - 120, true);
         $other = self::getDataGenerator()->create_course();
         $DB->insert_record('notificationsagent_context', (object) [
             'ruleid' => $shared,
             'contextid' => CONTEXT_COURSE,
             'objectid' => $other->id,
         ]);
+        // Its trigger of the other course is not due and must stay.
         $alone = $this->create_cron_rule('Lone rule', $poison, $date - 60, false);
         set_config('cronlastrun', $date - 3600, 'local_notificationsagent');
         $sharedtrigger = $DB->get_field('notificationsagent_triggers', 'id', ['ruleid' => $shared], MUST_EXIST);
+        $othertrigger = $DB->insert_record('notificationsagent_triggers', (object) [
+            'ruleid' => $shared,
+            'conditionid' => $DB->get_field('notificationsagent_condition', 'id', ['ruleid' => $shared], MUST_EXIST),
+            'courseid' => $other->id,
+            'userid' => self::$user->id,
+            'startdate' => $date + DAYSECS,
+        ]);
 
         $sink = $this->redirectMessages();
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
@@ -544,11 +554,93 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
 
         $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $shared]));
         $this->assertFalse($DB->record_exists('notificationsagent_triggers', ['id' => $sharedtrigger]));
+        // Control: only the failing trigger goes; the rule's trigger of the other course stays.
+        $this->assertTrue($DB->record_exists('notificationsagent_triggers', ['id' => $othertrigger]));
         $this->assertContains('Shared rule ' . get_string('status_broken', 'local_notificationsagent'), $subjects);
 
         // Control: the same failure in a rule of this course alone pauses it.
         $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $alone]));
         $this->assertContains('Lone rule ' . get_string('status_broken', 'local_notificationsagent'), $subjects);
+    }
+
+    /**
+     * A rule contained once in a run is not evaluated again by its later triggers of the same batch: a rule of
+     * this course alone is paused once and its owner told once, a shared rule loses that course's trigger once.
+     * The control rule's triggers, before, between and after the poison ones, all run.
+     *
+     * @param bool $shared Assign the poison rule to a second course, so its trigger is dropped instead of the rule paused
+     * @return void
+     */
+    #[DataProvider('contained_rule_provider')]
+    public function test_a_contained_rule_is_skipped_for_the_rest_of_the_run(bool $shared): void {
+        global $DB;
+
+        $this->preventResetByRollback();
+        $date = 1706173200;
+        $poison = [['pluginname' => 'messageagent', 'params' => '{"title":"T","message":{"text":["not","text"]}}']];
+        $healthy = [['pluginname' => 'messageagent', 'params' => '{"title":"H","message":{"text":"Still delivered"}}']];
+        $before = $this->create_cron_rule('Control rule', $healthy, $date - 300, false);
+        $poisonid = $this->create_cron_rule('Poison rule', $poison, $date - 240, false);
+        if ($shared) {
+            $DB->insert_record('notificationsagent_context', (object) [
+                'ruleid' => $poisonid,
+                'contextid' => CONTEXT_COURSE,
+                'objectid' => self::getDataGenerator()->create_course()->id,
+            ]);
+        }
+        // A second learner's trigger of each rule, later in the same batch.
+        $second = self::getDataGenerator()->create_and_enrol(self::$course);
+        self::getDataGenerator()->create_user_course_lastaccess($second, self::$course, self::USER_LASTACCESS);
+        foreach ([$poisonid => $date - 120, $before => $date - 60] as $ruleid => $startdate) {
+            $DB->insert_record('notificationsagent_triggers', (object) [
+                'ruleid' => $ruleid,
+                'conditionid' => $DB->get_field('notificationsagent_condition', 'id', ['ruleid' => $ruleid], MUST_EXIST),
+                'courseid' => self::$course->id,
+                'userid' => $second->id,
+                'startdate' => $startdate,
+            ]);
+        }
+        $this->assertSame(2, $DB->count_records('notificationsagent_triggers', ['ruleid' => $poisonid]));
+        set_config('cronlastrun', $date - 3600, 'local_notificationsagent');
+
+        $sink = $this->redirectMessages();
+        $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $task->set_timestarted($date);
+        ob_start();
+        $task->execute();
+        $output = ob_get_clean();
+        $subjects = array_column($sink->get_messages(), 'subject');
+        $sink->close();
+
+        $this->assertSame(1, substr_count($output, 'Rule ' . $poisonid . ' failed'), $output);
+        $notice = 'Poison rule ' . get_string('status_broken', 'local_notificationsagent');
+        $this->assertSame(1, count(array_keys($subjects, $notice, true)));
+        $this->assertEquals(
+            $shared ? rule::RESUME_RULE : rule::PAUSE_RULE,
+            $DB->get_field('notificationsagent_rule', 'status', ['id' => $poisonid])
+        );
+        // The second learner's row was never reached, so nobody evaluated, rescheduled or dropped it. (The evaluation
+        // rewrites the first learner's trigger before it fails, so the rows are not counted.)
+        $this->assertTrue($DB->record_exists(
+            'notificationsagent_triggers',
+            ['ruleid' => $poisonid, 'userid' => $second->id, 'startdate' => $date - 120]
+        ));
+
+        // Control: both learners' triggers of the healthy rule ran, one before the poison rule and one after it.
+        $this->assertSame(2, $DB->count_records('notificationsagent_report', ['ruleid' => $before]));
+        $this->assertEquals($date - 60, (int) get_config('local_notificationsagent', 'cronlastrun'));
+    }
+
+    /**
+     * The two ways a failing rule is contained: paused, or its course's trigger dropped.
+     *
+     * @return array
+     */
+    public static function contained_rule_provider(): array {
+        return [
+            'Rule of this course alone' => [false],
+            'Rule shared with another course' => [true],
+        ];
     }
 
     /**

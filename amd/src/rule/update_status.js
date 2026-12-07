@@ -141,7 +141,7 @@ const setRuleStatus = async(id, status) => {
             if (!status) {
                 updateStatusItemText = await getString('statuspause', 'local_notificationsagent');
                 updateStatusItem.setAttribute(selectors.updateStatusRuleDataState, STATUS_TYPE.RESUMED);
-                updateStatusItemIcon.className = 'fa fa-pause mr-2';
+                updateStatusItemIcon.className = 'fa fa-pause me-2';
                 updateStatusItemMessage = await getString('status_acceptactivated', 'local_notificationsagent');
 
                 if (!cardBadge.classList.contains('badge-required')) {
@@ -152,7 +152,7 @@ const setRuleStatus = async(id, status) => {
             } else {
                 updateStatusItemText = await getString('statusactivate', 'local_notificationsagent');
                 updateStatusItem.setAttribute(selectors.updateStatusRuleDataState, STATUS_TYPE.PAUSED);
-                updateStatusItemIcon.className = 'fa fa-play mr-2';
+                updateStatusItemIcon.className = 'fa fa-play me-2';
                 updateStatusItemMessage = await getString('status_acceptpaused', 'local_notificationsagent');
 
                 if (!cardBadge.classList.contains('badge-required')) {

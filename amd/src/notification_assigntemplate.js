@@ -191,7 +191,7 @@ export const init = () => {
         var modal = $(this);
         modal.find('.modal-title > span').text($('#card-' + idtemplate + ' .badge-type').text());
         modal.find('.badge').text($('#card-' + idtemplate + ' .badge-type').text());
-        modal.find('.badge').attr('class', 'mr-2 ' + $('#card-' + idtemplate + ' .badge-type').attr('class'));
+        modal.find('.badge').attr('class', 'me-2 ' + $('#card-' + idtemplate + ' .badge-type').attr('class'));
 
         modal.find('.modal-body .name').text($('#card-' + idtemplate + ' .name').text());
 
@@ -223,7 +223,7 @@ export const init = () => {
         }).catch(Notification.exception);
     });
     $('#assignTemplateModal').on('hide.bs.modal', function() {
-        $('#assignTemplateModal .custom-control-input').prop('checked', false);
+        $('#assignTemplateModal .form-check-input').prop('checked', false);
     });
     $('#assignTemplateModal .collapse').on('show.bs.collapse', function() {
         $(this).parents('.listitem-category').removeClass('collapsed');
@@ -234,7 +234,7 @@ export const init = () => {
 
     /* Checkbox */
     $('#assignTemplateModal #course-category-select-all').on('click', function() {
-        var checkassign = $('#assignTemplateModal .category-listing .custom-control-input');
+        var checkassign = $('#assignTemplateModal .category-listing .form-check-input');
         checkassign.prop('checked', $(this).prop('checked'));
 
         // After checking Select all, display the count of selected items.
@@ -242,7 +242,7 @@ export const init = () => {
     });
     $('#assignTemplateModal .category-listing').on('change', 'input[type=checkbox]', function() {
         var checkssubcategoriescourses =
-            '#category-listing-content-' + $(this).attr("id").replace('checkboxcategory-', '') + ' .custom-control-input';
+            '#category-listing-content-' + $(this).attr("id").replace('checkboxcategory-', '') + ' .form-check-input';
         $('#assignTemplateModal .category-listing ' + checkssubcategoriescourses).prop('checked', $(this).prop('checked'));
         $('#assignTemplateModal .category-listing ' + checkssubcategoriescourses).prop('disabled', $(this).prop('checked'));
 
