@@ -1,2 +1,2 @@
-# restore_verdict() no longer asks the restorer's subplugin capability.
-s~!isset\(\$enabled\[\$row->pluginname\]\) \|\| !\$plugin->check_capability\(\$context\)~!isset(\$enabled[\$row->pluginname])~;
+# restore_verdict() no longer asks the deciding user's subplugin capability.
+s~ \|\| !\$plugin->check_capability\(\$context, \$userid\)\)\)~))~;
