@@ -37,13 +37,15 @@ namespace notificationscondition_coursestart\task;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_coursestart\coursestart;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class coursestart_crontask_test
- *
- * @covers \notificationscondition_coursestart\task\coursestart_crontask
- * @group  notificationsagent
  */
+#[CoversClass(\notificationscondition_coursestart\task\coursestart_crontask::class)]
+#[Group('notificationsagent')]
 final class coursestart_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -102,10 +104,8 @@ final class coursestart_crontask_test extends \advanced_testcase {
      *
      * @param int $date
      * @param int $user
-     *
-     * @dataProvider dataprovider
-     * @covers       \notificationscondition_coursestart\task\coursestart_crontask::execute
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($date, $user): void {
         global $DB, $USER;
         $pluginname = coursestart::NAME;
@@ -167,7 +167,6 @@ final class coursestart_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_coursestart\task\coursestart_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

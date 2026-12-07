@@ -40,12 +40,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_activityend\activityend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for activityend.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activityend\activityend::class)]
+#[Group('notificationsagent')]
 final class activityend_test extends \advanced_testcase {
     /**
      * @var rule
@@ -145,11 +148,8 @@ final class activityend_test extends \advanced_testcase {
      * @param string $param
      * @param int $complementary
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_activityend\activityend::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $param, $complementary, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -199,8 +199,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_activityend\activityend::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -208,8 +206,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_activityend\activityend::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -217,8 +213,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_activityend\activityend::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -226,12 +220,10 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_activityend\activityend::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
@@ -244,10 +236,8 @@ final class activityend_test extends \advanced_testcase {
      * @param int $param
      * @param int $complementary
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_activityend\activityend::estimate_next_time
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_estimatenexttime($timeaccess, $usecache, $param, $complementary, $expected): void {
         $this->mock_clock_with_frozen($timeaccess);
         self::$context->set_timeaccess($timeaccess);
@@ -277,8 +267,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_activityend\activityend::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -289,8 +277,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_activityend\activityend::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -304,8 +290,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_activityend\activityend::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -323,8 +307,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_activityend\activityend::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -348,8 +330,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_activityend\activityend::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -388,8 +368,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test set default
-     *
-     * @covers \notificationscondition_activityend\activityend::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -433,8 +411,6 @@ final class activityend_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activityend\activityend::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

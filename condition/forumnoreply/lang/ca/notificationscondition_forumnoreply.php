@@ -43,4 +43,3 @@ $string['modname'] = 'forumnoreply';
 $string['pluginname'] = 'Condició: fil obert pel usuari sense resposta.';
 $string['privacy:metadata'] = 'El plugin forumnoreply no emmagatzema cap dada personal.';
 $string['subtype'] = 'forumnoreply';
-

@@ -36,7 +36,6 @@ use local_notificationsagent\rule;
  * Import modal form
  */
 class import_form extends dynamic_form {
-
     /**
      * Process the form submission
      *
@@ -100,9 +99,9 @@ class import_form extends dynamic_form {
 
     /**
      * Array to obj function
-     * @param $array
-     * @param $recursive
-     * @param $countrecursive
+     * @param array $array
+     * @param bool|int $recursive
+     * @param int $countrecursive
      * @return \stdClass
      */
     public function array_to_object($array, $recursive = true, &$countrecursive = 0) {
@@ -178,8 +177,13 @@ class import_form extends dynamic_form {
         $mform->addElement('hidden', 'courseid');
         $mform->setType('courseid', PARAM_INT);
 
-        $mform->addElement('filepicker', 'importfile', get_string('import_choose', 'local_notificationsagent'), null,
-            ['accepted_types' => '.json']);
+        $mform->addElement(
+            'filepicker',
+            'importfile',
+            get_string('import_choose', 'local_notificationsagent'),
+            null,
+            ['accepted_types' => '.json']
+        );
         $mform->addRule('importfile', null, 'required');
     }
 }

@@ -520,7 +520,8 @@ class notificationsagent {
      *
      * @param int $ruleid Rule identifier
      * @param int $courseid Course identifier
-     * @param array{token: int, inprogress: bool} $state Rebuild state
+     * @param array $state Rebuild state: token (int) and inprogress (bool)
+     * @return void
      */
     private static function set_rebuild_state(int $ruleid, int $courseid, array $state): void {
         $cache = self::get_rebuild_state_cache();
@@ -583,10 +584,11 @@ class notificationsagent {
      *
      * @param array $deletedata
      * @param array $insertdata
+     * @param array $params Placeholder values of the $deletedata fragments
      *
      * @return void
      */
-    public static function set_timer_cache($deletedata, $insertdata , $params = []) {
+    public static function set_timer_cache($deletedata, $insertdata, $params = []) {
         global $DB;
         if (!empty($deletedata)) {
             $todelete = implode(' OR ', $deletedata);
@@ -602,10 +604,11 @@ class notificationsagent {
      *
      * @param array $deletedata
      * @param array $insertdata
+     * @param array $params Placeholder values of the $deletedata fragments
      *
      * @return void
      */
-    public static function set_time_trigger($deletedata, $insertdata , $params = []) {
+    public static function set_time_trigger($deletedata, $insertdata, $params = []) {
         global $DB;
 
         if (!empty($deletedata)) {

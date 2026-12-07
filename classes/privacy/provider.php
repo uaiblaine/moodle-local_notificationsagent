@@ -45,8 +45,8 @@ use core_privacy\local\request;
  * Provider user data class
  */
 class provider implements
-    \core_privacy\local\request\core_userlist_provider,
     \core_privacy\local\metadata\provider,
+    \core_privacy\local\request\core_userlist_provider,
     \core_privacy\local\request\subsystem\provider {
     /**
      * Privacy  notifications agent  provider.
@@ -169,7 +169,7 @@ class provider implements
             $records = $DB->get_records($table, $conditions);
             foreach ($records as $record) {
                 foreach ($contexts as $context) {
-                    request\writer::with_context($context)->export_data( [$table], $record);
+                    request\writer::with_context($context)->export_data([$table], $record);
                 }
             }
         }
@@ -240,7 +240,7 @@ class provider implements
                 $DB->delete_records_select('notificationsagent_launched', $select, $params);
                 $DB->delete_records_select('notificationsagent_triggers', $select, $params);
                 $params = ['objectid' => $context->instanceid, 'contextid' => $context->contextlevel];
-                $rulestodelete = $DB->get_records('notificationsagent_context' , $params, '', 'ruleid');
+                $rulestodelete = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
                 foreach ($rulestodelete as $ruletodelete) {
                     foreach ($userids as $userid) {
                         $DB->delete_records('notificationsagent_rule', ['id' => $ruletodelete->ruleid, 'createdby' => $userid]);
@@ -269,7 +269,7 @@ class provider implements
         $DB->delete_records('notificationsagent_triggers', $params);
 
             $params = ['objectid' => $courseid, 'contextid' => CONTEXT_COURSE];
-            $rulestodelete = $DB->get_records('notificationsagent_context' , $params, '', 'ruleid');
+            $rulestodelete = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
         foreach ($rulestodelete as $ruletodelete) {
             if (!isset($userid)) {
                 $DB->delete_records('notificationsagent_rule', ['id' => $ruletodelete->ruleid]);
@@ -282,6 +282,4 @@ class provider implements
             \local_notificationsagent\notificationsagent::invalidate_conditions_cache();
         }
     }
-
-
 }

@@ -36,12 +36,15 @@ namespace notificationscondition_activityavailable\task;
 
 use local_notificationsagent\rule;
 use notificationscondition_activityavailable\activityavailable;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the activityavailable_crontask task.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activityavailable\task\activityavailable_crontask::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class activityavailable_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -97,10 +100,6 @@ final class activityavailable_crontask_test extends \advanced_testcase {
 
     /**
      * Testing excute method from task.
-     *
-     * @covers \notificationscondition_activityavailable\task\activityavailable_crontask::execute
-     * @covers \local_notificationsagent\helper\helper::custom_mtrace
-     *
      */
     public function test_execute(): void {
         global $DB, $USER;
@@ -156,7 +155,6 @@ final class activityavailable_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_activityavailable\task\activityavailable_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

@@ -41,15 +41,23 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
 use notificationsaction_messageagent\messageagent;
 use notificationscondition_weekend\weekend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Compares the rendered HTML with the fixtures in tests/fixtures/output.
  *
  * The comparison is done on a normalised DOM (sorted attributes, collapsed whitespace)
  * because the JavaScript and the Behat tests depend on the ids, classes and data attributes.
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[CoversClass(\local_notificationsagent\output\category_picker::class)]
+#[CoversClass(\local_notificationsagent\output\renderer::class)]
+#[CoversClass(\local_notificationsagent\form\editrule_form::class)]
+#[CoversClass(\local_notificationsagent\notificationactionplugin::class)]
+#[CoversClass(\local_notificationsagent\notificationplugin::class)]
+#[Group('notificationsagent')]
 final class html_output_test extends \advanced_testcase {
     /** @var array Category tree with the same shape returned by helper::build_category_array() */
     public const CATEGORY_TREE = [
@@ -198,8 +206,6 @@ final class html_output_test extends \advanced_testcase {
 
     /**
      * Category items keep the legacy DOM.
-     *
-     * @covers \local_notificationsagent\helper\helper::build_output_categories
      */
     public function test_category_items(): void {
         $this->resetAfterTest();
@@ -208,9 +214,6 @@ final class html_output_test extends \advanced_testcase {
 
     /**
      * The category picker keeps the legacy DOM.
-     *
-     * @covers \local_notificationsagent\output\category_picker
-     * @covers \local_notificationsagent\output\renderer
      */
     public function test_category_picker(): void {
         global $PAGE;
@@ -237,12 +240,10 @@ final class html_output_test extends \advanced_testcase {
     /**
      * The tab navigation keeps the legacy DOM.
      *
-     * @covers \local_notificationsagent\output\renderer::tabnav
-     * @dataProvider tabnav_provider
-     *
      * @param string $target Active tab
      * @param string $fixture Fixture file name
      */
+    #[DataProvider('tabnav_provider')]
     public function test_tabnav(string $target, string $fixture): void {
         global $PAGE;
         $this->resetAfterTest();
@@ -252,8 +253,6 @@ final class html_output_test extends \advanced_testcase {
 
     /**
      * The HTML of the rule edition form keeps the legacy DOM.
-     *
-     * @covers \local_notificationsagent\form\editrule_form::definition_after_data
      */
     public function test_editrule_form(): void {
         $this->resetAfterTest();
@@ -274,8 +273,6 @@ final class html_output_test extends \advanced_testcase {
 
     /**
      * The action placeholders keep the legacy DOM.
-     *
-     * @covers \local_notificationsagent\notificationactionplugin::placeholders
      */
     public function test_placeholders(): void {
         $this->resetAfterTest();
@@ -291,8 +288,6 @@ final class html_output_test extends \advanced_testcase {
 
     /**
      * The subplugin title keeps the legacy DOM.
-     *
-     * @covers \local_notificationsagent\notificationplugin::get_ui_title
      */
     public function test_subplugin_title(): void {
         $this->resetAfterTest();

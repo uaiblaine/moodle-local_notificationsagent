@@ -40,13 +40,15 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\writer;
 use notificationsaction_bootstrapnotifications\bootstrapmessages;
 use core_privacy\local\request\userlist;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * Tests for the bootstrapnotifications action.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_bootstrapnotifications\privacy\provider::class)]
+#[Group('notificationsagent')]
 final class provider_test extends \advanced_testcase {
-
     /**
      * @var \stdClass
      */
@@ -69,12 +71,10 @@ final class provider_test extends \advanced_testcase {
         $bootstrap->set('courseid', self::$course->id);
         $bootstrap->set('message', 'Message test');
         $bootstrap->save();
-
     }
 
     /**
      *  Get metadata
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::get_metadata
      * @return void
      */
     public function test_get_metadata(): void {
@@ -87,7 +87,6 @@ final class provider_test extends \advanced_testcase {
 
     /**
      *  Get context for userid test
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::get_contexts_for_userid
      * @return void
      */
     public function test_get_contexts_for_userid(): void {
@@ -99,14 +98,16 @@ final class provider_test extends \advanced_testcase {
     }
     /**
      * Exportdata  test
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::export_user_data
      * @return void
      */
     public function test_export_user_data(): void {
 
         $contextlist = provider::get_contexts_for_userid(self::$user->id);
-        $approvedcontextlist = new approved_contextlist(self::$user, 'notificationsaction_bootstrapnotifications',
-            [$contextlist->get_contexts()[0]->id]);
+        $approvedcontextlist = new approved_contextlist(
+            self::$user,
+            'notificationsaction_bootstrapnotifications',
+            [$contextlist->get_contexts()[0]->id]
+        );
         $this->assertNotEmpty($approvedcontextlist);
         $this->assertEquals('notificationsaction_bootstrapnotifications', $approvedcontextlist->get_component());
 
@@ -125,9 +126,7 @@ final class provider_test extends \advanced_testcase {
 
     /**
      * Delete for all users in context test
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::delete_data_for_all_users_in_context
      * @return void
-     *
      */
     public function test_delete_data_for_all_users_in_context(): void {
         global $DB;
@@ -141,7 +140,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Delete data for user
      *
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::delete_data_for_user
      * @return void
      */
     public function test_delete_data_for_user(): void {
@@ -171,7 +169,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Get users in context test
      * @return void
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::get_users_in_context
      */
     public function test_get_users_in_context(): void {
 
@@ -190,13 +187,11 @@ final class provider_test extends \advanced_testcase {
         $this->assertCount(2, $userlist->get_userids());
         $this->assertTrue(in_array(self::$user->id, $userlist->get_userids()));
         $this->assertTrue(in_array($user2->id, $userlist->get_userids()));
-
     }
 
     /**
      * Delete data for users test
      * @return void
-     * @covers \notificationsaction_bootstrapnotifications\privacy\provider::delete_data_for_users
      */
     public function test_delete_data_for_users(): void {
         global $DB;

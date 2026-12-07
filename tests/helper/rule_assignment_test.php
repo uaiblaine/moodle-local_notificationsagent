@@ -35,13 +35,14 @@
 namespace local_notificationsagent\helper;
 
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing the rule assignment helper.
- *
- * @group notificationsagent
- * @covers \local_notificationsagent\helper\rule_assignment
  */
+#[CoversClass(\local_notificationsagent\helper\rule_assignment::class)]
+#[Group('notificationsagent')]
 final class rule_assignment_test extends \advanced_testcase {
     /**
      * Create a rule in the given course.

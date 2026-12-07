@@ -36,7 +36,6 @@
 namespace local_notificationsagent\external;
 
 use local_notificationsagent\rule;
-
 use external_function_parameters;
 use external_value;
 use external_warnings;

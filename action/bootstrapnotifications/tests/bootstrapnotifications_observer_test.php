@@ -41,12 +41,16 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationsaction_bootstrapnotifications\bootstrapmessages;
 use notificationsaction_bootstrapnotifications\bootstrapnotifications;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test boostrapnotificationss
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_bootstrapnotifications_observer::class)]
+#[CoversClass(\notificationsaction_bootstrapnotifications\bootstrapmessages::class)]
+#[Group('notificationsagent')]
 final class bootstrapnotifications_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -122,15 +126,10 @@ final class bootstrapnotifications_observer_test extends \advanced_testcase {
     /**
      * Test case for the course_viewed observer event.
      *
-     * @dataProvider dataprovider
-     *
      * @param string $message Message to create a bootstrap notification.
      * @param int $course Course ID, SITEID for front page.
-     *
-     * @covers       \notificationsaction_bootstrapnotifications_observer::course_viewed
-     * @covers       \notificationsaction_bootstrapnotifications\bootstrapmessages::get_records
-     *
      */
+    #[DataProvider('dataprovider')]
     public function test_course_viewed($message, $course): void {
         global $SESSION;
 

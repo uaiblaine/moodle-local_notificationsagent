@@ -41,14 +41,18 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+
 defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/local/notificationsagent/condition/itemgraded/compatibility.php');
 /**
  * Class for testing the itemgraded.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_itemgraded\itemgraded::class)]
+#[Group('notificationsagent')]
 final class itemgraded_test extends \advanced_testcase {
     /**
      * @var rule
@@ -125,11 +129,8 @@ final class itemgraded_test extends \advanced_testcase {
      * @param bool $complementary
      * @param int $correctquestions
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_itemgraded\itemgraded::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $param, $complementary, $correctquestions, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -182,7 +183,8 @@ final class itemgraded_test extends \advanced_testcase {
             $i++;
         }
 
-        $attemptobj->process_finish(time(), false);
+        $attemptobj->process_submit($timenow, false);
+        $attemptobj->process_grade_submission($timenow);
         $result = self::$subplugin->evaluate(self::$context);
 
         $this->assertSame($result, $expected);
@@ -197,12 +199,20 @@ final class itemgraded_test extends \advanced_testcase {
                 'CONDITION > 10' => [1704445200, '{"op":">", "grade":10}', notificationplugin::COMPLEMENTARY_CONDITION, 6, true],
                 'CONDITION > 50 Incorrect' => [1704445200, '{"op":">", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 2,
                 false],
-                'GRADE = 0 with 0 correct' => [1704445200, '{"op":"=", "grade":0}', notificationplugin::COMPLEMENTARY_CONDITION, 0, true],
-                'GRADE = 100 with 10 correct' => [1704445200, '{"op":"=", "grade":100}', notificationplugin::COMPLEMENTARY_CONDITION, 10, true],
-                'GRADE < 50 with 4 correct' => [1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 4, true],
-                'GRADE < 50 with 6 correct (false)' => [1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 6, false],
-                'GRADE >= 50 with 5 correct' => [1704445200, '{"op":">=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 5, true],
-                'GRADE <= 50 with 5 correct' => [1704445200, '{"op":"<=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 5, true],
+                'GRADE = 0 with 0 correct' => [1704445200, '{"op":"=", "grade":0}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    0, true],
+                'GRADE = 100 with 10 correct' => [
+                    1704445200, '{"op":"=", "grade":100}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    10, true],
+                'GRADE < 50 with 4 correct' => [1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    4, true],
+                'GRADE < 50 with 6 correct (false)' => [
+                    1704445200, '{"op":"<", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    6, false],
+                'GRADE >= 50 with 5 correct' => [1704445200, '{"op":">=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    5, true],
+                'GRADE <= 50 with 5 correct' => [1704445200, '{"op":"<=", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION,
+                    5, true],
                 'INVALID OP' => [1704445200, '{"op":"X", "grade":50}', notificationplugin::COMPLEMENTARY_CONDITION, 10, false],
 
         ];
@@ -210,8 +220,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -219,8 +227,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -228,8 +234,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -237,20 +241,16 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_cmid
      */
     public function test_getcmid(): void {
         $this->assertNull(self::$subplugin->get_cmid(self::$context));
@@ -264,10 +264,8 @@ final class itemgraded_test extends \advanced_testcase {
      * @param bool $complementary
      * @param int $correctquestions
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_itemgraded\itemgraded::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $param, $complementary, $correctquestions, $expected): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -320,7 +318,8 @@ final class itemgraded_test extends \advanced_testcase {
             $i++;
         }
 
-        $attemptobj->process_finish(time(), false);
+        $attemptobj->process_submit($timenow, false);
+        $attemptobj->process_grade_submission($timenow);
         $result = self::$subplugin->estimate_next_time(self::$context);
 
         if ($expected) {
@@ -347,8 +346,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -359,8 +356,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -374,8 +369,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::process_markups
      */
     public function test_processmarkups(): void {
 
@@ -394,9 +387,8 @@ final class itemgraded_test extends \advanced_testcase {
      * Test get ui.
      *
      * @param bool $template Whether to use a template or not.
-     * @covers       \notificationscondition_itemgraded\itemgraded::get_ui
-     * @dataProvider datagetui
      */
+    #[DataProvider('datagetui')]
     public function test_getui($template = false): void {
         if ($template) {
             self::$rule->set_template(0);
@@ -464,8 +456,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_itemgraded\itemgraded::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -482,8 +472,6 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_itemgraded\itemgraded::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['conditiontext'] = 'Baldintza gutxiago baino gehiagotan [N] aldiz hasi da eta gutxienez [TTTT] denbora darama.';
@@ -44,4 +43,3 @@ $string['numberoftimes_crontask'] = 'numberoftimes cron task';
 $string['pluginname'] = 'Baldintzaren baldintza gutxiago baino gehiagotan zenbaki batzuk baino gutxiago hasi da eta gutxienez denbora bat.';
 $string['privacy:metadata'] = 'numberoftimes pluginak ez du datu pertsonalik gordetzen.';
 $string['subtype'] = 'numberoftimes';
-

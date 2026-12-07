@@ -37,12 +37,15 @@ namespace notificationscondition_activitymodified;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use local_notificationsagent\notificationsagent;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the observer of the activitymodified condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitymodified_observer::class)]
+#[Group('notificationsagent')]
 final class activitymodified_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -91,10 +94,8 @@ final class activitymodified_observer_test extends \advanced_testcase {
      *
      * @param string $role Role name
      * @param int $fileuploadtime File uploaded time
-     *
-     * @covers       \notificationscondition_activitymodified_observer::course_module_updated
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($role, $fileuploadtime): void {
         global $DB, $USER;
 
@@ -186,9 +187,6 @@ final class activitymodified_observer_test extends \advanced_testcase {
         } else {
             $this->assertFalse($trigger);
             $this->assertFalse($cache);
-        }
-
-        if (!is_null($fileuploadtime)) {
         }
     }
 

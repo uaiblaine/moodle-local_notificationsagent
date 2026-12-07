@@ -130,12 +130,12 @@ const setRuleShare = async(id, shared) => {
     try {
         let response = await updateRuleShare(id, shared);
 
-        if ($.isEmptyObject(response['warnings'])) {
+        if ($.isEmptyObject(response.warnings)) {
             let shareItem = document.querySelector('a#share-rule-' + id);
             let shareItemIcon = document.createElement('i');
             let shareItemText = '';
             let shareItemMessage = '';
-            let shareItemTag= document.querySelector('div#card-'+id).querySelector('span.badge');
+            let shareItemTag = document.querySelector('div#card-' + id).querySelector('span.badge');
             if (!shared) {
                 shareItemTag.textContent = await getString('type_sharedrule', 'local_notificationsagent');
                 shareItemTag.classList.add("shared");
@@ -162,7 +162,7 @@ const setRuleShare = async(id, shared) => {
             });
         } else {
             Notification.addNotification({
-                message: response['warnings'][0].message,
+                message: response.warnings[0].message,
                 type: 'error'
             });
         }

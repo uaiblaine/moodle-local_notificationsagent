@@ -41,14 +41,11 @@ use core_privacy\local\request\contextlist;
 use core_privacy\local\request\core_userlist_provider;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request;
+
 /**
  *  Privacy provider class
  */
-class provider implements
-    core_userlist_provider,
-    \core_privacy\local\metadata\provider,
-    request\subsystem\provider {
-
+class provider implements \core_privacy\local\metadata\provider, core_userlist_provider, request\subsystem\provider {
     /**
      * Privacy provider for bootstrapnotifications
      *
@@ -97,11 +94,11 @@ class provider implements
         $userid = $contextlist->get_user()->id;
         $records = $DB->get_records('notificationsagent_bootstrap', ['userid' => $userid]);
         foreach ($contextlist->get_contexts() as $context) {
-
             foreach ($records as $record) {
                 request\writer::with_context($context)
                     ->export_data(
-                        ['notificationsagent_bootstrap'], $record
+                        ['notificationsagent_bootstrap'],
+                        $record
                     );
             }
         }

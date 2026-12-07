@@ -36,13 +36,14 @@ namespace local_notificationsagent\external;
 
 use core_external\external_api;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing external get rule assigned contexts.
- *
- * @group notificationsagent
- * @covers \local_notificationsagent\external\get_rule_assigned_contexts
  */
+#[CoversClass(\local_notificationsagent\external\get_rule_assigned_contexts::class)]
+#[Group('notificationsagent')]
 final class get_rule_assigned_contexts_test extends \advanced_testcase {
     /**
      * Create a rule in the given course.

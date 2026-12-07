@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_activitycompleted\activitycompleted;
 use local_notificationsagent\form\editrule_form;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the activitycompleted.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitycompleted\activitycompleted::class)]
+#[Group('notificationsagent')]
 final class activitycompleted_test extends \advanced_testcase {
     /**
      * @var rule
@@ -125,11 +128,8 @@ final class activitycompleted_test extends \advanced_testcase {
      * @param string $conditionjson
      * @param int $completed
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_activitycompleted\activitycompleted::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate(string $conditionjson, int $completed, bool $expected): void {
         global $DB;
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -180,8 +180,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -189,8 +187,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -198,8 +194,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -207,21 +201,16 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test estimate next time
-     *
-     * @covers       \notificationscondition_activitycompleted\activitycompleted::estimate_next_time
-     * @dataProvider dataestimate
      *
      * @param string $conditionjson
      * @param int $complementary
@@ -231,6 +220,7 @@ final class activitycompleted_test extends \advanced_testcase {
      * @return void
      * @throws \coding_exception
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($conditionjson, $complementary, $expected, $completed): void {
         global $DB;
         $this->mock_clock_with_frozen(1704099600);
@@ -255,7 +245,6 @@ final class activitycompleted_test extends \advanced_testcase {
         $result = self::$subplugin->estimate_next_time(self::$context);
 
         $this->assertEquals($expected, $result);
-
     }
 
     /**
@@ -286,8 +275,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -298,8 +285,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -313,8 +298,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -329,8 +312,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -349,8 +330,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_activitycompleted\activitycompleted::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -377,8 +356,6 @@ final class activitycompleted_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activitycompleted\activitycompleted::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');

@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['activityopen_crontask'] = 'activityopen cron task';
@@ -44,4 +43,3 @@ $string['modname'] = 'activityopen';
 $string['pluginname'] = 'Condición relativa al comienzo de una actividad';
 $string['privacy:metadata'] = 'El plugin de activityopen no almacena ningún dato personal.';
 $string['subtype'] = 'activityopen';
-

@@ -34,7 +34,6 @@
 
 namespace notificationscondition_activitystudentend\privacy;
 
-
 use core_privacy\local\metadata\collection;
 use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
@@ -47,11 +46,7 @@ use core_privacy\local\request\writer;
 /**
  *  Privacy provider class
  */
-class provider implements
-    core_userlist_provider,
-    \core_privacy\local\metadata\provider,
-    request\subsystem\provider {
-
+class provider implements \core_privacy\local\metadata\provider, core_userlist_provider, request\subsystem\provider {
     /**
      *  Data stored by plugin
      *
@@ -200,6 +195,4 @@ class provider implements
             ]);
         }
     }
-
-
 }

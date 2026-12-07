@@ -33,8 +33,8 @@
  */
 
 require(__DIR__ . '/../../config.php');
-require_once(__DIR__ ."/../../lib/modinfolib.php");
-require_once(__DIR__ ."/lib.php");
+require_once(__DIR__ . "/../../lib/modinfolib.php");
+require_once(__DIR__ . "/lib.php");
 
 use local_notificationsagent\helper\helper;
 use local_notificationsagent\output\category_picker;

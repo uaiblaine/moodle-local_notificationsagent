@@ -17,24 +17,25 @@ YUI.add('moodle-local_notificationsagent-form', function (Y, NAME) {
  *
  * @module moodle-local_notificationsagent-form
  */
-M.local_notificationsagent = M.local_notificationsagent || {};
+// The M namespace takes the frankenstyle component name, as every Moodle YUI module does.
+M.local_notificationsagent = M.local_notificationsagent || {}; // eslint-disable-line camelcase
 
 /**
  * @class M.local_notificationsagent
  * @extends M.core_availability
  */
-M.local_notificationsagent = Y.Object(M.core_availability);
+M.local_notificationsagent = Y.Object(M.core_availability); // eslint-disable-line camelcase
 
 /**
  * CUSTOM ISYC
- * 
+ *
  * Called to initialise the system when the page loads. This method will
  * also call the init method for each plugin.
  *
  * @method init
  */
-M.core_availability.form.init = function (pluginParams) {
-    
+M.core_availability.form.init = function(pluginParams) {
+
     // Init all plugins.
     for (var plugin in pluginParams) {
         var params = pluginParams[plugin];
@@ -68,54 +69,54 @@ M.core_availability.form.init = function (pluginParams) {
         }
     }
 
-    var dataConditions = { c: [], op: '&', showc: true }
-    var dataExceptions = { c: [], op: '!|', showc: true }
-    if(data !== null){
+    var dataConditions = {c: [], op: '&', showc: true};
+    var dataExceptions = {c: [], op: '!|', showc: true};
+    if (data !== null) {
         // Construct children.
-        for (let i = 0; i < data.c.length; i++) {
-            let child = data.c[i];
+        for (var i = 0; i < data.c.length; i++) {
+            var child = data.c[i];
             if (data && data.showc !== undefined) {
                 child.showc = data.showc[i];
             }
             // Conditions
-            if(i==0){
-                dataConditions = child
-            }else if(i==1){ // Exceptions
-                dataExceptions = child
+            if (i == 0) {
+                dataConditions = child;
+            } else if (i == 1) { // Exceptions
+                dataExceptions = child;
             }
         }
     }
 
-    
+
     // Generate root json
     this.rootList = new M.core_availability.List(null, true);
 
     this.rootList.removeButton();
-    var newItemCondition,newItemException;
+    var newItemCondition, newItemException;
     // Create a new List object to represent the child conditions
     newItemCondition = new M.local_notificationsagent.List();
-    newItemCondition.constructorChildrenCustom(dataConditions, false, this.rootList,'ac-conditions');
+    newItemCondition.constructorChildrenCustom(dataConditions, false, this.rootList, 'ac-conditions');
     // Generate json
     this.rootList.addChildCustom(newItemCondition);
 
     // Create a new List object to represent the child exceptions
     newItemException = new M.local_notificationsagent.List();
-    newItemException.constructorChildrenCustom(dataExceptions, false, this.rootList,'ac-exceptions');
+    newItemException.constructorChildrenCustom(dataExceptions, false, this.rootList, 'ac-exceptions');
     // Generate json
     this.rootList.addChildCustom(newItemException);
 
-    if(dataConditions.c.length > 0 || dataExceptions.c.length > 0){
+    if (dataConditions.c.length > 0 || dataExceptions.c.length > 0) {
         this.rootList.setVisibilityDiv(false);
     }
-    
+
     this.mainDiv.appendChild(this.rootList.node);
-    
+
     // Update JSON value after loading (to reflect any changes that need
     // to be made to make it valid).
     this.update();
     this.rootList.renumber();
     this.rootList.updateHtml();
-    
+
     // // Add to select
     newItemCondition.selectAddCustom('newcondition');
     newItemException.selectAddCustom('newexception');
@@ -125,7 +126,7 @@ M.core_availability.form.init = function (pluginParams) {
 
     // Listen for form submission - to avoid having our made-up fields
     // submitted, we need to disable them all before submit.
-    this.field.ancestor('form').on('submit', function () {
+    this.field.ancestor('form').on('submit', function() {
         this.mainDiv.all('input,textarea,select').set('disabled', true);
     }, this);
 
@@ -145,14 +146,14 @@ M.core_availability.form.init = function (pluginParams) {
         this.updateRestrictByGroup();
     }
 
-    const tab_active = document.querySelector('#nav-tab a.active');
-    const tab_active_id = tab_active.id;
-    showHideTab(tab_active_id);
-}
+    var tabActive = document.querySelector('#nav-tab a.active');
+    var tabActiveId = tabActive.id;
+    showHideTab(tabActiveId);
+};
 
 /**
  * ISYC
- * 
+ *
  * Maintains a list of children and settings for how they are combined.
  *
  * @method constructorChildrenCustom
@@ -170,7 +171,7 @@ M.local_notificationsagent.List.prototype.constructorChildrenCustom = function(j
         this.root = root;
     }
     // Create DIV structure (without kids).
-    this.node = Y.Node.create('<div id="'+availabilityId+'" class="availability-list"><h3 class="accesshide"></h3>' +
+    this.node = Y.Node.create('<div id="' + availabilityId + '" class="availability-list"><h3 class="accesshide"></h3>' +
             '<div class="availability-inner hide-div">' +
             '<div class="availability-header mb-1"><span>' +
             M.util.get_string('listheader_sign_before', 'availability') + '</span>' +
@@ -196,7 +197,7 @@ M.local_notificationsagent.List.prototype.constructorChildrenCustom = function(j
     }
     this.inner = this.node.one('> .availability-inner');
 
-    var shown = false;//default custom
+    var shown = false;// Default custom
     if (parentRoot) {
         // When the parent is root, add an eye icon before the main list div.
         if (json && json.showc !== undefined) {
@@ -253,7 +254,7 @@ M.local_notificationsagent.List.prototype.constructorChildrenCustom = function(j
 
 /**
  * ISYC
- * 
+ *
  * Adds a child to the end of the list (in HTML and stored data).
  *
  * @method addChildCustom
@@ -268,7 +269,7 @@ M.local_notificationsagent.List.prototype.addChildCustom = function(newItem) {
 
 /**
  * ISYC
- * 
+ *
  * Remove the button in the main list.
  *
  * @method removeButton
@@ -282,7 +283,7 @@ M.core_availability.List.prototype.removeButton = function(newItem) {
 
 /**
  * ISYC
- * 
+ *
  * Set setVisibilityDiv to visible or hidden
  *
  * @method setVisibilityDiv
@@ -296,17 +297,17 @@ M.core_availability.List.prototype.setVisibilityDiv = function(visible) {
 
 /**
  * ISYC
- * 
+ *
  * Add AC options to select.
  *
  * @method selectAddCustom
  * @param {String} conditionType div
  */
 M.local_notificationsagent.List.prototype.selectAddCustom = function(conditionType) {
-    // Add elements to select // 
-    const select = Y.one('#id_'+conditionType+'_select');
-    const fgroupDiv = Y.one('#fgroup_id_'+conditionType+'_group');
-    const div = Y.Node.create('<div class="hide-div"></div>');
+    // Add elements to select //
+    var select = Y.one('#id_' + conditionType + '_select');
+    var fgroupDiv = Y.one('#fgroup_id_' + conditionType + '_group');
+    var div = Y.Node.create('<div class="hide-div"></div>');
 
     var id, button;
     for (var type in M.core_availability.form.plugins) {
@@ -317,7 +318,8 @@ M.local_notificationsagent.List.prototype.selectAddCustom = function(conditionTy
 
         id = conditionType + '_availability_addrestriction_' + type;
 
-        const option = Y.Node.create('<option data-type="ac" value="'+id+'" class="availability-field fcontainer">'+M.util.get_string('title', 'availability_' + type)+'</option>');
+        var option = Y.Node.create('<option data-type="ac" value="' + id + '" class="availability-field fcontainer">'
+            + M.util.get_string('title', 'availability_' + type) + '</option>');
         select.appendChild(option);
 
         // Add entry for plugin.
@@ -331,7 +333,7 @@ M.local_notificationsagent.List.prototype.selectAddCustom = function(conditionTy
 
 /**
  * ISYC
- * 
+ *
  * Gets an add handler function used by the dialogue to add a particular item.
  *
  * @method getAddHandlerCustom
@@ -350,20 +352,20 @@ M.local_notificationsagent.List.prototype.getAddHandlerCustom = function(type) {
         }
         // Add to list.
         this.addChildCustom(newItem);
-        
+
         // Update the form and list HTML.
         M.core_availability.form.update();
         M.core_availability.form.rootList.renumber();
         this.updateHtml();
         newItem.focusAfterAdd();
-        
-        M.core_availability.form.rootList.setVisibilityDiv(false);//show
+
+        M.core_availability.form.rootList.setVisibilityDiv(false);// Show
     };
 };
 
 /**
  * CUSTOM ISYC
- * 
+ *
  * Deletes a descendant item (Item or List). Called when the user clicks a delete icon.
  * Remove this line => this.inner.one('> .availability-button').one('button').focus();
  *
@@ -388,8 +390,8 @@ M.local_notificationsagent.List.prototype.deleteDescendant = function(descendant
             M.core_availability.form.update();
             this.updateHtml();
 
-            if(!this.children.length>0){
-                // console.log('M.local_notificationsagent.List.prototype.deleteDescendant',this.root);
+            if (!this.children.length > 0) {
+                // Console.log('M.local_notificationsagent.List.prototype.deleteDescendant',this.root);
                 this.setVisibilityDiv(true);
             }
 
@@ -407,35 +409,37 @@ M.local_notificationsagent.List.prototype.deleteDescendant = function(descendant
 };
 
 // Event to tab click
-document.querySelectorAll('a[data-toggle="tab"]').forEach(function (link) {
-    link.addEventListener('click', function (e) {
+document.querySelectorAll('a[data-toggle="tab"]').forEach(function(link) {
+    link.addEventListener('click', function(e) {
         showHideTab(e.target.id);
     });
 });
 
-//////////////// UTILS //////////////////////////
-function showHideTab(id){
+// ////////////// UTILS //////////////////////////
+function showHideTab(id) {
     document.querySelector('input[name="tab-target"]').value = id;
-    const ac_conditions = document.querySelector('#ac-conditions .availability-inner');
-    const ac_exceptions = document.querySelector('#ac-exceptions .availability-inner');
+    var acConditions = document.querySelector('#ac-conditions .availability-inner');
+    var acExceptions = document.querySelector('#ac-exceptions .availability-inner');
+    var check;
 
-    if(id=="nav-conditions-tab"){
-        const ac_conditions_availability_children = document.querySelector('#ac-conditions .availability-inner > .availability-children');
-        const check = !ac_conditions_availability_children.children.length > 0;
+    if (id == "nav-conditions-tab") {
+        var acConditionsChildren = document.querySelector('#ac-conditions .availability-inner > .availability-children');
+        check = !acConditionsChildren.children.length > 0;
         document.getElementById("fitem_id_availabilityconditionsjson").setAttribute('aria-hidden', check);
-        ac_conditions.classList.remove("hide-div");
-        ac_exceptions.classList.add("hide-div");
-    }else if(id=="nav-exceptions-tab"){
-        const ac_exceptions_availability_children = document.querySelector('#ac-exceptions .availability-inner > .availability-children');
-        const check = !ac_exceptions_availability_children.children.length > 0;
+        acConditions.classList.remove("hide-div");
+        acExceptions.classList.add("hide-div");
+    } else if (id == "nav-exceptions-tab") {
+        var acExceptionsChildren = document.querySelector('#ac-exceptions .availability-inner > .availability-children');
+        check = !acExceptionsChildren.children.length > 0;
         document.getElementById("fitem_id_availabilityconditionsjson").setAttribute('aria-hidden', check);
-        ac_exceptions.classList.remove("hide-div");
-        ac_conditions.classList.add("hide-div");
-    }else{
-        ac_conditions.classList.add("hide-div");
-        ac_exceptions.classList.add("hide-div");
+        acExceptions.classList.remove("hide-div");
+        acConditions.classList.add("hide-div");
+    } else {
+        acConditions.classList.add("hide-div");
+        acExceptions.classList.add("hide-div");
         document.getElementById("fitem_id_availabilityconditionsjson").setAttribute('aria-hidden', true);
     }
 }
+
 
 }, '@VERSION@', {"requires": ["base", "node", "event", "moodle-core_availability-form"]});

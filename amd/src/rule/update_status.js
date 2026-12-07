@@ -130,7 +130,7 @@ const setRuleStatus = async(id, status) => {
     try {
         let response = await updateRuleStatus(id, status);
 
-        if ($.isEmptyObject(response['warnings'])) {
+        if ($.isEmptyObject(response.warnings)) {
             let updateStatusItem = document.querySelector('a#status-rule-' + id);
             let updateStatusItemIcon = document.createElement('i');
             let updateStatusItemText = '';
@@ -172,7 +172,7 @@ const setRuleStatus = async(id, status) => {
             });
         } else {
             Notification.addNotification({
-                message: response['warnings'][0].message,
+                message: response.warnings[0].message,
                 type: 'error'
             });
         }

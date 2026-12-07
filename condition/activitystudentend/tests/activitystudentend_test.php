@@ -40,12 +40,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_activitystudentend\activitystudentend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for activitystudentend.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitystudentend\activitystudentend::class)]
+#[Group('notificationsagent')]
 final class activitystudentend_test extends \advanced_testcase {
     /**
      * @var rule
@@ -152,11 +155,8 @@ final class activitystudentend_test extends \advanced_testcase {
      * @param string $param
      * @param int $complementary
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_activitystudentend\activitystudentend::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $param, $complementary, $expected): void {
         global $DB;
         self::$context->set_params($param);
@@ -220,8 +220,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test get_subtype.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -229,8 +227,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -238,8 +234,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -247,12 +241,10 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
@@ -264,10 +256,8 @@ final class activitystudentend_test extends \advanced_testcase {
      * @param string $param
      * @param int $complementary
      * @param bool $completion
-     *
-     * @covers       \notificationscondition_activitystudentend\activitystudentend::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $param, $complementary, $completion): void {
         global $DB;
         $this->mock_clock_with_frozen($timeaccess);
@@ -328,8 +318,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -340,8 +328,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -355,8 +341,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -380,8 +364,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -420,8 +402,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test set default.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -465,8 +445,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -484,8 +462,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_activitystudentend\activitystudentend::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
@@ -503,8 +479,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Negative cache: persist sentinel when logstore has no course_module_viewed row.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::get_cmlastaccess
      */
     public function test_get_cmlastaccess_negative_cache_without_log(): void {
         global $DB;
@@ -528,9 +502,6 @@ final class activitystudentend_test extends \advanced_testcase {
 
     /**
      * Persist last access from logstore into the plugin table so the log is queried once.
-     *
-     * @covers \notificationscondition_activitystudentend\activitystudentend::get_cmlastaccess
-     * @covers \notificationscondition_activitystudentend\activitystudentend::set_activity_access
      */
     public function test_get_cmlastaccess_persists_logstore_value(): void {
         global $DB;

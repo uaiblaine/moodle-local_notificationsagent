@@ -43,4 +43,3 @@ $string['pluginname'] = 'Condició relativa a la data del primer accés a un cur
 $string['privacy:metadata'] = 'El plugin sessionstart no emmagatzema cap dada personal.';
 $string['sessionstart_crontask'] = 'Tasca cron d\'inici de sessió';
 $string['subtype'] = 'sessionstart';
-

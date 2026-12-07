@@ -36,12 +36,15 @@ namespace notificationscondition_sessionstart;
 
 use local_notificationsagent\rule;
 use notificationscondition_sessionstart\sessionstart;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Session start observer test.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_sessionstart_observer::class)]
+#[Group('notificationsagent')]
 final class sessionstart_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -102,11 +105,8 @@ final class sessionstart_observer_test extends \advanced_testcase {
      * @param $firstaccess
      *
      * @return void
-     * @covers       \notificationscondition_sessionstart_observer::course_viewed
-     *
-     * @dataProvider dataprovider
      */
-
+    #[DataProvider('dataprovider')]
     public function test_course_viewed($time, $firstaccess): void {
         global $DB, $USER;
 

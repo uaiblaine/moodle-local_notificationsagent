@@ -35,14 +35,16 @@
 namespace local_notificationsagent\backup;
 
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Student rules are copied only when the backup includes users.
- *
- * @group notificationsagent
- * @covers \backup_local_notificationsagent_plugin
- * @covers \restore_local_notificationsagent_plugin
  */
+#[CoversClass(\backup_local_notificationsagent_plugin::class)]
+#[CoversClass(\restore_local_notificationsagent_plugin::class)]
+#[Group('notificationsagent')]
 final class backup_restore_test extends \advanced_testcase {
     /** @var \stdClass Teacher who creates the teacher rule */
     private \stdClass $teacher;
@@ -59,13 +61,12 @@ final class backup_restore_test extends \advanced_testcase {
     /**
      * Rules restored depend on the users setting and on whether the backup has the student flag.
      *
-     * @dataProvider restore_provider
-     *
      * @param bool $backupusers Include users in the backup
      * @param bool $restoreusers Include users in the restore
      * @param bool $stripstudentflag Remove isstudentrule, as in a backup from before the field existed
      * @param string[] $expected Rule names expected in the new course
      */
+    #[DataProvider('restore_provider')]
     public function test_backup_and_restore(
         bool $backupusers,
         bool $restoreusers,

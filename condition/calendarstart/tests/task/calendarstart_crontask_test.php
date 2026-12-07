@@ -37,12 +37,17 @@ namespace notificationscondition_calendarstart\task;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_calendarstart\calendarstart;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for calendarstart crontask
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_calendarstart\task\calendarstart_crontask::class)]
+#[CoversClass(\notificationscondition_calendarstart\calendarstart::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class calendarstart_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -122,12 +127,8 @@ final class calendarstart_crontask_test extends \advanced_testcase {
      * @param int $date
      * @param int $radio
      * @param int $user
-     *
-     * @covers       \notificationscondition_calendarstart\task\calendarstart_crontask::execute
-     * @covers       \notificationscondition_calendarstart\calendarstart::estimate_next_time
-     * @covers       \local_notificationsagent\helper\helper::custom_mtrace
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($date, $radio, $user): void {
         global $DB, $USER;
         $pluginname = calendarstart::NAME;
@@ -184,7 +185,6 @@ final class calendarstart_crontask_test extends \advanced_testcase {
             $this->assertEquals(self::$rule->get_id(), $trigger->ruleid);
             $this->assertEquals((empty($user) ? self::$user->id : notificationsagent::GENERIC_USERID), $trigger->userid);
         }
-
     }
 
     /**
@@ -210,7 +210,6 @@ final class calendarstart_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_calendarstart\task\calendarstart_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

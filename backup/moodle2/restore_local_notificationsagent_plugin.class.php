@@ -344,8 +344,10 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     public function after_restore_course() {
         $this->update_subplugins();
 
-        if ($this->task->get_target() == backup::TARGET_CURRENT_DELETING
-            || $this->task->get_target() == backup::TARGET_EXISTING_DELETING) {
+        if (
+            $this->task->get_target() == backup::TARGET_CURRENT_DELETING
+            || $this->task->get_target() == backup::TARGET_EXISTING_DELETING
+        ) {
             $this->delete_rules();
         }
 

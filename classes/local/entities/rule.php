@@ -61,7 +61,7 @@ class rule extends base {
      */
     protected function get_default_tables(): array {
         return [
-                'user' ,
+                'user',
                 'notificationsagent_rule',
                 'notificationsagent_action',
                 'notificationsagent_report',
@@ -144,16 +144,20 @@ class rule extends base {
             ->set_is_sortable(true)
             ->add_fields("{$useralias}.id,{$useralias}.firstname,{$useralias}.lastname")
             ->add_field("{$useralias}.id")
-            ->add_callback(static function(?string $value, \stdClass $row) use ($fullnamefield): string {
+            ->add_callback(static function (?string $value, \stdClass $row) use ($fullnamefield): string {
                 global $OUTPUT;
 
                 if ($value === null) {
                     return '';
                 }
 
-                return \html_writer::link(new \moodle_url('/user/profile.php',
-                    ['id' => $row->id]),
-                    $row->firstname.' '.$row->lastname);
+                return \html_writer::link(
+                    new \moodle_url(
+                        '/user/profile.php',
+                        ['id' => $row->id]
+                    ),
+                    $row->firstname . ' ' . $row->lastname
+                );
             });
 
         $columns[] = (new column(

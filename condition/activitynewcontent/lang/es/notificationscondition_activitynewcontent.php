@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['activitynewcontent_crontask'] = 'activitynewcontent cron task';
@@ -44,4 +43,3 @@ $string['modname'] = 'activitynewcontent';
 $string['pluginname'] = 'El curso tiene nuevo contenido.';
 $string['privacy:metadata'] = 'El plugin de activitynewcontent no almacena ningún dato personal.';
 $string['subtype'] = 'activitynewcontent';
-

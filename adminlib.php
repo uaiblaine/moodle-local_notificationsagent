@@ -96,6 +96,9 @@ class notificationsagent_admin_page_manage_notificationsagent_plugins extends ad
     }
 }
 
+// The page and its plugin manager stay together, as core's mod/assign/adminlib.php keeps its pair.
+// phpcs:disable PSR1.Classes.ClassDeclaration.MultipleClasses
+
 /**
  * Class that handles the display and configuration of the list of submission plugins.
  *

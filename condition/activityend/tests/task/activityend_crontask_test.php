@@ -38,12 +38,16 @@ use local_notificationsagent\rule;
 use notificationscondition_activityavailable\task\activityavailable_crontask;
 use local_notificationsagent\notificationsagent;
 use notificationscondition_activityend\activityend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for activityend_crontask
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activityend\task\activityend_crontask::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class activityend_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -102,11 +106,8 @@ final class activityend_crontask_test extends \advanced_testcase {
      *
      * @param int $date
      * @param int $user
-     *
-     * @covers       \notificationscondition_activityend\task\activityend_crontask::execute
-     * @covers       \local_notificationsagent\helper\helper::custom_mtrace
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($date, $user): void {
         global $DB, $USER;
         $pluginname = activityend::NAME;
@@ -172,7 +173,6 @@ final class activityend_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_activityend\task\activityend_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

@@ -386,7 +386,8 @@ class editrule_form extends \moodleform {
             // If inserted, then only remove from json.
             if ($conditionvalue[$id]["action"] == self::FORM_JSON_ACTION_INSERT) {
                 unset($conditionvalue[$id]);
-            } else { // If edit, then remove delete from db.
+            } else {
+                // If edit, then remove delete from db.
                 $conditionvalue[$id]["action"] = self::FORM_JSON_ACTION_DELETE;
             }
         }
@@ -481,7 +482,8 @@ class editrule_form extends \moodleform {
                 'local_notificationsagent',
                 ['timesfired' => get_string(
                     'editrule_timesfired',
-                    'local_notificationsagent'),
+                    'local_notificationsagent'
+                ),
                     'minimum' => rule::MINIMUM_EXECUTION,
                     'maximum' => rule::MAXIMUM_EXECUTION]
             );
@@ -493,10 +495,14 @@ class editrule_form extends \moodleform {
                 empty($data["runtime_group"]["runtime_days"]) && empty($data["runtime_group"]["runtime_hours"])
                 && empty($data["runtime_group"]["runtime_minutes"])
             ) {
-                $errors["runtime_group"] = get_string('editrule_runtime_error', 'local_notificationsagent',
+                $errors["runtime_group"] = get_string(
+                    'editrule_runtime_error',
+                    'local_notificationsagent',
                     ['timesfired' => get_string(
-                    'editrule_timesfired',
-                    'local_notificationsagent')]);
+                        'editrule_timesfired',
+                        'local_notificationsagent'
+                    )]
+                );
             }
         }
 

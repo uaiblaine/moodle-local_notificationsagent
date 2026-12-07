@@ -41,17 +41,17 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationsaction_bootstrapnotifications\bootstrapnotifications;
 use local_notificationsagent\helper\test\mock_base_logger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test boostrapnotificationss
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_bootstrapnotifications\bootstrapmessages::class)]
+#[Group('notificationsagent')]
 final class bootstrapmessages_test extends \advanced_testcase {
     /**
      * Test define properties.
-     *
-     * @covers       \notificationsaction_bootstrapnotifications\bootstrapmessages::define_properties
      *
 
      */

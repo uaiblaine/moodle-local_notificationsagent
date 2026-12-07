@@ -38,12 +38,15 @@ use calendar_event;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the calendareventto observer.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_calendareventto_observer::class)]
+#[Group('notificationsagent')]
 final class calendareventto_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -116,17 +119,16 @@ final class calendareventto_observer_test extends \advanced_testcase {
     }
 
     /**
+     * Test calendar updated.
+     *
      * @param $time
      * @param $radio
      *
      * @return void
      * @throws \coding_exception
      * @throws \dml_exception
-     * @covers       \notificationscondition_calendareventto_observer::calendar_updated
-     *
-     * @dataProvider dataprovider
      */
-
+    #[DataProvider('dataprovider')]
     public function test_calendar_updated($time, $user): void {
         global $DB, $USER;
         $frozen = self::COURSE_DATESTART;
@@ -192,12 +194,12 @@ final class calendareventto_observer_test extends \advanced_testcase {
     }
 
     /**
+     * Test calendar event deleted.
+     *
      * @return void
      * @throws \coding_exception
      * @throws \dml_exception
-     * @covers       \notificationscondition_calendareventto_observer::calendar_event_deleted
      */
-
     public function test_calendar_event_deleted(): void {
         global $DB;
         $this->mock_clock_with_frozen(self::COURSE_DATESTART);

@@ -37,12 +37,17 @@ namespace local_notificationsagent\task;
 use local_notificationsagent\rule;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationplugin;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing trigger cron test
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\task\notificationsagent_trigger_cron::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[Group('notificationsagent')]
 final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     /**
      * @var rule
@@ -123,11 +128,8 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
      * @param bool $expected
      *
      * @return void
-     * @dataProvider dataprovider_cron
-     * @covers       \local_notificationsagent\task\notificationsagent_trigger_cron::execute
-     * @covers       \local_notificationsagent\helper\helper::custom_mtrace
      */
-
+    #[DataProvider('dataprovider_cron')]
     public function test_execute(
         int $date,
         array $conditiondata,
@@ -269,7 +271,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
                         false,
                         true,
                 ],
-                [ // ACCION A TODOS.
+                [ // Action for all users.
                         1706173200,
                         [
                                 ['pluginname' => 'coursestart', 'params' => '{"time":864001}'],
@@ -385,7 +387,6 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \local_notificationsagent\task\notificationsagent_trigger_cron::get_name
      * @return void
      */
     public function test_get_name(): void {
@@ -396,9 +397,6 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
 
     /**
      * A consolidated rule trigger must only produce one report entry per cron run.
-     *
-     * @covers \local_notificationsagent\task\notificationsagent_trigger_cron::execute
-     * @covers \local_notificationsagent\notificationsagent::consolidate_rule_triggers
      */
     public function test_execute_consolidated_trigger_runs_once_per_user(): void {
         global $DB, $USER;

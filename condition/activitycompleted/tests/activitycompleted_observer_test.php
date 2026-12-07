@@ -33,6 +33,7 @@
  */
 
 namespace notificationscondition_activitycompleted;
+
 defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->libdir . '/completionlib.php');
@@ -40,12 +41,16 @@ require_once($CFG->libdir . '/completionlib.php');
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the activitycompleted observer condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[CoversClass(\notificationscondition_activitycompleted_observer::class)]
+#[Group('notificationsagent')]
 final class activitycompleted_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -113,13 +118,8 @@ final class activitycompleted_observer_test extends \advanced_testcase {
      * Testing course_module_viewed event
      *
      * @return void
-     * @covers       \local_notificationsagent\notificationsagent::bulk_delete_conditions_by_userid
-     * @covers       \notificationscondition_activitycompleted_observer::course_module_completion_updated
-     *
-     * @dataProvider dataprovider
-     *
      */
-
+    #[DataProvider('dataprovider')]
     public function test_course_module_completion_updated($status): void {
         global $DB, $USER;
 

@@ -43,4 +43,3 @@ $string['modname'] = 'activitynewcontent';
 $string['pluginname'] = 'El curs té nou contingut.';
 $string['privacy:metadata'] = 'El plugin activitynewcontent no emmagatzema cap dada personal.';
 $string['subtype'] = 'activitynewcontent';
-

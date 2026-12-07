@@ -41,14 +41,15 @@ use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use notificationscondition_activitystudentend\persistent\cmlastaccess;
 use notificationscondition_activitystudentend\privacy\provider;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the activitystudentend condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitystudentend\privacy\provider::class)]
+#[Group('notificationsagent')]
 final class provider_test extends \advanced_testcase {
-
     /**
      * @var \stdClass
      */
@@ -72,13 +73,10 @@ final class provider_test extends \advanced_testcase {
         $lastaccess->set('idactivity', 2);
         $lastaccess->set('firstaccess', time());
         $lastaccess->save();
-
     }
 
     /**
      * Test  get metadata
-     *
-     * @covers \notificationscondition_activitystudentend\privacy\provider::get_metadata
      */
     public function test_get_metadata(): void {
         $collection = new collection('notificationscondition_activitystudentend');
@@ -90,7 +88,6 @@ final class provider_test extends \advanced_testcase {
 
     /**
      *  Get context for userid test
-     * @covers \notificationscondition_activitystudentend\privacy\provider::get_contexts_for_userid
      * @return void
      */
     public function test_get_contexts_for_userid(): void {
@@ -104,14 +101,16 @@ final class provider_test extends \advanced_testcase {
 
     /**
      *  Exportdata  test
-     * @covers \notificationscondition_activitystudentend\privacy\provider::export_user_data
      * @return void
      */
     public function test_export_user_data(): void {
 
         $contextlist = provider::get_contexts_for_userid(self::$user->id);
-        $approvedcontextlist = new approved_contextlist(self::$user, 'notificationscondition_activitystudentend',
-            [$contextlist->get_contexts()[0]->id]);
+        $approvedcontextlist = new approved_contextlist(
+            self::$user,
+            'notificationscondition_activitystudentend',
+            [$contextlist->get_contexts()[0]->id]
+        );
         $this->assertNotEmpty($approvedcontextlist);
         $this->assertEquals('notificationscondition_activitystudentend', $approvedcontextlist->get_component());
 
@@ -128,7 +127,6 @@ final class provider_test extends \advanced_testcase {
     }
     /**
      *  Delete data for all users
-     * @covers \notificationscondition_activitystudentend\privacy\provider::delete_data_for_all_users_in_context
      * @return void
      */
     public function test_delete_data_for_all_users_in_context(): void {
@@ -141,7 +139,6 @@ final class provider_test extends \advanced_testcase {
     }
     /**
      *  Delete data for user
-     * @covers \notificationscondition_activitystudentend\privacy\provider::delete_data_for_user
      * @return void
      */
     public function test_delete_data_for_user(): void {
@@ -171,7 +168,6 @@ final class provider_test extends \advanced_testcase {
 
     /**
      *  Get users in context
-     * @covers \notificationscondition_activitystudentend\privacy\provider::get_users_in_context
      * @return void
      */
     public function test_get_users_in_context(): void {
@@ -192,11 +188,9 @@ final class provider_test extends \advanced_testcase {
         $this->assertCount(2, $userlist->get_userids());
         $this->assertTrue(in_array(self::$user->id, $userlist->get_userids()));
         $this->assertTrue(in_array($user2->id, $userlist->get_userids()));
-
     }
     /**
      *  Delete data for users
-     * @covers \notificationscondition_activitystudentend\privacy\provider::delete_data_for_users
      * @return void
      */
     public function test_delete_data_for_users(): void {
@@ -215,5 +209,4 @@ final class provider_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('notificationsagent_cmview', ['userid' => self::$user->id]));
         $this->assertTrue($DB->record_exists('notificationsagent_cmview', ['userid' => $user2->id]));
     }
-
 }

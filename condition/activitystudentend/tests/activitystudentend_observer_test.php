@@ -37,12 +37,15 @@ namespace notificationscondition_activitystudentend;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_activitystudentend\activitystudentend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing activitystudentend observer
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitystudentend_observer::class)]
+#[CoversClass(\notificationscondition_activitystudentend\activitystudentend::class)]
+#[Group('notificationsagent')]
 final class activitystudentend_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -101,12 +104,7 @@ final class activitystudentend_observer_test extends \advanced_testcase {
      * Testing course_module_viewed event
      *
      * @return void
-     * @covers       \notificationscondition_activitystudentend_observer::course_module_viewed
-     * @covers       \notificationscondition_activitystudentend\activitystudentend::set_activity_access
-     * @covers       \notificationscondition_activitystudentend\activitystudentend::get_cmlastaccess
-     *
      */
-
     public function test_course_module_viewed(): void {
         global $DB, $USER;
 

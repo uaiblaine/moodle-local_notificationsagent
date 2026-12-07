@@ -39,12 +39,16 @@ use local_notificationsagent\notificationsagent;
 use notificationscondition_coursestart\coursestart;
 use notificationscondition_ondates\ondates;
 use notificationscondition_sessionstart\sessionstart;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing rule class
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\rule::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class notificationsagent_rule_test extends \advanced_testcase {
     /**
      * @var rule
@@ -117,12 +121,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
     /**
      * Testing evaluate function
      *
-     * @covers       \local_notificationsagent\rule::evaluate
-     * @covers       \local_notificationsagent\rule::set_conditions
-     * @covers       \local_notificationsagent\rule::set_exceptions
-     * @covers       \local_notificationsagent\rule::get_conditions
-     * @dataProvider dataprovider
-     *
      * @param int $date
      * @param array $conditiondata
      * @param array $exceptiondata
@@ -131,6 +129,7 @@ final class notificationsagent_rule_test extends \advanced_testcase {
      * @return void
      * @throws \dml_exception
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate(int $date, array $conditiondata, array $exceptiondata, bool $expected): void {
         global $DB, $USER;
 
@@ -258,29 +257,7 @@ final class notificationsagent_rule_test extends \advanced_testcase {
     }
 
     /**
-     * @covers \local_notificationsagent\rule::create
-     * @covers \local_notificationsagent\rule::create_instance
-     * @covers \local_notificationsagent\rule::get_exceptions
-     * @covers \local_notificationsagent\rule::get_actions
-     * @covers \local_notificationsagent\rule::set_createdby
-     * @covers \local_notificationsagent\rule::get_template
-     * @covers \local_notificationsagent\rule::get_name
-     * @covers \local_notificationsagent\rule::get_id
-     * @covers \local_notificationsagent\rule::set_default_context
-     * @covers \local_notificationsagent\rule::get_default_context
-     * @covers \local_notificationsagent\rule::get_conditions
-     * @covers \local_notificationsagent\rule::get_condition
-     * @covers \local_notificationsagent\helper\helper::build_category_array
-     * @covers \local_notificationsagent\helper\helper::build_output_categories
-     * @covers \local_notificationsagent\helper\helper::count_category_courses
-     * @covers \local_notificationsagent\rule::get_moodle_url
-     *
-     */
-
-    /**
      * Testing rule create
-     *
-     * @covers \local_notificationsagent\rule::create
      *
      * @return void
      * @throws \dml_exception
@@ -355,9 +332,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Rules without conditions or access restrictions must not expose a null evaluator.
-     *
-     * @covers \local_notificationsagent\rule::get_conditions_to_evaluate
-     * @covers \local_notificationsagent\rule::validation
      */
     public function test_get_conditions_to_evaluate_without_conditions_or_ac(): void {
         global $DB, $USER;
@@ -396,15 +370,8 @@ final class notificationsagent_rule_test extends \advanced_testcase {
      *
      * @param int $timesfired
      * @param bool $expected
-     *
-     * @covers       \local_notificationsagent\rule::update
-     * @covers       \local_notificationsagent\rule::get_timesfired
-     * @covers       \local_notificationsagent\rule::get_runtime
-     * @covers       \local_notificationsagent\rule::get_createdby
-     * @covers       \local_notificationsagent\rule::get_name
-     * @dataProvider updateprovider
-     *
      */
+    #[DataProvider('updateprovider')]
     public function test_update($timesfired, $expected): void {
         self::setUser(self::$user->id);
         // Simulate data from form.
@@ -460,14 +427,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
     /**
      * Testing delete rule
      *
-     * @covers \local_notificationsagent\rule::before_delete
-     * @covers \local_notificationsagent\rule::delete
-     * @covers \local_notificationsagent\rule::delete_conditions
-     * @covers \local_notificationsagent\rule::delete_actions
-     * @covers \local_notificationsagent\rule::delete_context
-     * @covers \local_notificationsagent\rule::delete_launched
-     * @covers \local_notificationsagent\rule::delete_cache
-     * @covers \local_notificationsagent\rule::delete_triggers
      * @return void
      */
     public function test_delete(): void {
@@ -588,24 +547,10 @@ final class notificationsagent_rule_test extends \advanced_testcase {
      * @param int $shared
      * @param int $siteid
      *
-     * @covers       \local_notificationsagent\rule::get_rules_index
-     * @covers       \local_notificationsagent\rule::get_shared_rules
-     * @covers       \local_notificationsagent\rule::set_shared
-     * @covers       \local_notificationsagent\rule::get_course_rules
-     * @covers       \local_notificationsagent\rule::get_site_rules
-     * @covers       \local_notificationsagent\rule::get_dataform
-     * @covers       \local_notificationsagent\rule::has_context
-     * @covers       \local_notificationsagent\rule::get_owner_rules_by_course
-     * @covers       \local_notificationsagent\rule::get_owner_rules
-     * @covers       \local_notificationsagent\rule::get_default_context
-     * @covers       \local_notificationsagent\rule::get_course_rules_forced
-     * @covers       \local_notificationsagent\rule::get_rules_assign
-     * @covers       \local_notificationsagent\rule::get_assignedcontext
-     * @dataProvider dataprovider_get_rules
-     *
      * @return void
      * @throws \dml_exception
      */
+    #[DataProvider('dataprovider_get_rules')]
     public function test_get_rules($role, $shared, $siteid): void {
         global $USER, $DB;
         if (empty($role)) {
@@ -690,10 +635,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
     /**
      * Testing clone of rule
      *
-     * @covers \local_notificationsagent\rule::clone
-     * @covers \local_notificationsagent\rule::clone_conditions
-     * @covers \local_notificationsagent\rule::clone_actions
-     *
      * @return void
      */
     public function test_clone(): void {
@@ -763,9 +704,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Testing categories output
-     *
-     * @covers       \local_notificationsagent\helper\helper::build_category_array
-     * @covers       \local_notificationsagent\helper\helper::build_output_categories
      */
     public function test_build_output_categories(): void {
         self::setUser(self::$user->id);
@@ -794,9 +732,10 @@ final class notificationsagent_rule_test extends \advanced_testcase {
      * Test count category courses
      *
      * @return void
-     * @covers \local_notificationsagent\helper\helper::count_category_courses
      */
     public function test_count_category_courses(): void {
+        // Only users who may list the category's courses reach the count (the template assignment page).
+        self::setAdminUser();
         $category = \core_course_category::get(self::$course->category);
         $cat = helper::count_category_courses($category);
         $this->assertEquals(1, $cat);
@@ -804,8 +743,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Forced rules assigned by admin are listed for teachers with viewcourserule.
-     *
-     * @covers \local_notificationsagent\rule::get_rules_index
      */
     public function test_forced_rule_visible_to_editingteacher(): void {
         global $DB, $USER;
@@ -842,9 +779,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Forced rules assigned to a category are listed for teachers of courses in that category.
-     *
-     * @covers \local_notificationsagent\rule::get_rules_index
-     * @covers \local_notificationsagent\rule::get_course_rules_forced
      */
     public function test_forced_category_rule_visible_to_editingteacher(): void {
         global $DB, $USER;
@@ -897,8 +831,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Site templates assigned to a course appear in assign view.
-     *
-     * @covers \local_notificationsagent\rule::get_rules_assign
      */
     public function test_assigned_site_template_visible_in_rules_assign(): void {
         global $DB, $USER;
@@ -936,8 +868,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Site templates assigned to a parent category appear in assign view for course teachers.
-     *
-     * @covers \local_notificationsagent\rule::get_rules_assign
      */
     public function test_assigned_category_template_visible_in_rules_assign(): void {
         global $DB, $USER;
@@ -981,8 +911,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Site templates are not listed in assign view for courses without assignment context.
-     *
-     * @covers \local_notificationsagent\rule::get_rules_assign
      */
     public function test_assigned_site_template_not_visible_in_unassigned_course(): void {
         global $DB, $USER;
@@ -1026,8 +954,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Teachers can clone site templates assigned to their course.
-     *
-     * @covers \local_notificationsagent\rule::check_permission
      */
     public function test_check_permission_allows_clone_assigned_site_template(): void {
         global $DB, $USER;
@@ -1062,8 +988,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Teachers can see non-forced rules created by other teachers in the same course.
-     *
-     * @covers \local_notificationsagent\rule::get_rules_index
      */
     public function test_course_rules_visible_to_other_editingteacher(): void {
         global $USER;
@@ -1099,9 +1023,13 @@ final class notificationsagent_rule_test extends \advanced_testcase {
     }
 
     /**
-     * @covers \local_notificationsagent\rule::is_rule_generic
-     * @dataProvider is_rule_generic_provider
+     * Test is rule generic.
+     *
+     * @param array $conditions Conditions of the rule, each with pluginname and parameters
+     * @param array $exceptions Exceptions of the rule, each with pluginname and parameters
+     * @param bool $expected Whether the rule is generic
      */
+    #[DataProvider('is_rule_generic_provider')]
     public function test_is_rule_generic(array $conditions, array $exceptions, bool $expected): void {
         global $DB;
 
@@ -1144,7 +1072,9 @@ final class notificationsagent_rule_test extends \advanced_testcase {
     }
 
     /**
-     * @return array<string, array{0: array, 1: array, 2: bool}>
+     * Data provider for test_is_rule_generic.
+     *
+     * @return array Keyed cases of conditions, exceptions and the expected genericity
      */
     public static function is_rule_generic_provider(): array {
         return [
@@ -1178,8 +1108,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Successful evaluation must remove all sibling triggers for the same user.
-     *
-     * @covers \local_notificationsagent\rule::evaluate
      */
     public function test_evaluate_success_removes_sibling_triggers(): void {
         global $DB, $USER;
@@ -1237,8 +1165,6 @@ final class notificationsagent_rule_test extends \advanced_testcase {
 
     /**
      * Empty user ids must not query the launched table.
-     *
-     * @covers \local_notificationsagent\rule::get_limit_reached_by_users
      */
     public function test_get_limit_reached_by_users_empty_userids(): void {
         $result = rule::get_limit_reached_by_users(self::$course->id, 1, 2, []);

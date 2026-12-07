@@ -216,7 +216,8 @@ class rule {
             $this->set_createdat($rule->createdat);
             $this->set_shared($rule->shared);
             $this->set_defaultrule($rule->defaultrule);
-            $this->set_template($this->ruleaction == self::RULE_CLONE ? $type : $rule->template);;
+            $this->set_template($this->ruleaction == self::RULE_CLONE ? $type : $rule->template);
+            ;
             $this->set_forced($rule->forced);
             $this->set_timesfired($rule->timesfired);
             $this->set_runtime($rule->runtime);
@@ -378,7 +379,8 @@ class rule {
                     ...self::get_course_rules($courseid, true, null, true, false),
                     ...self::get_assigned_templates($courseid),
                 ],
-                SORT_REGULAR);
+                SORT_REGULAR
+            );
         }
 
         if (!empty($rules)) {
@@ -2027,6 +2029,7 @@ class rule {
      * @param bool $notstudent Filter
      * @param int $ruleid Concrete ruleid
      * @param bool $notcatcontext Filter
+     * @param bool $gettemplate Only templates (ignored on the site course)
      *
      * @return array $data rules
      */
@@ -2206,7 +2209,7 @@ class rule {
     private static function get_owner_rules_by_course($courseid) {
         global $DB, $USER;
         $template = '';
-        if ($courseid != SITEID ) {
+        if ($courseid != SITEID) {
             $template = 'AND nr.template = 1';
         }
         $data = [];

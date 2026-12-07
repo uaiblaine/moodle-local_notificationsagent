@@ -33,7 +33,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined("MOODLE_INTERNAL") || die();
 
 $string['activitylastsend_crontask'] = 'activitylastsend cron task';
@@ -44,4 +43,3 @@ $string['modname'] = 'activitylastsend';
 $string['pluginname'] = 'Horri dagokion baldintza';
 $string['privacy:metadata'] = 'activitylastsend pluginak ez du datu pertsonalik gordetzen.';
 $string['subtype'] = 'activitylastsend';
-

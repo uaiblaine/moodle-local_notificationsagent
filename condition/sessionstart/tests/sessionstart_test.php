@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for the notificationscondition_sessionstart plugin.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_sessionstart\sessionstart::class)]
+#[Group('notificationsagent')]
 final class sessionstart_test extends \advanced_testcase {
     /**
      * @var rule
@@ -129,10 +132,8 @@ final class sessionstart_test extends \advanced_testcase {
      * @param string $param The parameter value.
      * @param int $complementary The complementary value.
      * @param bool $expected The expected result.
-     *
-     * @dataProvider dataprovider
-     * @covers       \notificationscondition_sessionstart\sessionstart::evaluate
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $usefirstaccess, $param, $complementary, $expected): void {
         global $DB;
         self::$context->set_params($param);
@@ -179,8 +180,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      *  Test get subtype.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -188,8 +187,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test is_generic
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -197,8 +194,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test get elements.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -206,20 +201,16 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_cmid
      */
     public function test_getcmid(): void {
         $this->assertNull(self::$subplugin->get_cmid(self::$context));
@@ -232,10 +223,8 @@ final class sessionstart_test extends \advanced_testcase {
      * @param bool $usecache Use cache in test.
      * @param bool $complementary Complementary in test.
      * @param string $param Param in test.
-     *
-     * @covers       \notificationscondition_sessionstart\sessionstart::estimate_next_time
-     * @dataProvider dataestimate
      */
+    #[DataProvider('dataestimate')]
     public function test_estimatenexttime($timeaccess, $usecache, $complementary, $param): void {
         $this->mock_clock_with_frozen($timeaccess);
         self::$context->set_complementary($complementary);
@@ -273,8 +262,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -285,8 +272,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -300,8 +285,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -318,8 +301,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::process_markups
      */
     public function test_processmarkups(): void {
         $time = 86400;
@@ -338,8 +319,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -376,8 +355,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Test set default.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -422,7 +399,6 @@ final class sessionstart_test extends \advanced_testcase {
     /**
      * Test update after restore
      *
-     * @covers \notificationscondition_sessionstart\sessionstart::update_after_restore
      * @return void
      */
     public function test_update_after_restore(): void {
@@ -434,7 +410,6 @@ final class sessionstart_test extends \advanced_testcase {
      * Test set_first_course_access
      *
      * @return void
-     * @covers \notificationscondition_sessionstart\sessionstart::set_first_course_access
      */
     public function test_set_first_course_access(): void {
         sessionstart::set_first_course_access(self::$user->id, self::$coursetest->id, time());
@@ -445,7 +420,6 @@ final class sessionstart_test extends \advanced_testcase {
      * Test get_first_course_access
      *
      * @return void
-     * @covers \notificationscondition_sessionstart\sessionstart::get_first_course_access
      */
     public function test_get_first_course_access(): void {
         global $DB;
@@ -466,8 +440,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Negative cache: persist sentinel when logstore has no course_viewed row.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_first_course_access
      */
     public function test_get_first_course_access_negative_cache_without_log(): void {
         global $DB;
@@ -491,9 +463,6 @@ final class sessionstart_test extends \advanced_testcase {
 
     /**
      * Persist first access from logstore into the plugin table so the log is queried once.
-     *
-     * @covers \notificationscondition_sessionstart\sessionstart::get_first_course_access
-     * @covers \notificationscondition_sessionstart\sessionstart::set_first_course_access
      */
     public function test_get_first_course_access_persists_logstore_value(): void {
         global $DB;

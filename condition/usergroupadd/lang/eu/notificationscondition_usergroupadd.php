@@ -43,4 +43,3 @@ $string['privacy:metadata'] = 'usergroupadd pluginak ez du datu pertsonalik gord
 $string['subtype'] = 'usergroupadd';
 $string['usergroupaddtag'] = 'Taldera gehitzen denean';
 $string['usergroupaddtext'] = 'Taldera gehitzen denean ({$a->usergroupadd})';
-

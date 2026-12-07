@@ -42,12 +42,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use local_notificationsagent\helper\test\mock_base_logger;
 use notificationsaction_messageagent\messageagent;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for messageagent.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_messageagent\messageagent::class)]
+#[Group('notificationsagent')]
 final class messageagent_test extends \advanced_testcase {
     /**
      * @var rule
@@ -124,11 +127,8 @@ final class messageagent_test extends \advanced_testcase {
      *
      * @param string $param
      * @param int $user
-     *
-     * @covers       \notificationsaction_messageagent\messageagent::execute_action
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute_action($param, $user): void {
         $auxarray = json_decode($param, true);
         self::$context->set_params($param);
@@ -167,8 +167,6 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test get_subtype method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -176,8 +174,6 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test is_generic method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -185,8 +181,6 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test get_elements method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -194,20 +188,16 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test check_capability method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationsaction/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationsaction/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test convert_parameters method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -220,8 +210,6 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test get_title method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -232,8 +220,6 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test get_description method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -247,8 +233,6 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test get_ui method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -277,8 +261,6 @@ final class messageagent_test extends \advanced_testcase {
 
     /**
      * Test process_markups method.
-     *
-     * @covers \notificationsaction_messageagent\messageagent::process_markups
      */
     public function test_processmarkups(): void {
         $uititle = 'test title';
@@ -304,10 +286,8 @@ final class messageagent_test extends \advanced_testcase {
      * correct keys and values.
      *
      * @param string $param
-     *
-     * @covers       \notificationsaction_messageagent\messageagent::get_parameters_placeholders
-     * @dataProvider dataprovidergetparametersplaceholders
      */
+    #[DataProvider('dataprovidergetparametersplaceholders')]
     public function test_getparametersplaceholders($param): void {
         $auxarray = json_decode($param, true);
 
@@ -336,7 +316,6 @@ final class messageagent_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationsaction_messageagent\messageagent::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);

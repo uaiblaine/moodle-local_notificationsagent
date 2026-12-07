@@ -37,13 +37,16 @@ namespace notificationscondition_weekdays\task;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_weekdays\weekdays;
-
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for weekdays cron task
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_weekdays\task\weekdays_crontask::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class weekdays_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -102,11 +105,8 @@ final class weekdays_crontask_test extends \advanced_testcase {
      * @param int $date
      * @param int $user
      * @param string $parameters
-     *
-     * @covers       \notificationscondition_weekdays\task\weekdays_crontask::execute
-     * @covers       \local_notificationsagent\helper\helper::custom_mtrace
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($date, $user, $parameters): void {
         global $DB, $USER;
         $pluginname = weekdays::NAME;
@@ -146,7 +146,6 @@ final class weekdays_crontask_test extends \advanced_testcase {
             $this->assertEquals(self::$rule->get_id(), $trigger->ruleid);
             $this->assertEquals((empty($user) ? self::$user->id : notificationsagent::GENERIC_USERID), $trigger->userid);
         }
-
     }
 
     /**
@@ -164,7 +163,6 @@ final class weekdays_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_weekdays\task\weekdays_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

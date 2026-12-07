@@ -98,7 +98,7 @@ class usermessageagent extends notificationactionplugin {
         $enrolledusers = [];
 
         // Only is template.
-        if ($this->rule->template == rule::TEMPLATE_TYPE ) {
+        if ($this->rule->template == rule::TEMPLATE_TYPE) {
             $listusers['0'] = 'UUUU';
         } else {
             if (has_capability('local/notificationsagent:managecourserule', $context)) {

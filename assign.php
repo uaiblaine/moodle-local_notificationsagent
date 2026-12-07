@@ -33,8 +33,8 @@
  */
 
 require(__DIR__ . '/../../config.php');
-require_once(__DIR__ ."/../../lib/modinfolib.php");
-require_once(__DIR__ ."/lib.php");
+require_once(__DIR__ . "/../../lib/modinfolib.php");
+require_once(__DIR__ . "/lib.php");
 
 use local_notificationsagent\rule;
 use local_notificationsagent\notificationplugin;

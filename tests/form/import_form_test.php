@@ -34,14 +34,16 @@ namespace local_notificationsagent\form;
 
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for import_form.
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\form\import_form::class)]
+#[CoversClass(\local_notificationsagent\rule::class)]
+#[Group('notificationsagent')]
 final class import_form_test extends \advanced_testcase {
-
     /**
      * Apply the same sanitisation step used during rule import.
      *
@@ -66,8 +68,6 @@ final class import_form_test extends \advanced_testcase {
 
     /**
      * Serialised JSON fields must not be passed through format_text.
-     *
-     * @covers \local_notificationsagent\form\import_form::sanitise_import_data
      */
     public function test_sanitise_import_data_preserves_serialised_json_fields(): void {
         $this->resetAfterTest();
@@ -99,8 +99,6 @@ final class import_form_test extends \advanced_testcase {
 
     /**
      * Non-serialised import fields must still be passed through format_text.
-     *
-     * @covers \local_notificationsagent\form\import_form::sanitise_import_data
      */
     public function test_sanitise_import_data_still_sanitises_display_fields(): void {
         $this->resetAfterTest();
@@ -136,10 +134,6 @@ final class import_form_test extends \advanced_testcase {
 
     /**
      * Import sanitisation followed by save_form must persist AC parameters intact.
-     *
-     * @covers \local_notificationsagent\form\import_form::sanitise_import_data
-     * @covers \local_notificationsagent\form\import_form::array_to_object
-     * @covers \local_notificationsagent\rule::save_form
      */
     public function test_import_payload_save_form_persists_rule_with_intact_ac_parameters(): void {
         global $USER;

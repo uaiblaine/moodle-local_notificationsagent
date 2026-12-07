@@ -41,12 +41,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationsaction_removeusergroup\removeusergroup;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test for removeusergroup class.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_removeusergroup\removeusergroup::class)]
+#[Group('notificationsagent')]
 final class removeusergroup_test extends \advanced_testcase {
     /**
      * @var rule
@@ -104,7 +107,7 @@ final class removeusergroup_test extends \advanced_testcase {
         parent::setUp();
 
         $creategroup = true;
-        $arguments = $this->getProvidedData();
+        $arguments = $this->providedData();
         foreach ($arguments as $key => $value) {
             $$key = $value;
         }
@@ -133,8 +136,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test for execute_action method.
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::execute_action
      */
     public function test_execute_action(): void {
         $auxarray['user'] = self::$user->id;
@@ -150,8 +151,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test get subtype method.
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -159,8 +158,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test is generic method.
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -168,8 +165,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test get elements method.
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -177,20 +172,16 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test check capability method.
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationsaction/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationsaction/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test convert parameters
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -204,8 +195,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test get title method
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -216,8 +205,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test get description method
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -232,11 +219,10 @@ final class removeusergroup_test extends \advanced_testcase {
     /**
      * Test get ui.
      *
-     * @covers       \notificationsaction_removeusergroup\removeusergroup::get_ui
-     *
-     * @dataProvider dataprovidergetui
+     * @param bool $creategroup Whether setUp() created a group in the course
      */
-    public function test_getui(): void {
+    #[DataProvider('dataprovidergetui')]
+    public function test_getui(bool $creategroup): void {
         $courseid = self::$coursetest->id;
         $typeaction = "add";
         $customdata = [
@@ -269,8 +255,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationsaction_removeusergroup\removeusergroup::process_markups
      */
     public function test_processmarkups(): void {
         $expected = str_replace(self::$subplugin->get_elements(), [self::$group->name], self::$subplugin->get_title());
@@ -284,8 +268,6 @@ final class removeusergroup_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationsaction_removeusergroup\removeusergroup::validation
      */
     public function test_validation(): void {
         $objparameters = new \stdClass();

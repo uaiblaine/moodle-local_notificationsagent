@@ -31,14 +31,17 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_coursestart\coursestart;
-use notificationscondition_enrolend\enrolend;
+use notificationscondition_sessionend\sessionend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Adhoc rebuild triggers task tests.
- *
- * @group notificationsagent
- * @coversDefaultClass \local_notificationsagent\task\rebuild_rule_triggers_task
  */
+#[CoversClass(\local_notificationsagent\task\rebuild_rule_triggers_task::class)]
+#[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[CoversClass(\local_notificationsagent\rule::class)]
+#[Group('notificationsagent')]
 final class rebuild_rule_triggers_task_test extends \advanced_testcase {
     /** @var \stdClass */
     private static $user;
@@ -46,8 +49,10 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
     /** @var \stdClass */
     private static $course;
 
+    /** @var int Course start date */
     public const COURSE_DATESTART = 1704099600;
 
+    /** @var int Course end date */
     public const COURSE_DATEEND = 1706605200;
 
     public function setUp(): void {
@@ -94,22 +99,22 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
     }
 
     /**
-     * Build save_form data for an enrolend (non-generic) rule.
+     * Build save_form data for a sessionend (non-generic, per-user) rule.
      *
      * @param int $courseid Course identifier
-     * @param int $enrolenddays Days before enrolment end
+     * @param int $sessionenddays Days after the user's last course access
      * @return \stdClass
      */
-    private function build_enrolend_save_form_data(int $courseid, int $enrolenddays = 1): \stdClass {
+    private function build_sessionend_save_form_data(int $courseid, int $sessionenddays = 1): \stdClass {
         $dataform = new \stdClass();
-        $dataform->title = 'Non-generic enrolend rule';
+        $dataform->title = 'Non-generic sessionend rule';
         $dataform->type = rule::RULE_TYPE;
         $dataform->courseid = $courseid;
         $dataform->timesfired = 2;
         $dataform->runtime_group = ['runtime_days' => 2, 'runtime_hours' => 0, 'runtime_minutes' => 0];
         $dataform->{editrule_form::FORM_JSON_CONDITION} = json_encode([
             '1' => [
-                'pluginname' => enrolend::NAME,
+                'pluginname' => sessionend::NAME,
                 'action' => editrule_form::FORM_JSON_ACTION_INSERT,
             ],
         ]);
@@ -121,9 +126,9 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
             ],
         ]);
         $dataform->{editrule_form::FORM_JSON_AC} = '';
-        $dataform->{'1_enrolend_days'} = $enrolenddays;
-        $dataform->{'1_enrolend_hours'} = 0;
-        $dataform->{'1_enrolend_minutes'} = 0;
+        $dataform->{'1_sessionend_days'} = $sessionenddays;
+        $dataform->{'1_sessionend_hours'} = 0;
+        $dataform->{'1_sessionend_minutes'} = 0;
         $dataform->{'1_messageagent_title'} = 'Title';
         $dataform->{'1_messageagent_message'} = ['text' => 'Message body', 'format' => FORMAT_HTML];
 
@@ -131,17 +136,17 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
     }
 
     /**
-     * Build save_form data with enrolend and coursestart conditions.
+     * Build save_form data with sessionend and coursestart conditions.
      *
      * @param int $courseid Course identifier
      * @return \stdClass
      */
     private function build_mixed_save_form_data(int $courseid): \stdClass {
-        $dataform = $this->build_enrolend_save_form_data($courseid);
-        $dataform->title = 'Mixed enrolend and coursestart rule';
+        $dataform = $this->build_sessionend_save_form_data($courseid);
+        $dataform->title = 'Mixed sessionend and coursestart rule';
         $dataform->{editrule_form::FORM_JSON_CONDITION} = json_encode([
             '1' => [
-                'pluginname' => enrolend::NAME,
+                'pluginname' => sessionend::NAME,
                 'action' => editrule_form::FORM_JSON_ACTION_INSERT,
             ],
             '2' => [
@@ -157,18 +162,10 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
     }
 
     /**
-     * Enrol the test user with a fixed enrolment end date.
+     * Record a course access for the test user, which the sessionend condition schedules from.
      */
-    private function enrol_user_with_timeend(): void {
-        $timeend = time() + YEARSECS;
-        self::getDataGenerator()->enrol_user(
-            self::$user->id,
-            self::$course->id,
-            'student',
-            'manual',
-            time(),
-            $timeend
-        );
+    private function set_user_course_lastaccess(): void {
+        self::getDataGenerator()->create_user_course_lastaccess(self::$user, self::$course, time());
     }
 
     /**
@@ -192,8 +189,6 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * Task exposes a human-readable name for the task log.
-     *
-     * @covers ::get_name
      */
     public function test_get_name(): void {
         $task = new rebuild_rule_triggers_task();
@@ -205,8 +200,6 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * bump_rebuild_token increments the stored token for a rule and course.
-     *
-     * @covers \local_notificationsagent\notificationsagent::bump_rebuild_token
      */
     public function test_bump_rebuild_token_increments(): void {
         $ruleid = 42;
@@ -220,8 +213,6 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * set_rebuild_in_progress must not reset the rebuild token.
-     *
-     * @covers \local_notificationsagent\notificationsagent::set_rebuild_in_progress
      */
     public function test_set_rebuild_in_progress_preserves_token(): void {
         $ruleid = 99;
@@ -239,8 +230,6 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * execute() with incomplete custom data must return without side effects.
-     *
-     * @covers ::execute
      */
     public function test_execute_invalid_custom_data_returns_silently(): void {
         $task = new rebuild_rule_triggers_task();
@@ -252,15 +241,13 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * execute() with a stale token must clear the in-progress flag in finally.
-     *
-     * @covers ::execute
      */
     public function test_execute_stale_token_clears_inprogress(): void {
         $this->setAdminUser();
-        $this->enrol_user_with_timeend();
+        $this->set_user_course_lastaccess();
 
         $rule = new rule(null, rule::RULE_TYPE, rule::RULE_ADD);
-        $rule->save_form($this->build_enrolend_save_form_data(self::$course->id));
+        $rule->save_form($this->build_sessionend_save_form_data(self::$course->id));
         $ruleid = $rule->get_id();
 
         notificationsagent::bump_rebuild_token($ruleid, self::$course->id);
@@ -274,14 +261,12 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * Stale isgeneric cache must not prevent defer when save_form adds a non-generic condition.
-     *
-     * @covers \local_notificationsagent\rule::save_form
      */
     public function test_save_form_stale_isgeneric_cache_still_defers(): void {
         global $USER;
 
         $this->setAdminUser();
-        $this->enrol_user_with_timeend();
+        $this->set_user_course_lastaccess();
 
         $dataform = new \stdClass();
         $dataform->title = 'Empty rule';
@@ -295,7 +280,7 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
         $this->assertTrue(rule::is_rule_generic($ruleid));
 
         $rule = new rule($ruleid, rule::RULE_TYPE, rule::RULE_EDIT);
-        $rule->save_form($this->build_enrolend_save_form_data(self::$course->id));
+        $rule->save_form($this->build_sessionend_save_form_data(self::$course->id));
 
         $this->assertTrue($rule->was_rebuild_queued());
         $this->assertNotEmpty($this->get_rebuild_tasks_for_rule($ruleid));
@@ -303,17 +288,15 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * A newer rebuild token must invalidate a previously queued adhoc task.
-     *
-     * @covers ::execute
      */
     public function test_execute_double_save_invalidates_previous_task(): void {
         global $DB;
 
         $this->setAdminUser();
-        $this->enrol_user_with_timeend();
+        $this->set_user_course_lastaccess();
 
         $rule = new rule(null, rule::RULE_TYPE, rule::RULE_ADD);
-        $rule->save_form($this->build_enrolend_save_form_data(self::$course->id, 1));
+        $rule->save_form($this->build_sessionend_save_form_data(self::$course->id, 1));
         $ruleid = $rule->get_id();
 
         $oldtasks = $this->get_rebuild_tasks_for_rule($ruleid);
@@ -345,14 +328,12 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * Rebuild must process every condition of a mixed rule.
-     *
-     * @covers ::execute
      */
     public function test_execute_multi_condition_rule_rebuilds_all_conditions(): void {
         global $DB;
 
         $this->setAdminUser();
-        $this->enrol_user_with_timeend();
+        $this->set_user_course_lastaccess();
 
         $rule = new rule(null, rule::RULE_TYPE, rule::RULE_ADD);
         $rule->save_form($this->build_mixed_save_form_data(self::$course->id));
@@ -362,7 +343,7 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
             'notificationsagent_condition',
             'id',
             'ruleid = ? AND pluginname IN (?, ?)',
-            [$ruleid, enrolend::NAME, coursestart::NAME]
+            [$ruleid, sessionend::NAME, coursestart::NAME]
         );
         $this->assertCount(2, $conditionids);
 
@@ -384,25 +365,16 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * execute() must skip rebuild for hidden courses and clear in-progress.
-     *
-     * @covers ::execute
      */
     public function test_execute_hidden_course_skips_rebuild(): void {
         global $DB;
 
         $this->setAdminUser();
         $hiddencourse = $this->create_hidden_course();
-        $timeend = time() + YEARSECS;
-        self::getDataGenerator()->enrol_user(
-            self::$user->id,
-            $hiddencourse->id,
-            'student',
-            'manual',
-            time(),
-            $timeend
-        );
+        self::getDataGenerator()->enrol_user(self::$user->id, $hiddencourse->id, 'student');
+        self::getDataGenerator()->create_user_course_lastaccess(self::$user, $hiddencourse, time());
 
-        $dataform = $this->build_enrolend_save_form_data($hiddencourse->id);
+        $dataform = $this->build_sessionend_save_form_data($hiddencourse->id);
         $rule = new rule(null, rule::RULE_TYPE, rule::RULE_ADD);
         $rule->save_form($dataform);
         $ruleid = $rule->get_id();
@@ -420,8 +392,6 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * execute() must tolerate a missing rule and still clear in-progress.
-     *
-     * @covers ::execute
      */
     public function test_execute_missing_rule_clears_inprogress(): void {
         $ruleid = 99999;
@@ -441,14 +411,12 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * generate_cache_triggers with duringrebuild must write even when in-progress is set.
-     *
-     * @covers \local_notificationsagent\notificationsagent::generate_cache_triggers
      */
     public function test_generate_cache_triggers_duringrebuild_writes_when_inprogress(): void {
         global $DB, $USER;
 
         $this->setAdminUser();
-        $this->enrol_user_with_timeend();
+        $this->set_user_course_lastaccess();
 
         $dataform = new \stdClass();
         $dataform->title = 'Trigger test rule';
@@ -462,7 +430,7 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
         $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
             'ruleid' => $ruleid,
             'type' => 'condition',
-            'pluginname' => enrolend::NAME,
+            'pluginname' => sessionend::NAME,
             'parameters' => '{"time":86400}',
             'cmid' => 0,
             'complementary' => notificationplugin::COMPLEMENTARY_CONDITION,
@@ -470,7 +438,7 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
         notificationsagent::set_rebuild_in_progress($ruleid, self::$course->id, true);
 
-        $subplugin = new enrolend($ruleid, $conditionid);
+        $subplugin = new sessionend($ruleid, $conditionid);
         $context = new evaluationcontext();
         $context->set_courseid(self::$course->id);
         $context->set_userid(0);
@@ -490,8 +458,6 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
     /**
      * queue_rebuild_triggers_task must not duplicate tasks with identical custom data.
-     *
-     * @covers \local_notificationsagent\rule::queue_rebuild_triggers_task
      */
     public function test_queue_rebuild_deduplicates_same_custom_data(): void {
         $ruleid = 500;

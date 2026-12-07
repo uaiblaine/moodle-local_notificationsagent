@@ -36,12 +36,15 @@ namespace notificationscondition_ac\task;
 
 use local_notificationsagent\rule;
 use notificationscondition_ac\ac;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing the ac_crontask task.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_ac\task\ac_crontask::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class ac_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -81,10 +84,6 @@ final class ac_crontask_test extends \advanced_testcase {
 
     /**
      * Testing excute method from task.
-     *
-     * @covers \notificationscondition_ac\task\ac_crontask::execute
-     * @covers \local_notificationsagent\helper\helper::custom_mtrace
-     *
      */
     public function test_execute(): void {
         global $DB;
@@ -137,7 +136,6 @@ final class ac_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_ac\task\ac_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

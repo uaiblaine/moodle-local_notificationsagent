@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the usergroupadd condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_usergroupadd\usergroupadd::class)]
+#[Group('notificationsagent')]
 final class usergroupadd_test extends \advanced_testcase {
     /**
      * @var rule
@@ -128,11 +131,8 @@ final class usergroupadd_test extends \advanced_testcase {
      * @param bool $complementary
      * @param int $addingroup
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_usergroupadd\usergroupadd::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $complementary, $addingroup, $expected): void {
         global $DB;
         self::setUser(self::$user->id);
@@ -178,8 +178,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -187,8 +185,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -196,8 +192,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test get elements.s
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -205,21 +199,16 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test weeekend estimate next time
-     *
-     * @covers       \notificationscondition_usergroupadd\usergroupadd::estimate_next_time
-     * @dataProvider datausergroupadd
      *
      * @param int $timeaccess Time access
      * @param int $expected Expected result
@@ -228,6 +217,7 @@ final class usergroupadd_test extends \advanced_testcase {
      *
      * @return void
      */
+    #[DataProvider('datausergroupadd')]
     public function test_estimatenexttime($timeaccess, $expected, $complementary, $addingroup): void {
         $this->mock_clock_with_frozen($timeaccess);
         // Saturday, Sunday configuration.
@@ -265,8 +255,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::get_cmid
      */
     public function test_getcmid(): void {
         // Test estimate next time.
@@ -275,8 +263,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -287,8 +273,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -302,8 +286,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -316,8 +298,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::process_markups
      */
     public function test_processmarkups(): void {
         $expected = str_replace(self::$subplugin->get_elements(), [self::$group->name], self::$subplugin->get_title());
@@ -331,8 +311,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_usergroupadd\usergroupadd::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$course->id;
@@ -359,7 +337,6 @@ final class usergroupadd_test extends \advanced_testcase {
      * Test update after restore method
      *
      * @return void
-     * @covers \notificationscondition_usergroupadd\usergroupadd::update_after_restore
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);
@@ -368,8 +345,6 @@ final class usergroupadd_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_usergroupadd\usergroupadd::validation
      */
     public function test_validation(): void {
         $objparameters = new \stdClass();

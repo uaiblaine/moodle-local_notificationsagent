@@ -40,12 +40,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_forumnoreply\forumnoreply;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test forumnoreply class
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_forumnoreply\forumnoreply::class)]
+#[Group('notificationsagent')]
 final class forumnoreply_test extends \advanced_testcase {
     /**
      * @var rule
@@ -118,12 +121,8 @@ final class forumnoreply_test extends \advanced_testcase {
      * @param string $param
      * @param bool $expected
      * @param bool $complementary
-     *
-     * @covers       \notificationscondition_forumnoreply\forumnoreply::evaluate
-     * @covers       \notificationscondition_forumnoreply\forumnoreply::estimate_next_time
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $param, $expected, $complementary): void {
         $this->mock_clock_with_frozen($timeaccess);
         self::$context->set_params($param);
@@ -178,8 +177,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Testing getsubtype
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -187,8 +184,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Testing is generic
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -196,8 +191,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Testing get elements
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -205,20 +198,16 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Test check capability
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Testing get cmid
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::get_cmid
      */
     public function test_getcmid(): void {
         $this->assertNull(self::$subplugin->get_cmid(self::$context));
@@ -226,8 +215,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Testing get title
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -238,8 +225,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Testing get description
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -253,8 +238,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Test process markups
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::process_markups
      */
     public function test_processmarkups(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_forum');
@@ -278,8 +261,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Test get user interface
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -318,8 +299,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Testing set default
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::set_default
      */
     public function test_setdefault(): void {
         $courseid = self::$coursetest->id;
@@ -363,8 +342,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Test convert parameters
-     *
-     * @covers \notificationscondition_forumnoreply\forumnoreply::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -382,8 +359,6 @@ final class forumnoreply_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationscondition_forumnoreply\forumnoreply::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_forum');

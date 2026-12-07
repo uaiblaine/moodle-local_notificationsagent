@@ -38,12 +38,15 @@ use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_activitysinceend\activitysinceend;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Class for testing activitysinceend observer
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitysinceend_observer::class)]
+#[Group('notificationsagent')]
 final class activitysinceend_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -105,11 +108,8 @@ final class activitysinceend_observer_test extends \advanced_testcase {
      * Testing course_module_viewed event
      *
      * @return void
-     * @covers       \notificationscondition_activitysinceend_observer::course_module_completion_updated
-     * @dataProvider dataprovider
-     *
      */
-
+    #[DataProvider('dataprovider')]
     public function test_course_module_completion_updated($time, $data): void {
         global $DB, $USER;
         $this->mock_clock_with_frozen($time);

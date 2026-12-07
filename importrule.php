@@ -43,7 +43,8 @@ $timer = 0;
 
 if (!$courseid) {
     require_login();
-    throw new \moodle_exception('needcourseid', 'local_notificationsagent');;
+    throw new \moodle_exception('needcourseid', 'local_notificationsagent');
+    ;
 }
 if (!has_capability($capability, $context)) {
     require_capability($capability, $context);
@@ -57,9 +58,9 @@ if (!isset($_FILES['userfile']) || $_FILES['userfile']['error'] == UPLOAD_ERR_NO
     $data = file_get_contents($_FILES['userfile']['tmp_name']);
     $data = json_decode($data, true);
     // Check if file uploaded is a JSON.
-    if ( json_last_error() !== JSON_ERROR_NONE || mime_content_type(($_FILES['userfile']['tmp_name']) ) !== 'application/json') {
+    if (json_last_error() !== JSON_ERROR_NONE || mime_content_type(($_FILES['userfile']['tmp_name'])) !== 'application/json') {
         $message = get_string('no_json_file', 'local_notificationsagent');
-        echo \core\notification::error($message. ": " . json_last_error_msg());
+        echo \core\notification::error($message . ": " . json_last_error_msg());
     } else {
         $transaction = $DB->start_delegated_transaction();
         $sqlrule = new \stdClass();
@@ -87,7 +88,6 @@ if (!isset($_FILES['userfile']) || $_FILES['userfile']['error'] == UPLOAD_ERR_NO
                 $sqlactions[$key] = $value;
             }
             $DB->insert_records('notificationsagent_action', $sqlactions);
-
         }
 
         if ($data['conditions']) {

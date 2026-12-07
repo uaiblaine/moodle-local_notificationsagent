@@ -41,12 +41,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationsaction_privateforummessage\privateforummessage;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test class for privateforummessage action plugin.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_privateforummessage\privateforummessage::class)]
+#[Group('notificationsagent')]
 final class privateforummessage_test extends \advanced_testcase {
     /**
      * @var rule
@@ -121,13 +124,10 @@ final class privateforummessage_test extends \advanced_testcase {
     /**
      * Test case for execute_action method.
      *
-     * @dataProvider dataprovider
-     *
      * @param mixed $param the parameter for execute_action method.
      * @param bool $creatediscussion create a discussion or not.
-     *
-     * @covers       \notificationsaction_privateforummessage\privateforummessage::execute_action
      */
+    #[DataProvider('dataprovider')]
     public function test_execute_action($param, $creatediscussion): void {
         global $DB;
 
@@ -215,8 +215,6 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test get_subtype method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -224,8 +222,6 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test is_generic method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertFalse(self::$subplugin->is_generic());
@@ -233,8 +229,6 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test get_elements method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -242,8 +236,6 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test get_title method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -254,20 +246,16 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test check_capability method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationsaction/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationsaction/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test convert_parameters method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::convert_parameters
      */
     public function test_convertparameters(): void {
         $id = self::$subplugin->get_id();
@@ -284,8 +272,6 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test get_ui method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -318,10 +304,8 @@ final class privateforummessage_test extends \advanced_testcase {
      * Test function for get_parameters_placeholders method.
      *
      * @param string $param JSON string with parameters.
-     *
-     * @dataProvider dataprovider2
-     * @covers       \notificationsaction_privateforummessage\privateforummessage::get_parameters_placeholders
      */
+    #[DataProvider('dataprovider2')]
     public function test_getparametersplaceholders($param): void {
         $cmgenerator = self::getDataGenerator()->get_plugin_generator('mod_forum');
         $cmtestaf = $cmgenerator->create_instance([
@@ -357,9 +341,6 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test process_markups method.
-     *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::process_markups
-     *
      */
     public function test_processmarkups(): void {
         $uititle = 'test title';
@@ -390,7 +371,6 @@ final class privateforummessage_test extends \advanced_testcase {
     /**
      * Test forum_add_post method.
      *
-     * @covers \notificationsaction_privateforummessage\privateforummessage::forum_add_post
      * @return void
      */
     public function test_forum_add_post(): void {
@@ -430,8 +410,6 @@ final class privateforummessage_test extends \advanced_testcase {
 
     /**
      * Test validation.
-     *
-     * @covers       \notificationsaction_privateforummessage\privateforummessage::validation
      */
     public function test_validation(): void {
         $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_forum');

@@ -39,12 +39,16 @@ use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_forumnoreply\forumnoreply;
 use notificationscondition_forumnoreply\task\forumnoreply_crontask;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Test scheduled task for forumnoreply subplugin
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_forumnoreply\task\forumnoreply_crontask::class)]
+#[CoversClass(\local_notificationsagent\helper\helper::class)]
+#[Group('notificationsagent')]
 final class forumnoreply_crontask_test extends \advanced_testcase {
     /**
      * @var rule
@@ -102,11 +106,8 @@ final class forumnoreply_crontask_test extends \advanced_testcase {
      * Testing execute
      *
      * @param int $date
-     *
-     * @covers       \notificationscondition_forumnoreply\task\forumnoreply_crontask::execute
-     * @covers       \local_notificationsagent\helper\helper::custom_mtrace
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($date): void {
         global $DB, $USER;
         $pluginname = forumnoreply::NAME;
@@ -185,7 +186,6 @@ final class forumnoreply_crontask_test extends \advanced_testcase {
     /**
      * Get name test
      *
-     * @covers \notificationscondition_forumnoreply\task\forumnoreply_crontask::get_name
      * @return void
      */
     public function test_get_name(): void {

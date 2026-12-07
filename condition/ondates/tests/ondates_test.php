@@ -41,12 +41,15 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_ondates\ondates;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the ondates condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_ondates\ondates::class)]
+#[Group('notificationsagent')]
 final class ondates_test extends \advanced_testcase {
     /**
      * @var rule
@@ -123,12 +126,8 @@ final class ondates_test extends \advanced_testcase {
      * @param bool $complementary complementary
      * @param bool $expected expected
      * @param array $params params
-     *
-     *
-     * @covers       \notificationscondition_ondates\ondates::evaluate
-     *
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $usecache, $complementary, $expected, $params): void {
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
@@ -184,8 +183,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test get subtype.
-     *
-     * @covers \notificationscondition_ondates\ondates::get_subtype
      */
     public function test_getsubtype(): void {
         $this->assertSame(self::$subtype, self::$subplugin->get_subtype());
@@ -193,8 +190,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test is generic.
-     *
-     * @covers \notificationscondition_ondates\ondates::is_generic
      */
     public function test_isgeneric(): void {
         $this->assertTrue(self::$subplugin->is_generic());
@@ -202,8 +197,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test get elements.s
-     *
-     * @covers \notificationscondition_ondates\ondates::get_elements
      */
     public function test_getelements(): void {
         $this->assertSame(self::$elements, self::$subplugin->get_elements());
@@ -211,21 +204,16 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test check capability.
-     *
-     * @covers \notificationscondition_ondates\ondates::check_capability
      */
     public function test_checkcapability(): void {
         $this->assertSame(
-            has_capability('notificationscondition/' . self::$subtype.':'.self::$subtype, self::$coursecontext),
+            has_capability('notificationscondition/' . self::$subtype . ':' . self::$subtype, self::$coursecontext),
             self::$subplugin->check_capability(self::$coursecontext)
         );
     }
 
     /**
      * Test weeekend estimate next time
-     *
-     * @covers       \notificationscondition_ondates\ondates::estimate_next_time
-     * @dataProvider dataondates
      *
      * @param int $timeaccess
      * @param int $expected
@@ -234,6 +222,7 @@ final class ondates_test extends \advanced_testcase {
      *
      * @return void
      */
+    #[DataProvider('dataondates')]
     public function test_estimatenexttime($timeaccess, $expected, $params, $complementary): void {
         $this->mock_clock_with_frozen($timeaccess);
         self::$context->set_params($params);
@@ -273,8 +262,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test get cmid.
-     *
-     * @covers \notificationscondition_ondates\ondates::get_cmid
      */
     public function test_getcmid(): void {
         // Test estimate next time.
@@ -283,8 +270,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test get title.
-     *
-     * @covers \notificationscondition_ondates\ondates::get_title
      */
     public function test_gettitle(): void {
         $this->assertNotNull(self::$subplugin->get_title());
@@ -295,8 +280,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test get description.
-     *
-     * @covers \notificationscondition_ondates\ondates::get_description
      */
     public function test_getdescription(): void {
         $this->assertSame(
@@ -310,8 +293,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test convert parameters.
-     *
-     * @covers \notificationscondition_ondates\ondates::convert_parameters
      */
     public function test_convertparameters(): void {
         $starddate = 1701622222;
@@ -332,9 +313,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test convert parameters from date selector arrays (export/import).
-     *
-     * @covers \notificationscondition_ondates\ondates::convert_parameters
-     * @covers \notificationscondition_ondates\ondates::date_to_timestamp
      */
     public function test_convertparameters_from_date_selector_array(): void {
         $method = phpunitutil::get_method(self::$subplugin, 'get_name_ui');
@@ -357,9 +335,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test process markups.
-     *
-     * @covers \notificationscondition_ondates\ondates::process_markups
-     * @covers \notificationscondition_ondates\ondates::replace_first
      */
     public function test_processmarkups(): void {
         $content = [];
@@ -387,10 +362,8 @@ final class ondates_test extends \advanced_testcase {
      * @param int $timeaccess
      * @param string $params
      * @param bool $expected
-     *
-     * @covers       \notificationscondition_ondates\ondates::is_ondates()
-     * @dataProvider dataproviderwe
      */
+    #[DataProvider('dataproviderwe')]
     public function test_isondates(int $timeaccess, string $params, bool $expected): void {
         set_config('calendar_ondates', 65);
         $paramsdecoded = json_decode($params);
@@ -418,8 +391,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test get ui.
-     *
-     * @covers \notificationscondition_ondates\ondates::get_ui
      */
     public function test_getui(): void {
         $courseid = self::$coursetest->id;
@@ -450,10 +421,8 @@ final class ondates_test extends \advanced_testcase {
      *
      * @param array $params
      * @param bool $expected
-     *
-     * @dataProvider datavalidation
-     * @covers       \notificationscondition_ondates\ondates::validation
      */
+    #[DataProvider('datavalidation')]
     public function test_validation($params, $expected): void {
         self::$subplugin->set_parameters($params);
         $this->assertSame($expected, self::$subplugin->validation(self::$coursetest->id));
@@ -474,8 +443,6 @@ final class ondates_test extends \advanced_testcase {
 
     /**
      * Test load data form.
-     *
-     * @covers \notificationscondition_ondates\ondates::load_dataform
      */
     public function test_loaddataform(): void {
         $params = '{"startdate": 1714627363, "enddate": 1799827363}';
@@ -486,9 +453,7 @@ final class ondates_test extends \advanced_testcase {
     /**
      * Test update after restore method
      *
-     * @covers \notificationscondition_ondates\ondates::update_after_restore
      * @return void
-     *
      */
     public function test_update_after_restore(): void {
         $logger = new mock_base_logger(0);

@@ -40,12 +40,15 @@ use local_notificationsagent\helper\test\mock_base_logger;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the usergroupadd observer condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_usergroupadd_observer::class)]
+#[Group('notificationsagent')]
 final class usergroupadd_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -127,10 +130,8 @@ final class usergroupadd_observer_test extends \advanced_testcase {
      * Check if the user has been added into a group.
      *
      * @param string $role Role name
-     *
-     * @covers       \notificationscondition_usergroupadd_observer::group_member_added
-     * @dataProvider dataprovider
      */
+    #[DataProvider('dataprovider')]
     public function test_execute($role): void {
         global $DB, $USER;
         $pluginname = usergroupadd::NAME;
@@ -199,8 +200,6 @@ final class usergroupadd_observer_test extends \advanced_testcase {
 
     /**
      * Check if the group has been deleted.
-     *
-     * @covers       \notificationscondition_usergroupadd_observer::group_deleted
      */
     public function test_group_deleted(): void {
         global $DB;

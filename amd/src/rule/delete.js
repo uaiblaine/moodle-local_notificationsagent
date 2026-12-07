@@ -101,11 +101,11 @@ const hasRuleContext = async(deleteItem) => {
     try {
         let response = await checkRuleContext(id);
 
-        if ($.isEmptyObject(response['warnings'])) {
-            hasContext = response['hascontext'];
+        if ($.isEmptyObject(response.warnings)) {
+            hasContext = response.hascontext;
         } else {
             Notification.addNotification({
-                message: response['warnings'][0].message,
+                message: response.warnings[0].message,
                 type: 'error'
             });
         }
@@ -126,7 +126,7 @@ const setDeleteRule = async(id) => {
     try {
         let response = await deleteRule(id);
 
-        if ($.isEmptyObject(response['warnings'])) {
+        if ($.isEmptyObject(response.warnings)) {
             getString('deleteaccept', 'local_notificationsagent').then(ruleDeleted => {
                 document.querySelector('#card-' + id).remove();
 
@@ -134,10 +134,11 @@ const setDeleteRule = async(id) => {
                     message: ruleDeleted,
                     type: 'info'
                 });
-            });
+                return;
+            }).catch(Notification.exception);
         } else {
             Notification.addNotification({
-                message: response['warnings'][0].message,
+                message: response.warnings[0].message,
                 type: 'error'
             });
         }

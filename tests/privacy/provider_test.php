@@ -40,12 +40,14 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing privacy provider class
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\privacy\provider::class)]
+#[Group('notificationsagent')]
 final class provider_test extends \advanced_testcase {
     /**
      * @var rule
@@ -131,13 +133,11 @@ final class provider_test extends \advanced_testcase {
         $context->objectid = self::$course->id;
         $result = $DB->insert_record('notificationsagent_context', $context);
         $this->assertIsInt($result);
-
     }
 
     /**
      * Test provider metadata
      *
-     * @covers \local_notificationsagent\privacy\provider::get_metadata
      * @return void
      */
     public function test_get_metadata(): void {
@@ -151,7 +151,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Test get context for user id
      *
-     * @covers \local_notificationsagent\privacy\provider::get_contexts_for_userid
      * @return void
      */
     public function test_get_contexts_for_userid(): void {
@@ -166,7 +165,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Test get users in context
      *
-     * @covers \local_notificationsagent\privacy\provider::get_users_in_context
      * @return void
      */
     public function test_get_users_in_context(): void {
@@ -184,8 +182,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Test delete users in context
      *
-     * @covers \local_notificationsagent\privacy\provider::delete_data_for_all_users_in_context
-     * @covers \local_notificationsagent\privacy\provider::delete_user_report
      * @return void
      */
     public function test_delete_data_for_all_users_in_context(): void {
@@ -194,7 +190,7 @@ final class provider_test extends \advanced_testcase {
         $launched = $DB->get_records('notificationsagent_launched', ['userid' => self::$user->id]);
         $triggers = $DB->get_records('notificationsagent_triggers', ['userid' => self::$user->id]);
         $params = ['objectid' => self::$course->id, 'contextid' => CONTEXT_COURSE];
-        $contexts = $DB->get_records('notificationsagent_context' , $params, '', 'ruleid');
+        $contexts = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
 
         foreach ($contexts as $context) {
             $getrule = $DB->get_records('notificationsagent_rule', ['id' => $context->ruleid, 'createdby' => self::$user->id]);
@@ -210,7 +206,7 @@ final class provider_test extends \advanced_testcase {
         $deletereport = $DB->get_records('notificationsagent_report', ['courseid' => self::$course->id]);
         $deletelaunched = $DB->get_records('notificationsagent_launched', ['userid' => self::$user->id]);
         $deletetriggers = $DB->get_records('notificationsagent_triggers', ['userid' => self::$user->id]);
-        $rulestodelete = $DB->get_records('notificationsagent_context' , $params, '', 'id');
+        $rulestodelete = $DB->get_records('notificationsagent_context', $params, '', 'id');
 
         foreach ($rulestodelete as $ruletodelete) {
             $deleterule = $DB->get_records('notificationsagent_rule', ['id' => $ruletodelete->id]);
@@ -220,14 +216,12 @@ final class provider_test extends \advanced_testcase {
         $this->assertEmpty($deletereport);
         $this->assertEmpty($deletelaunched);
         $this->assertEmpty($deletetriggers);
-
     }
 
     /**
      * Test for deleting data of user
      *
      * @return void
-     * @covers \local_notificationsagent\privacy\provider::delete_data_for_user
      */
     public function test_delete_data_for_user(): void {
         global $DB;
@@ -238,7 +232,7 @@ final class provider_test extends \advanced_testcase {
         $launched = $DB->get_records('notificationsagent_launched', ['userid' => self::$user->id]);
         $triggers = $DB->get_records('notificationsagent_triggers', ['userid' => self::$user->id]);
         $params = ['objectid' => self::$course->id, 'contextid' => CONTEXT_COURSE];
-        $contexts = $DB->get_records('notificationsagent_context' , $params, '', 'ruleid');
+        $contexts = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
         foreach ($contexts as $context) {
             $getrule = $DB->get_records('notificationsagent_rule', ['id' => $context->ruleid, 'createdby' => self::$user->id]);
             $this->assertNotEmpty($getrule);
@@ -267,7 +261,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Test for deleting data of users
      *
-     * @covers \local_notificationsagent\privacy\provider::delete_data_for_users
      * @return void
      */
     public function test_delete_data_for_users(): void {
@@ -278,7 +271,7 @@ final class provider_test extends \advanced_testcase {
         $launched = $DB->get_records('notificationsagent_launched', ['userid' => self::$user->id]);
         $triggers = $DB->get_records('notificationsagent_triggers', ['userid' => self::$user->id]);
         $params = ['objectid' => self::$course->id, 'contextid' => CONTEXT_COURSE];
-        $contexts = $DB->get_records('notificationsagent_context' , $params, '', 'ruleid');
+        $contexts = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
         foreach ($contexts as $context) {
             $getrule = $DB->get_records('notificationsagent_rule', ['id' => $context->ruleid, 'createdby' => self::$user->id]);
             $this->assertNotEmpty($getrule);
@@ -293,7 +286,7 @@ final class provider_test extends \advanced_testcase {
         $deletereport = $DB->get_records('notificationsagent_report', ['courseid' => self::$course->id]);
         $deletedlaunched = $DB->get_records('notificationsagent_launched', ['userid' => self::$user->id]);
         $deletedtriggers = $DB->get_records('notificationsagent_triggers', ['userid' => self::$user->id]);
-        $contexts = $DB->get_records('notificationsagent_context' , $params, '', 'ruleid');
+        $contexts = $DB->get_records('notificationsagent_context', $params, '', 'ruleid');
         foreach ($contexts as $context) {
             $deletedrule = $DB->get_records('notificationsagent_rule', ['id' => $context->ruleid, 'createdby' => self::$user->id]);
             $this->assertEmpty($deletedrule);
@@ -306,7 +299,6 @@ final class provider_test extends \advanced_testcase {
     /**
      * Test for exporting data of user
      *
-     * @covers \local_notificationsagent\privacy\provider::export_user_data
      * @return void
      */
     public function test_export_user_data(): void {
@@ -319,10 +311,10 @@ final class provider_test extends \advanced_testcase {
 
         $tables = [
             'notificationsagent_rule',
-            'notificationsagent_launched' ,
-            'notificationsagent_cache' ,
-            'notificationsagent_triggers' ,
-            'notificationsagent_report' ,
+            'notificationsagent_launched',
+            'notificationsagent_cache',
+            'notificationsagent_triggers',
+            'notificationsagent_report',
         ];
         foreach ($tables as $table) {
             foreach ($contextlist as $context) {

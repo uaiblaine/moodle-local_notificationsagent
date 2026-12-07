@@ -42,6 +42,7 @@ use external_warnings;
 use external_single_structure;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+
 defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');

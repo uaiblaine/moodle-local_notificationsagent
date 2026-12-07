@@ -43,4 +43,3 @@ $string['privacy:metadata'] = 'El plugin de usergroupadd no almacena ningún dat
 $string['subtype'] = 'usergroupadd';
 $string['usergroupaddtag'] = 'Cuando se añada al grupo';
 $string['usergroupaddtext'] = 'Cuando se añada al grupo ({$a->usergroupadd})';
-

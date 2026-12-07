@@ -12,3 +12,15 @@ tests/phpunit/*
 # PHPUnit local config (root and any nested path under tests/)
 *phpunit.xml
 /tests/**/phpunit.xml
+# The root phpunit.xml is tracked: it runs the subplugins' suites, which CI skips otherwise.
+!/phpunit.xml
+
+# Fleet additions
+.DS_Store
+.vscode/
+.idea/
+.claude/
+node_modules/
+vendor/
+package.json
+package-lock.json

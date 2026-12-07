@@ -90,6 +90,7 @@ class category_picker implements renderable, templatable {
             }
 
             $exported[] = [
+                'listitem' => true,
                 'id' => $category['id'],
                 'name' => $category['name'],
                 'parentid' => $parentid,

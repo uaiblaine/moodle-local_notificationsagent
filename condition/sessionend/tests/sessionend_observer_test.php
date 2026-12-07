@@ -35,12 +35,15 @@
 namespace notificationscondition_sessionend;
 
 use local_notificationsagent\rule;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Session end observer test.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_sessionend_observer::class)]
+#[Group('notificationsagent')]
 final class sessionend_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -95,16 +98,15 @@ final class sessionend_observer_test extends \advanced_testcase {
     }
 
     /**
+     * Test course viewed.
+     *
      * @param $time
      *
      * @return void
      * @throws \coding_exception
      * @throws \dml_exception
-     * @covers       \notificationscondition_sessionend_observer::course_viewed
-     *
-     * @dataProvider dataprovider
      */
-
+    #[DataProvider('dataprovider')]
     public function test_course_viewed($time): void {
         global $DB, $USER;
 

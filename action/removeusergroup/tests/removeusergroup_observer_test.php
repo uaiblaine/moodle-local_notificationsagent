@@ -37,12 +37,14 @@ namespace notificationsaction_removeusergroup;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\rule;
 use notificationsaction_removeusergroup\removeusergroup;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests for the removeusergroup observer action.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationsaction_removeusergroup_observer::class)]
+#[Group('notificationsagent')]
 final class removeusergroup_observer_test extends \advanced_testcase {
     /**
      * @var rule
@@ -120,8 +122,6 @@ final class removeusergroup_observer_test extends \advanced_testcase {
 
     /**
      * Check if the group has been deleted.
-     *
-     * @covers       \notificationsaction_removeusergroup_observer::group_deleted
      */
     public function test_group_deleted(): void {
         global $DB;

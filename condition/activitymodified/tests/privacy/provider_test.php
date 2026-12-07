@@ -34,16 +34,17 @@
 
 namespace notificationscondition_activitymodified\privacy;
 
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * Tests for the activitymodified condition.
- *
- * @group notificationsagent
  */
+#[CoversClass(\notificationscondition_activitymodified\privacy\provider::class)]
+#[Group('notificationsagent')]
 final class provider_test extends \advanced_testcase {
     /**
      * Test  get reason
-     *
-     * @covers \notificationscondition_activitymodified\privacy\provider::get_reason
      */
     public function test_get_reason(): void {
         $this->assertSame('privacy:metadata', provider::get_reason());

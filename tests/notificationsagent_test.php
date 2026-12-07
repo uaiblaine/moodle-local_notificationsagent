@@ -41,17 +41,22 @@ use local_notificationsagent\notificationplugin;
 use local_notificationsagent\task\rebuild_rule_triggers_task;
 use notificationscondition_ac\ac;
 use notificationscondition_coursestart\coursestart;
-use notificationscondition_enrolend\enrolend;
 use notificationscondition_ondates\ondates;
 use notificationscondition_sessionend\sessionend;
 use notificationscondition_sessionstart\sessionstart;
 use notificationscondition_usergroupadd\usergroupadd;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Testing notificationsagent class
- *
- * @group notificationsagent
  */
+#[CoversClass(\local_notificationsagent\notificationsagent::class)]
+#[CoversClass(\local_notificationsagent\rule::class)]
+#[CoversClass(\local_notificationsagent\notificationconditionplugin::class)]
+#[CoversClass(\local_notificationsagent\task\rebuild_rule_triggers_task::class)]
+#[Group('notificationsagent')]
 final class notificationsagent_test extends \advanced_testcase {
     /**
      * @var rule
@@ -228,21 +233,21 @@ final class notificationsagent_test extends \advanced_testcase {
     }
 
     /**
-     * Build save_form data for an enrolend (non-generic) rule.
+     * Build save_form data for a sessionend (non-generic, per-user) rule.
      *
      * @param int $courseid Course identifier
      * @return \stdClass
      */
-    private function build_enrolend_save_form_data(int $courseid): \stdClass {
+    private function build_sessionend_save_form_data(int $courseid): \stdClass {
         $dataform = new \stdClass();
-        $dataform->title = 'Non-generic enrolend rule';
+        $dataform->title = 'Non-generic sessionend rule';
         $dataform->type = rule::RULE_TYPE;
         $dataform->courseid = $courseid;
         $dataform->timesfired = 2;
         $dataform->runtime_group = ['runtime_days' => 2, 'runtime_hours' => 0, 'runtime_minutes' => 0];
         $dataform->{editrule_form::FORM_JSON_CONDITION} = json_encode([
             '1' => [
-                'pluginname' => enrolend::NAME,
+                'pluginname' => sessionend::NAME,
                 'action' => editrule_form::FORM_JSON_ACTION_INSERT,
             ],
         ]);
@@ -254,9 +259,9 @@ final class notificationsagent_test extends \advanced_testcase {
             ],
         ]);
         $dataform->{editrule_form::FORM_JSON_AC} = '';
-        $dataform->{'1_enrolend_days'} = 1;
-        $dataform->{'1_enrolend_hours'} = 0;
-        $dataform->{'1_enrolend_minutes'} = 0;
+        $dataform->{'1_sessionend_days'} = 1;
+        $dataform->{'1_sessionend_hours'} = 0;
+        $dataform->{'1_sessionend_minutes'} = 0;
         $dataform->{'1_messageagent_title'} = 'Title';
         $dataform->{'1_messageagent_message'} = ['text' => 'Message body', 'format' => FORMAT_HTML];
 
@@ -266,9 +271,6 @@ final class notificationsagent_test extends \advanced_testcase {
     /**
      *  * Testing notificationsagent_condition_get_cm_dates.
      *
-     * @covers       \local_notificationsagent\notificationsagent::notificationsagent_condition_get_cm_dates
-     * @dataProvider dataprovider
-     *
      * @param int $timeopen
      * @param int $timeclose
      * @param string $modname
@@ -277,6 +279,7 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @return void
      */
+    #[DataProvider('dataprovider')]
     public function test_notificationsagent_condition_get_cm_dates($timeopen, $timeclose, $modname, $fieldopen, $fieldclose): void {
         $this->resetAfterTest();
         $course = self::getDataGenerator()->create_course();
@@ -323,7 +326,7 @@ final class notificationsagent_test extends \advanced_testcase {
                 'scorm' => [1704099600, 1705741200, 'scorm', 'timeopen', 'timeclose'],
                 'workshop' => [1704099600, 1705741200, 'workshop', 'submissionstart', 'submissionend'],
                 'no datestart' => [null, 1705741200, 'workshop', 'submissionstart', 'submissionend'],
-                'chattime' => [1704099600, 0, 'chat', 'chattime', null],
+                // No mod_chat case: the module left core in Moodle 5.0 and this plugin supports 5.3 only.
         ];
     }
 
@@ -343,7 +346,6 @@ final class notificationsagent_test extends \advanced_testcase {
     /**
      * Testing get_userbycourse
      *
-     * @covers \local_notificationsagent\notificationsagent::get_usersbycourse
      * @return void
      */
     public function test_get_usersbycourse(): void {
@@ -362,7 +364,6 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @return void
      * @throws \dml_exception
-     * @covers \local_notificationsagent\notificationsagent::set_timer_cache
      */
     public function test_set_timer_cache(): void {
         global $DB;
@@ -429,7 +430,6 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @return void
      * @throws \dml_exception
-     * @covers \local_notificationsagent\notificationsagent::set_time_trigger
      */
     public function test_set_time_trigger(): void {
         global $DB;
@@ -498,7 +498,6 @@ final class notificationsagent_test extends \advanced_testcase {
     /**
      * Testing get_conditions_by_course
      *
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_course
      * @return void
      */
     public function test_get_conditions_by_course(): void {
@@ -560,7 +559,6 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @return void
      * @throws \dml_exception
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_cm
      */
     public function test_get_conditions_by_cm(): void {
         global $DB, $USER;
@@ -602,9 +600,6 @@ final class notificationsagent_test extends \advanced_testcase {
      * Testing that condition queries are cached until the cache is invalidated
      *
      * @return void
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_course
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_cm
-     * @covers \local_notificationsagent\notificationsagent::invalidate_conditions_cache
      */
     public function test_conditions_cache_lifecycle(): void {
         global $DB, $USER;
@@ -660,9 +655,6 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @return void
      * @throws \dml_exception
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_course
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_cm
-     * @covers \local_notificationsagent\notificationsagent::invalidate_conditions_cache
      */
     public function test_conditions_cache(): void {
         global $DB, $USER;
@@ -711,7 +703,6 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @return void
      * @throws \dml_exception
-     * @covers \local_notificationsagent\notificationsagent::get_conditions_by_plugin
      */
     public function test_get_conditions_by_plugin(): void {
         global $DB, $USER;
@@ -761,7 +752,6 @@ final class notificationsagent_test extends \advanced_testcase {
      * Testing get availability conditions
      *
      * @return void
-     * @covers \local_notificationsagent\notificationsagent::get_availability_conditions
      */
     public function test_get_availability_conditions(): void {
         global $USER, $DB;
@@ -809,7 +799,6 @@ final class notificationsagent_test extends \advanced_testcase {
      * Testing get_course_category_context_byruleid
      *
      * @return void
-     * @covers \local_notificationsagent\notificationsagent::get_course_category_context_byruleid
      */
     public function test_get_course_category_context_byruleid(): void {
         global $DB, $USER;
@@ -838,15 +827,13 @@ final class notificationsagent_test extends \advanced_testcase {
     /**
      * Testing is rule off
      *
-     * @covers       \local_notificationsagent\notificationsagent::is_ruleoff
-     * @dataProvider ruleoffprovider
-     *
      * @param int|null $ruleoff
      * @param bool $expected
      *
      * @return void
      * @throws \dml_exception
      */
+    #[DataProvider('ruleoffprovider')]
     public function test_is_ruleoff($ruleoff, $expected): void {
         global $DB;
         $ruleid = self::$rule->get_id();
@@ -899,9 +886,8 @@ final class notificationsagent_test extends \advanced_testcase {
      * @param bool $emptyresult
      *
      * @return void
-     * @dataProvider datatriggers
-     * @covers       \local_notificationsagent\notificationsagent::get_triggersbytimeinterval
      */
+    #[DataProvider('datatriggers')]
     public function test_get_triggersbytimeinterval($date, $timestarted, $tasklastrunttime, $emptyresult): void {
         global $USER, $DB;
         // Rule.
@@ -958,10 +944,8 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @param mixed $expected The expected result of the supported_cm function.
      * @param string $modname The name of the module to be created.
-     *
-     * @covers       \local_notificationsagent\notificationsagent::supported_cm
-     * @dataProvider datasupported
      */
+    #[DataProvider('datasupported')]
     public function test_supportedcm($expected, string $modname): void {
         $this->resetAfterTest();
         $course = self::getDataGenerator()->create_course();
@@ -1006,7 +990,6 @@ final class notificationsagent_test extends \advanced_testcase {
      * Test  bulk_delete_conditions_by_userid
      *
      * @return void
-     * @covers \local_notificationsagent\notificationsagent::bulk_delete_conditions_by_userid
      */
     public function test_bulk_delete_conditions_by_userid(): void {
         global $DB;
@@ -1044,10 +1027,9 @@ final class notificationsagent_test extends \advanced_testcase {
      * @param int $a
      * @param int $b
      * @param bool $expected
-     * @covers       \local_notificationsagent\notificationsagent::evaluate_expression
-     * @dataProvider dataexpresion
      * @return void
      */
+    #[DataProvider('dataexpresion')]
     public function test_evaluate_expression($operator, $a, $b, $expected): void {
         $result = notificationsagent::evaluate_expression($operator, $a, $b);
         $this->assertSame($expected, $result);
@@ -1072,9 +1054,6 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Mixed rules must schedule generic conditions per enrolled user.
-     *
-     * @covers \local_notificationsagent\notificationsagent::generate_cache_triggers
-     * @covers \local_notificationsagent\rule::is_rule_generic
      */
     public function test_generate_cache_triggers_mixed_rule_uses_per_user_triggers(): void {
         global $DB;
@@ -1137,9 +1116,6 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Mixed rules defer sync cache on save and rebuild per-user cache via generate_cache_triggers.
-     *
-     * @covers \local_notificationsagent\notificationconditionplugin::save
-     * @covers \local_notificationsagent\notificationsagent::generate_cache_triggers
      */
     public function test_save_mixed_rule_generic_condition_uses_per_user_cache(): void {
         global $DB;
@@ -1227,8 +1203,6 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Fully generic rules keep scheduling with GENERIC_USERID.
-     *
-     * @covers \local_notificationsagent\notificationsagent::generate_cache_triggers
      */
     public function test_generate_cache_triggers_fully_generic_rule_uses_generic_userid(): void {
         global $DB;
@@ -1268,8 +1242,6 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Consolidation keeps a single trigger row per user with the latest startdate.
-     *
-     * @covers \local_notificationsagent\notificationsagent::consolidate_rule_triggers
      */
     public function test_consolidate_rule_triggers_single_row_per_user(): void {
         global $DB;
@@ -1280,11 +1252,11 @@ final class notificationsagent_test extends \advanced_testcase {
         self::getDataGenerator()->enrol_user($studenttwo->id, self::$course->id, 'student');
 
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
-        $enrolendconditionid = $DB->insert_record('notificationsagent_condition', (object) [
+        $sessionendconditionid = $DB->insert_record('notificationsagent_condition', (object) [
             'ruleid' => $ruleid,
             'courseid' => self::$course->id,
             'type' => 'condition',
-            'pluginname' => enrolend::NAME,
+            'pluginname' => sessionend::NAME,
             'parameters' => '{"time":86400}',
             'cmid' => 0,
         ]);
@@ -1304,8 +1276,8 @@ final class notificationsagent_test extends \advanced_testcase {
                 'userid' => $userid,
                 'courseid' => self::$course->id,
                 'startdate' => $earlier,
-                'pluginname' => enrolend::NAME,
-                'conditionid' => $enrolendconditionid,
+                'pluginname' => sessionend::NAME,
+                'conditionid' => $sessionendconditionid,
             ]);
             $DB->insert_record('notificationsagent_cache', (object) [
                 'userid' => $userid,
@@ -1314,7 +1286,7 @@ final class notificationsagent_test extends \advanced_testcase {
                 'pluginname' => usergroupadd::NAME,
                 'conditionid' => $usergroupconditionid,
             ]);
-            foreach ([$enrolendconditionid, $usergroupconditionid] as $conditionid) {
+            foreach ([$sessionendconditionid, $usergroupconditionid] as $conditionid) {
                 $DB->insert_record('notificationsagent_triggers', (object) [
                     'userid' => $userid,
                     'courseid' => self::$course->id,
@@ -1342,8 +1314,6 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Consolidation must not overwrite triggers while ruleoff is active.
-     *
-     * @covers \local_notificationsagent\notificationsagent::consolidate_rule_triggers
      */
     public function test_consolidate_rule_triggers_respects_ruleoff(): void {
         global $DB;
@@ -1353,7 +1323,7 @@ final class notificationsagent_test extends \advanced_testcase {
             'ruleid' => $ruleid,
             'courseid' => self::$course->id,
             'type' => 'condition',
-            'pluginname' => enrolend::NAME,
+            'pluginname' => sessionend::NAME,
             'parameters' => '{"time":86400}',
             'cmid' => 0,
         ]);
@@ -1370,7 +1340,7 @@ final class notificationsagent_test extends \advanced_testcase {
             'userid' => self::$user->id,
             'courseid' => self::$course->id,
             'startdate' => time() + DAYSECS,
-            'pluginname' => enrolend::NAME,
+            'pluginname' => sessionend::NAME,
             'conditionid' => $conditionid,
         ]);
 
@@ -1388,26 +1358,15 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Non-generic rules defer trigger creation and queue an adhoc rebuild task.
-     *
-     * @covers \local_notificationsagent\rule::save_form
-     * @covers \local_notificationsagent\task\rebuild_rule_triggers_task::execute
      */
     public function test_save_form_non_generic_rule_defers_triggers_until_adhoc(): void {
         global $DB;
 
         $this->setAdminUser();
-        $timeend = time() + YEARSECS;
-        self::getDataGenerator()->enrol_user(
-            self::$user->id,
-            self::$course->id,
-            'student',
-            'manual',
-            time(),
-            $timeend
-        );
+        // The sessionend condition schedules self::$user from the course last access set in setUp().
 
         $rule = new rule(null, rule::RULE_TYPE, rule::RULE_ADD);
-        $rule->save_form($this->build_enrolend_save_form_data(self::$course->id));
+        $rule->save_form($this->build_sessionend_save_form_data(self::$course->id));
 
         $ruleid = $rule->get_id();
         $this->assertTrue($rule->was_rebuild_queued());
@@ -1429,8 +1388,6 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Fully generic rules still create triggers synchronously without adhoc tasks.
-     *
-     * @covers \local_notificationsagent\rule::save_form
      */
     public function test_save_form_generic_rule_creates_triggers_synchronously(): void {
         global $DB;
@@ -1451,25 +1408,15 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * Adhoc rebuild tasks with a stale token must not write triggers.
-     *
-     * @covers \local_notificationsagent\task\rebuild_rule_triggers_task::execute
      */
     public function test_rebuild_rule_triggers_task_stale_token_skips_rebuild(): void {
         global $DB;
 
         $this->setAdminUser();
-        $timeend = time() + YEARSECS;
-        self::getDataGenerator()->enrol_user(
-            self::$user->id,
-            self::$course->id,
-            'student',
-            'manual',
-            time(),
-            $timeend
-        );
+        // The sessionend condition schedules self::$user from the course last access set in setUp().
 
         $rule = new rule(null, rule::RULE_TYPE, rule::RULE_ADD);
-        $rule->save_form($this->build_enrolend_save_form_data(self::$course->id));
+        $rule->save_form($this->build_sessionend_save_form_data(self::$course->id));
         $ruleid = $rule->get_id();
 
         notificationsagent::bump_rebuild_token($ruleid, self::$course->id);
@@ -1486,34 +1433,24 @@ final class notificationsagent_test extends \advanced_testcase {
 
     /**
      * generate_cache_triggers must not write cache while a rebuild is in progress.
-     *
-     * @covers \local_notificationsagent\notificationsagent::generate_cache_triggers
      */
     public function test_generate_cache_triggers_skips_when_rebuild_in_progress(): void {
         global $DB;
 
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
-        $timeend = time() + YEARSECS;
-        self::getDataGenerator()->enrol_user(
-            self::$user->id,
-            self::$course->id,
-            'student',
-            'manual',
-            time(),
-            $timeend
-        );
+        // The sessionend condition schedules self::$user from the course last access set in setUp().
         $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
             'ruleid' => $ruleid,
             'courseid' => self::$course->id,
             'type' => 'condition',
-            'pluginname' => enrolend::NAME,
+            'pluginname' => sessionend::NAME,
             'parameters' => '{"time":86400}',
             'cmid' => 0,
         ]);
 
         notificationsagent::set_rebuild_in_progress($ruleid, self::$course->id, true);
 
-        $subplugin = new enrolend($ruleid, $conditionid);
+        $subplugin = new sessionend($ruleid, $conditionid);
         $context = new evaluationcontext();
         $context->set_courseid(self::$course->id);
         $context->set_userid(self::$user->id);
