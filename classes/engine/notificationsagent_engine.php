@@ -111,20 +111,17 @@ class notificationsagent_engine {
                                         }
                                     }
 
-                                    $parameters = $rule->replace_placeholders(
-                                        $context,
-                                        $action->get_parameters_placeholders(),
-                                    );
+                                    [$parameters, $reportparameters] = self::replace_placeholders_for($rule, $context, $action);
                                     $result = $action->execute_action($context, $parameters);
                                     if (!$result) {
-                                        $parameters = helper::set_error($parameters);
+                                        $reportparameters = helper::set_error($reportparameters);
                                     }
                                     $rule->record_report(
                                         $ruleid,
                                         $context->get_userid(),
                                         $context->get_courseid(),
                                         $action->get_id(),
-                                        $parameters,
+                                        $reportparameters,
                                         $timeaccess
                                     );
                                 }
@@ -180,13 +177,10 @@ class notificationsagent_engine {
                                 }
 
                                 if ($action->is_send_once($context->get_userid())) {
-                                    $parameters = $rule->replace_placeholders(
-                                        $context,
-                                        $action->get_parameters_placeholders(),
-                                    );
+                                    [$parameters, $reportparameters] = self::replace_placeholders_for($rule, $context, $action);
                                     $result = $action->execute_action($context, $parameters);
                                     if (!$result) {
-                                        $parameters = helper::set_error($parameters);
+                                        $reportparameters = helper::set_error($reportparameters);
                                     }
                                     $rule->record_report(
                                         $ruleid,
@@ -194,7 +188,7 @@ class notificationsagent_engine {
                                                     : $context->get_userid(),
                                         $context->get_courseid(),
                                         $action->get_id(),
-                                        $parameters,
+                                        $reportparameters,
                                         $timeaccess
                                     );
                                     $rule->set_launched($context);
@@ -220,20 +214,17 @@ class notificationsagent_engine {
                                                 continue;
                                             }
                                         }
-                                        $parameters = $rule->replace_placeholders(
-                                            $context,
-                                            $action->get_parameters_placeholders(),
-                                        );
+                                        [$parameters, $reportparameters] = self::replace_placeholders_for($rule, $context, $action);
                                         $result = $action->execute_action($context, $parameters);
                                         if (!$result) {
-                                            $parameters = helper::set_error($parameters);
+                                            $reportparameters = helper::set_error($reportparameters);
                                         }
                                         $rule->record_report(
                                             $ruleid,
                                             $context->get_userid(),
                                             $context->get_courseid(),
                                             $action->get_id(),
-                                            $parameters,
+                                            $reportparameters,
                                             $timeaccess
                                         );
                                     }
@@ -247,6 +238,25 @@ class notificationsagent_engine {
                 }
             }
         }
+    }
+
+    /**
+     * The action's text for the user it is sent to and the text kept in the report.
+     *
+     * The report row is read by whoever may open the report, so it is filled for no reader at all.
+     *
+     * @param rule $rule The rule.
+     * @param evaluationcontext $context The evaluation context.
+     * @param notificationactionplugin $action The action about to run.
+     * @return array The text to send and the text to record.
+     */
+    private static function replace_placeholders_for(rule $rule, evaluationcontext $context, $action): array {
+        $stored = $action->get_parameters_placeholders();
+
+        return [
+            $rule->replace_placeholders($context, $stored, $action->get_placeholder_reader((string) $action->get_parameters())),
+            $rule->replace_placeholders($context, $stored, rule::PUBLIC_READER),
+        ];
     }
 
     /**

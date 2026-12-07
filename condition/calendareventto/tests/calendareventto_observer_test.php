@@ -106,16 +106,18 @@ final class calendareventto_observer_test extends \advanced_testcase {
         );
         $coursecontext = \context_course::instance(self::$course->id);
         self::$user = self::getDataGenerator()->create_and_enrol($coursecontext, 'manager');
-        self::setUser(self::$user);
+        self::setAdminUser();
         self::$calendarevent = self::getDataGenerator()->create_event(
             [
                         'repeatid' => 0,
                         'timestart' => self::COURSE_DATESTART,
                         'timeduration' => self::DURATION,
+                        'eventtype' => 'course',
                         'courseid' => self::$course->id,
                         'userid' => self::$user->id,
                 ]
         );
+        self::setUser(self::$user);
     }
 
     /**

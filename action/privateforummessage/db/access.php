@@ -36,6 +36,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $capabilities = [
         'notificationsaction/privateforummessage:privateforummessage' => [
+                'riskbitmask' => RISK_SPAM,
                 'captype' => 'write',
                 'contextlevel' => CONTEXT_COURSE,
                 'archetypes' => [

@@ -352,6 +352,8 @@ final class courseend_test extends \advanced_testcase {
      * Test set default.
      */
     public function test_setdefault(): void {
+        // The form renders only the elements its user may edit.
+        self::setAdminUser();
         $courseid = self::$coursetest->id;
         $typeaction = "add";
         $customdata = [

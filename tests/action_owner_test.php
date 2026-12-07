@@ -26,6 +26,7 @@ namespace local_notificationsagent;
 
 use context_course;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -90,14 +91,15 @@ final class action_owner_test extends \advanced_testcase {
      *
      * @param string $pluginname The action subplugin.
      * @param array $params The action's stored parameters.
+     * @param int|null $userid The user the rule is evaluated for; the student by default.
      * @return mixed What execute_action() returns.
      */
-    private function run_action(string $pluginname, array $params) {
+    private function run_action(string $pluginname, array $params, ?int $userid = null) {
         $json = json_encode($params);
         $context = new evaluationcontext();
         $context->set_rule($this->rule);
         $context->set_courseid($this->coursea->id);
-        $context->set_userid($this->student->id);
+        $context->set_userid($userid ?? (int) $this->student->id);
         $context->set_params($json);
         $context->set_usertimesfired(1);
         $class = '\\notificationsaction_' . $pluginname . '\\' . $pluginname;
@@ -308,5 +310,250 @@ final class action_owner_test extends \advanced_testcase {
         $this->assertNotEmpty($this->run_action('forummessage', $params));
         $forumid = $DB->get_field('forum', 'id', $news, MUST_EXIST);
         $this->assertSame(1, $DB->count_records('forum_discussions', ['forum' => $forumid]));
+    }
+
+    /**
+     * Turns the owner from an editing teacher of course A into a student of it, or back; the enrolment stays.
+     *
+     * @param bool $demote True to demote, false to restore the editing teacher role.
+     */
+    private function demote_owner(bool $demote): void {
+        global $DB;
+
+        $context = context_course::instance($this->coursea->id);
+        $teacherrole = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $studentrole = (int) $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        if ($demote) {
+            role_unassign($teacherrole, $this->teacher->id, $context->id);
+            role_assign($studentrole, $this->teacher->id, $context->id);
+        } else {
+            role_unassign($studentrole, $this->teacher->id, $context->id);
+            role_assign($teacherrole, $this->teacher->id, $context->id);
+        }
+        $this->assertTrue(is_enrolled($context, $this->teacher->id, '', true));
+        $this->assertSame(!$demote, has_capability('local/notificationsagent:managecourserule', $context, $this->teacher));
+    }
+
+    /**
+     * A demoted owner keeps the action's capability (students hold it) and their own trigger rows, but their
+     * rule no longer reaches the other users of the course; it still runs for the owner themself.
+     */
+    public function test_demoted_owner_reaches_only_themself(): void {
+        global $DB;
+
+        $params = ['message' => 'Pop-up'];
+        $this->demote_owner(true);
+        $this->assertTrue(has_capability(
+            'notificationsaction/bootstrapnotifications:bootstrapnotifications',
+            context_course::instance($this->coursea->id),
+            $this->teacher
+        ));
+
+        $this->assertFalse($this->run_action('bootstrapnotifications', $params));
+        $this->assertSame(0, $DB->count_records('notificationsagent_bootstrap', ['userid' => $this->student->id]));
+        $this->assertFalse($this->run_action('bootstrapnotifications', $params, notificationsagent::GENERIC_USERID));
+        $this->assertSame(0, $DB->count_records('notificationsagent_bootstrap', ['userid' => notificationsagent::GENERIC_USERID]));
+
+        $this->assertTrue($this->run_action('bootstrapnotifications', $params, (int) $this->teacher->id));
+        $this->assertSame(1, $DB->count_records('notificationsagent_bootstrap', ['userid' => $this->teacher->id]));
+
+        $this->demote_owner(false);
+        $this->assertTrue($this->run_action('bootstrapnotifications', $params));
+        $this->assertSame(1, $DB->count_records('notificationsagent_bootstrap', ['userid' => $this->student->id]));
+    }
+
+    /**
+     * The recipient an action names, not the user the rule is evaluated for, is the target owner_may_execute()
+     * asks about: a demoted owner's rule evaluated for the owner may not message somebody else.
+     */
+    public function test_owner_may_execute_asks_about_the_recipient(): void {
+        $context = new evaluationcontext();
+        $context->set_rule($this->rule);
+        $context->set_courseid($this->coursea->id);
+        $context->set_userid((int) $this->teacher->id);
+        $subplugin = new \notificationsaction_usermessageagent\usermessageagent($this->rule->to_record());
+        $method = new \ReflectionMethod($subplugin, 'owner_may_execute');
+
+        $this->demote_owner(true);
+        $this->assertFalse($method->invoke($subplugin, $context, null, (int) $this->student->id));
+        $this->assertTrue($method->invoke($subplugin, $context, null, (int) $this->teacher->id));
+        $this->assertTrue($method->invoke($subplugin, $context));
+
+        $this->demote_owner(false);
+        $this->assertTrue($method->invoke($subplugin, $context, null, (int) $this->student->id));
+    }
+
+    /**
+     * usermessageagent of a demoted owner sends nothing to another user, though the rule is evaluated for the owner.
+     */
+    public function test_usermessageagent_of_demoted_owner_sends_to_nobody_else(): void {
+        $recipient = $this->getDataGenerator()->create_and_enrol($this->coursea, 'student');
+        $params = ['title' => 'Title', 'message' => 'Body', 'user' => $recipient->id];
+        $sink = $this->redirectMessages();
+
+        $this->demote_owner(true);
+        $this->assertFalse($this->run_action('usermessageagent', $params, (int) $this->teacher->id));
+        $this->assertSame(0, $sink->count());
+
+        $this->demote_owner(false);
+        $this->assertNotEmpty($this->run_action('usermessageagent', $params, (int) $this->teacher->id));
+        $this->assertSame(1, $sink->count());
+        $sink->close();
+    }
+
+    /**
+     * Every action and the state its run changes.
+     *
+     * @return array
+     */
+    public static function every_action_provider(): array {
+        return [
+            'addusergroup' => ['addusergroup'],
+            'removeusergroup' => ['removeusergroup'],
+            'bootstrapnotifications' => ['bootstrapnotifications'],
+            'messageagent' => ['messageagent'],
+            'usermessageagent' => ['usermessageagent'],
+            'privateforummessage' => ['privateforummessage'],
+            'forummessage' => ['forummessage'],
+        ];
+    }
+
+    /**
+     * The fixture an action needs in course A, and its stored parameters.
+     *
+     * @param string $pluginname The action subplugin.
+     * @return array The parameters.
+     */
+    private function prepare(string $pluginname): array {
+        $generator = $this->getDataGenerator();
+        switch ($pluginname) {
+            case 'addusergroup':
+                return ['cmid' => $generator->create_group(['courseid' => $this->coursea->id])->id];
+            case 'removeusergroup':
+                $group = $generator->create_group(['courseid' => $this->coursea->id]);
+                groups_add_member($group, $this->student->id);
+                return ['cmid' => $group->id];
+            case 'bootstrapnotifications':
+                return ['message' => 'Pop-up'];
+            case 'messageagent':
+                return ['title' => 'Title', 'message' => 'Body'];
+            case 'usermessageagent':
+                $recipient = $generator->create_and_enrol($this->coursea, 'student');
+                return ['title' => 'Title', 'message' => 'Body', 'user' => $recipient->id];
+            case 'privateforummessage':
+                $forum = $generator->get_plugin_generator('mod_forum')->create_instance(['course' => $this->coursea->id]);
+                $generator->get_plugin_generator('mod_forum')->create_discussion((object) [
+                    'course' => $this->coursea->id,
+                    'forum' => $forum->id,
+                    'userid' => $this->student->id,
+                    'timestart' => 0,
+                    'timeend' => 0,
+                    'timemodified' => notificationsagent::now() - HOURSECS,
+                ]);
+                return ['title' => 'Reply', 'message' => 'Body', 'cmid' => $forum->cmid];
+            case 'forummessage':
+                $forum = $generator->get_plugin_generator('mod_forum')->create_instance(['course' => $this->coursea->id]);
+                return ['title' => 'Post', 'message' => 'Body', 'cmid' => $forum->cmid];
+        }
+
+        return [];
+    }
+
+    /**
+     * What every action can change: group memberships, pop-ups, forum posts and messages sent.
+     *
+     * @param \phpunit_message_sink $sink The message sink.
+     * @return array
+     */
+    private function effects(\phpunit_message_sink $sink): array {
+        global $DB;
+
+        return [
+            'members' => $DB->count_records('groups_members'),
+            'popups' => $DB->count_records('notificationsagent_bootstrap'),
+            'posts' => $DB->count_records('forum_posts'),
+            'messages' => $sink->count(),
+        ];
+    }
+
+    /**
+     * An owner who can no longer log in runs no action: suspended, set to "nologin" or deleted. Unsuspending is
+     * the control, run on the same fixture.
+     *
+     * @param string $pluginname The action subplugin.
+     */
+    #[DataProvider('every_action_provider')]
+    public function test_owner_who_cannot_log_in_runs_nothing(string $pluginname): void {
+        global $DB;
+
+        $params = $this->prepare($pluginname);
+        $sink = $this->redirectMessages();
+        $before = $this->effects($sink);
+
+        $DB->set_field('user', 'suspended', 1, ['id' => $this->teacher->id]);
+        \core\session\manager::destroy_user_sessions($this->teacher->id);
+        // The capability a suspended account keeps is the convenient fact; the account is the right one.
+        $this->assertTrue(has_capability(
+            'notificationsaction/' . $pluginname . ':' . $pluginname,
+            context_course::instance($this->coursea->id),
+            $this->teacher->id
+        ));
+        $this->assertFalse($this->run_action($pluginname, $params));
+        $this->assertSame($before, $this->effects($sink));
+
+        $DB->set_field('user', 'suspended', 0, ['id' => $this->teacher->id]);
+        $DB->set_field('user', 'auth', 'nologin', ['id' => $this->teacher->id]);
+        $this->assertFalse($this->run_action($pluginname, $params));
+        $this->assertSame($before, $this->effects($sink));
+
+        $DB->set_field('user', 'auth', 'manual', ['id' => $this->teacher->id]);
+        $this->assertNotEmpty($this->run_action($pluginname, $params));
+        $this->assertNotSame($before, $this->effects($sink));
+        $sink->close();
+    }
+
+    /**
+     * A deleted owner runs no action, and the same rule of an active owner does (the control).
+     *
+     * delete_user() also removes the owner's enrolments, role assignments and user context, and is_enrolled() skips
+     * a row marked deleted, so an owner who holds the capability in the course only is refused before the account
+     * check. The account check is kept as defence in depth for an owner who holds the capability above the course
+     * (a category manager, who needs no enrolment) and whose row is marked deleted while the deletion's cleanup has
+     * not run: the first case builds that owner with set_field(), so only the account check can refuse.
+     */
+    public function test_deleted_owner_runs_nothing(): void {
+        global $DB;
+
+        $params = ['message' => 'Pop-up'];
+        $coursecontext = context_course::instance($this->coursea->id);
+        $capability = 'notificationsaction/bootstrapnotifications:bootstrapnotifications';
+        $rows = fn(): int => $DB->count_records('notificationsagent_bootstrap', ['userid' => $this->student->id]);
+        $manager = $this->getDataGenerator()->create_user();
+        $categorycontext = $coursecontext->get_parent_context();
+        $managerroleid = (int) $DB->get_field('role', 'id', ['shortname' => 'manager'], MUST_EXIST);
+        $this->getDataGenerator()->role_assign($managerroleid, $manager->id, $categorycontext->id);
+        // The manager's role is given the course rules too, as a site that delegates them to category managers does.
+        assign_capability('local/notificationsagent:managecourserule', CAP_ALLOW, $managerroleid, $categorycontext->id);
+        $this->rule->set_createdby($manager->id);
+
+        $DB->set_field('user', 'deleted', 1, ['id' => $manager->id]);
+        $this->assertTrue(has_capability($capability, $categorycontext, $manager->id));
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $coursecontext, $manager->id));
+        $this->assertFalse($this->run_action('bootstrapnotifications', $params));
+        $this->assertSame(0, $rows());
+
+        // Control: the same owner, not deleted, runs it.
+        $DB->set_field('user', 'deleted', 0, ['id' => $manager->id]);
+        $this->assertTrue($this->run_action('bootstrapnotifications', $params));
+        $this->assertSame(1, $rows());
+
+        // The teacher's own rule, through core's deletion.
+        $this->rule->set_createdby($this->teacher->id);
+        $this->assertTrue($this->run_action('bootstrapnotifications', $params));
+        $this->assertSame(2, $rows());
+
+        delete_user($DB->get_record('user', ['id' => $this->teacher->id]));
+        $this->assertFalse($this->run_action('bootstrapnotifications', $params));
+        $this->assertSame(2, $rows());
     }
 }

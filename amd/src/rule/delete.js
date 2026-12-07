@@ -67,11 +67,13 @@ const showModal = async(deleteItem) => {
         ruleObj.hascontext = await hasRuleContext(deleteItem);
 
         const modal = await SaveCancelModal.create({
-            title: await getString('deletetitle', 'local_notificationsagent', ruleObj),
+            title: '',
             body: await Templates.render('local_notificationsagent/modal/delete', {
                 rule: ruleObj,
             }),
         });
+        // The rule's title is user text: it is set as text, never parsed as the HTML a modal title takes.
+        modal.getTitle().text(await getString('deletetitle', 'local_notificationsagent', ruleObj));
         await modal.setSaveButtonText(await getString('delete'));
 
         modal.getRoot().on(ModalEvents.save, function() {

@@ -68,6 +68,47 @@ final class broken_rule {
     }
 
     /**
+     * Active, non-deleted rules assigned to the course, directly or through its category or a parent category.
+     *
+     * The observers that find a deleted activity, group or grouping ask only these rules: a rule of another
+     * course names items this course does not have, so its validation here would fail without being broken.
+     *
+     * @param int $courseid Course id
+     * @return array Rule ids as keys, true as values
+     */
+    public static function rules_applying_to_course(int $courseid): array {
+        global $DB;
+
+        $categoryids = [];
+        $categoryid = $DB->get_field('course', 'category', ['id' => $courseid]);
+        if ($categoryid && ($category = \core_course_category::get($categoryid, IGNORE_MISSING, true))) {
+            $categoryids = array_merge($category->get_parents(), [(int) $category->id]);
+        }
+
+        $select = '(ctx.contextid = :courselevel AND ctx.objectid = :courseid)';
+        $params = [
+            'courselevel' => CONTEXT_COURSE,
+            'courseid' => $courseid,
+            'active' => rule::RESUME_RULE,
+        ];
+        if ($categoryids) {
+            [$catsql, $catparams] = $DB->get_in_or_equal($categoryids, SQL_PARAMS_NAMED, 'cat');
+            $select .= " OR (ctx.contextid = :categorylevel AND ctx.objectid {$catsql})";
+            $params += ['categorylevel' => CONTEXT_COURSECAT] + $catparams;
+        }
+
+        $ruleids = $DB->get_fieldset_sql(
+            "SELECT DISTINCT ctx.ruleid
+               FROM {notificationsagent_context} ctx
+               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0 AND nr.status = :active
+              WHERE {$select}",
+            $params
+        );
+
+        return array_fill_keys(array_map('intval', $ruleids), true);
+    }
+
+    /**
      * Pause the rule and tell its owner, as the observers that find a missing activity or group do.
      *
      * @param int $ruleid Rule id

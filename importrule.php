@@ -45,7 +45,8 @@ $context = context_course::instance($course->id);
 rule::require_use_allowed($context);
 require_capability('local/notificationsagent:importrule', $context);
 
-if (!isset($_FILES['userfile']) || $_FILES['userfile']['error'] == UPLOAD_ERR_NO_FILE) {
+// Only a complete upload is read: an oversized or partial one has no readable temporary file.
+if (!isset($_FILES['userfile']) || $_FILES['userfile']['error'] !== UPLOAD_ERR_OK) {
     $message = get_string('no_file_selected', 'local_notificationsagent');
     echo \core\notification::error($message);
 } else {

@@ -36,9 +36,11 @@ namespace notificationscondition_ac;
 
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationplugin;
+use local_notificationsagent\notificationsagent;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\rule;
 use notificationscondition_ac\ac;
+use notificationscondition_ac\custominfo;
 use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\helper\test\mock_base_logger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -71,6 +73,10 @@ final class ac_test extends \advanced_testcase {
      * @var \stdClass
      */
     private static $user;
+    /**
+     * @var \stdClass The rule's owner, a teacher of the course.
+     */
+    private static $owner;
     /**
      * @var evaluationcontext
      */
@@ -106,6 +112,7 @@ final class ac_test extends \advanced_testcase {
     public function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
+        set_config('enableavailability', 1);
         self::$rule = new rule();
 
         self::$subplugin = new ac(self::$rule->to_record());
@@ -116,9 +123,13 @@ final class ac_test extends \advanced_testcase {
         self::$coursecontext = \context_course::instance(self::$coursetest->id);
         self::$user = self::getDataGenerator()->create_user(['firstname' => 'Fernando']);
         self::setUser(self::$user);
+        // The rule's owner is the one whose right to use availability is checked when the condition is evaluated.
+        self::$owner = self::getDataGenerator()->create_and_enrol(self::$coursetest, 'editingteacher');
+        self::$rule->set_createdby(self::$owner->id);
         self::$context = new evaluationcontext();
         self::$context->set_userid(self::$user->id);
         self::$context->set_courseid(self::$coursetest->id);
+        self::$context->set_rule(self::$rule);
         self::$subtype = 'ac';
         self::$elements = null;
     }
@@ -360,5 +371,201 @@ final class ac_test extends \advanced_testcase {
         ];
 
         $this->assertSame($expected, self::$subplugin->load_dataform());
+    }
+
+    /**
+     * Availability is evaluated only for an owner who may use it: a student owner, a suspended or deleted owner
+     * account, the site switch off, the condition disabled and a context with no rule all answer false for a tree
+     * that matches; the teacher is the control. The suspended and deleted owner still holds managecourserule (a
+     * row marked deleted keeps its roles until the deletion's cleanup), so only the account check refuses them.
+     */
+    public function test_evaluate_requires_an_owner_allowed_to_use_availability(): void {
+        global $CFG, $DB;
+        $json = '{"op":"&","c":[{"op":"&","c":[{"type":"profile","sf":"firstname","op":"isequalto","v":"Fernando"}]},'
+            . '{"op":"!|","c":[]}],"showc":[true,true]}';
+        self::$context->set_params($json);
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+
+        $student = self::getDataGenerator()->create_and_enrol(self::$coursetest, 'student');
+        self::$rule->set_createdby($student->id);
+        $this->assertFalse(self::$subplugin->evaluate(self::$context));
+        $this->assertNull(self::$subplugin->estimate_next_time(self::$context));
+
+        self::$rule->set_createdby(self::$owner->id);
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+
+        $coursecontext = \context_course::instance(self::$coursetest->id);
+        foreach (['suspended', 'deleted'] as $field) {
+            $DB->set_field('user', $field, 1, ['id' => self::$owner->id]);
+            $this->assertTrue(
+                has_capability('local/notificationsagent:managecourserule', $coursecontext, self::$owner->id),
+                $field
+            );
+            $this->assertFalse(self::$subplugin->evaluate(self::$context), $field);
+            $DB->set_field('user', $field, 0, ['id' => self::$owner->id]);
+            $this->assertTrue(self::$subplugin->evaluate(self::$context), $field);
+        }
+
+        $CFG->enableavailability = 0;
+        $this->assertFalse(self::$subplugin->evaluate(self::$context));
+        $CFG->enableavailability = 1;
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+
+        $norule = new evaluationcontext();
+        $norule->set_userid(self::$user->id);
+        $norule->set_courseid(self::$coursetest->id);
+        $norule->set_params($json);
+        $this->assertFalse(self::$subplugin->evaluate($norule));
+    }
+
+    /**
+     * A persisted rule of the course with one availability condition that is true for the course's student.
+     *
+     * @param int $ownerid The rule's owner.
+     * @return array The rule id, the condition row id and the student.
+     */
+    private function create_rule_with_true_tree(int $ownerid): array {
+        global $DB;
+
+        $student = self::getDataGenerator()->create_and_enrol(self::$coursetest, 'student', ['firstname' => 'Fernando']);
+        self::setUser($ownerid);
+        $ruleid = (new rule())->create((object) [
+            'title' => 'Availability rule',
+            'type' => rule::RULE_TYPE,
+            'courseid' => self::$coursetest->id,
+            'timesfired' => 1,
+            'runtime_group' => ['runtime_days' => 1, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+        ]);
+        $json = '{"op":"&","c":[{"op":"&","c":[{"type":"profile","sf":"firstname","op":"isequalto","v":"Fernando"}]},'
+            . '{"op":"!|","c":[]}],"showc":[true,true]}';
+        $conditionid = $DB->insert_record('notificationsagent_condition', [
+            'ruleid' => $ruleid,
+            'pluginname' => ac::NAME,
+            'type' => notificationplugin::TYPE_CONDITION,
+            'complementary' => notificationplugin::COMPLEMENTARY_CONDITION,
+            'parameters' => $json,
+        ]);
+        rule::reset_isgeneric_cache();
+
+        return [$ruleid, $conditionid, $student];
+    }
+
+    /**
+     * Saving the availability condition of a rule schedules a student whose tree is true for now, as the engine does;
+     * the same rule owned by a user who may not manage course rules schedules nobody.
+     */
+    public function test_save_schedules_a_true_tree_for_an_owner_who_manages_rules(): void {
+        global $DB;
+
+        $this->mock_clock_with_frozen(1735689600);
+        [$ruleid, $conditionid, $student] = $this->create_rule_with_true_tree((int) self::$owner->id);
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', self::$coursecontext, self::$owner->id));
+        $save = function () use ($ruleid, $conditionid, $student): void {
+            $timer = [];
+            $subplugin = notificationplugin::create_instance(
+                $conditionid,
+                notificationplugin::TYPE_CONDITION,
+                ac::NAME,
+                $ruleid
+            );
+            $subplugin->save(
+                editrule_form::FORM_JSON_ACTION_UPDATE,
+                (object) [
+                    'courseid' => self::$coursetest->id,
+                    editrule_form::FORM_JSON_AC => $subplugin->get_parameters(),
+                ],
+                notificationplugin::COMPLEMENTARY_CONDITION,
+                $timer,
+                [$student]
+            );
+        };
+        $where = ['conditionid' => $conditionid, 'userid' => $student->id, 'courseid' => self::$coursetest->id];
+
+        // A student owner may not use availability: nothing is scheduled.
+        $DB->set_field('notificationsagent_rule', 'createdby', $student->id, ['id' => $ruleid]);
+        $save();
+        $this->assertFalse($DB->record_exists('notificationsagent_cache', $where));
+
+        // Control: the teacher owns it, and the student is scheduled for now.
+        $DB->set_field('notificationsagent_rule', 'createdby', self::$owner->id, ['id' => $ruleid]);
+        $save();
+        $this->assertSame(1735689600, (int) $DB->get_field('notificationsagent_cache', 'startdate', $where, MUST_EXIST));
+    }
+
+    /**
+     * A rebuild of a course schedules the true availability tree for its student as the engine does; the same rule owned
+     * by a user who may not manage course rules writes no availability trigger.
+     */
+    public function test_rebuild_schedules_a_true_tree_for_an_owner_who_manages_rules(): void {
+        global $DB;
+
+        $this->mock_clock_with_frozen(1735689600);
+        [$ruleid, $conditionid, $student] = $this->create_rule_with_true_tree((int) self::$owner->id);
+        $rebuild = function () use ($ruleid): void {
+            $token = notificationsagent::bump_rebuild_token($ruleid, (int) self::$coursetest->id);
+            rule::create_instance($ruleid)->rebuild_triggers_for_course((int) self::$coursetest->id, $token);
+        };
+        $where = ['conditionid' => $conditionid, 'courseid' => self::$coursetest->id];
+
+        $DB->set_field('notificationsagent_rule', 'createdby', $student->id, ['id' => $ruleid]);
+        $rebuild();
+        $this->assertFalse($DB->record_exists('notificationsagent_triggers', $where));
+
+        // Control: the teacher owns it, and the trigger is written for now.
+        $DB->set_field('notificationsagent_rule', 'createdby', self::$owner->id, ['id' => $ruleid]);
+        $rebuild();
+        $this->assertSame(
+            1735689600,
+            (int) $DB->get_field('notificationsagent_triggers', 'startdate', $where + ['userid' => $student->id], MUST_EXIST)
+        );
+    }
+
+    /**
+     * A tree that core cannot build never throws out of the condition: validation, emptiness and the markup fail closed.
+     */
+    #[DataProvider('datamalformed')]
+    public function test_malformed_tree_fails_closed(string $json): void {
+        self::$subplugin->set_parameters($json);
+        $this->assertFalse(custominfo::is_empty($json));
+        $this->assertFalse(self::$subplugin->validation(self::$coursetest->id));
+        $content = [];
+        self::$subplugin->process_markups($content, self::$coursetest->id, false);
+        self::$context->set_params($json);
+        $this->assertFalse(self::$subplugin->evaluate(self::$context));
+        // Core reports the tree it cannot read, once, while the condition answers false.
+        $this->assertDebuggingCalled();
+    }
+
+    /**
+     * Data provider for test_malformed_tree_fails_closed.
+     *
+     * @return array[]
+     */
+    public static function datamalformed(): array {
+        return [
+            'children not a list' => ['{"op":"&","c":"x","showc":[true]}'],
+            'unknown operator' => ['{"op":"zz","c":[{"type":"profile","sf":"firstname","op":"isequalto","v":"a"}],"showc":[true]}'],
+            'show flags missing' => ['{"op":"&","c":[{"type":"profile","sf":"firstname","op":"isequalto","v":"a"}]}'],
+            'nested garbage' => ['{"op":"&","c":[{"op":"&","c":5}],"showc":[true]}'],
+        ];
+    }
+
+    /**
+     * A group or grouping of another course is not a valid reference: only the rule's own course counts.
+     */
+    public function test_validation_scopes_groups_and_groupings_to_the_course(): void {
+        $other = self::getDataGenerator()->create_course();
+        $own = self::getDataGenerator()->create_group(['courseid' => self::$coursetest->id]);
+        $foreign = self::getDataGenerator()->create_group(['courseid' => $other->id]);
+        $owngrouping = self::getDataGenerator()->create_grouping(['courseid' => self::$coursetest->id]);
+        $foreigngrouping = self::getDataGenerator()->create_grouping(['courseid' => $other->id]);
+        $tree = '{"op":"&","c":[{"op":"&","c":[{"type":"%s","id":%d}]},{"op":"!|","c":[]}],"showc":[true,true]}';
+
+        foreach (['group' => [$own, $foreign], 'grouping' => [$owngrouping, $foreigngrouping]] as $type => [$mine, $theirs]) {
+            self::$subplugin->set_parameters(sprintf($tree, $type, $theirs->id));
+            $this->assertFalse(self::$subplugin->validation(self::$coursetest->id), $type . ' of another course');
+            self::$subplugin->set_parameters(sprintf($tree, $type, $mine->id));
+            $this->assertTrue(self::$subplugin->validation(self::$coursetest->id), $type . ' of the course');
+        }
     }
 }

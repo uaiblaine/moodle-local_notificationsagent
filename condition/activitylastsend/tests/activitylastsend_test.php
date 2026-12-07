@@ -368,6 +368,8 @@ final class activitylastsend_test extends \advanced_testcase {
      * Test set default.
      */
     public function test_setdefault(): void {
+        // The form renders only the elements its user may edit.
+        self::setAdminUser();
         $courseid = self::$coursetest->id;
         $typeaction = "add";
         $customdata = [
@@ -484,5 +486,57 @@ final class activitylastsend_test extends \advanced_testcase {
 
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
+    }
+
+    /**
+     * A stored time that is not a plain integer never reaches the SQL; the control is numeric.
+     */
+    public function test_get_cmidfiles_refuses_non_integer_time(): void {
+        $assigncm = self::getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+            'course' => self::$coursetest->id,
+        ]);
+        $fs = get_file_storage();
+        $fs->create_file_from_string([
+            'contextid' => \context_module::instance($assigncm->cmid)->id,
+            'component' => 'mod_assign',
+            'filearea' => 'content',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'user-test-file.txt',
+            'userid' => self::$user->id,
+            'timecreated' => 1709014050,
+            'timemodified' => 1709014050,
+        ], 'User upload');
+
+        $control = activitylastsend::get_cmidfiles($assigncm->cmid, self::$user->id, 86400, 1709014170);
+        $this->assertNotEmpty($control);
+        $payload = '0 AS INT) OR 1=1 OR CAST(0';
+        $this->assertEmpty(activitylastsend::get_cmidfiles($assigncm->cmid, self::$user->id, $payload, 1709014170));
+        $this->assertEmpty(activitylastsend::get_cmidfiles($assigncm->cmid, self::$user->id, 86400, $payload));
+    }
+
+    /**
+     * Only files of the activity's module context count: a file of another context level with the same instance id is ignored.
+     */
+    public function test_get_cmidfiles_ignores_other_context_levels(): void {
+        global $DB;
+        $assigncm = self::getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+            'course' => self::$coursetest->id,
+        ]);
+        $othercontext = \context_user::instance(self::$user->id);
+        // Make a non-module context carry the cmid as its instance id.
+        $DB->set_field('context', 'instanceid', $assigncm->cmid, ['id' => $othercontext->id]);
+        get_file_storage()->create_file_from_string([
+            'contextid' => $othercontext->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => 1,
+            'filepath' => '/',
+            'filename' => 'foreign.txt',
+            'userid' => self::$user->id,
+            'timecreated' => 1709014050,
+            'timemodified' => 1709014050,
+        ], 'x');
+        $this->assertEmpty(activitylastsend::get_cmidfiles($assigncm->cmid, self::$user->id, 86400, 1709014170));
     }
 }

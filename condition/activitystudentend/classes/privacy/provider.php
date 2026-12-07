@@ -106,6 +106,10 @@ class provider implements \core_privacy\local\metadata\provider, core_userlist_p
         $userid = $contextlist->get_user()->id;
 
         foreach ($contextlist->get_contexts() as $context) {
+            // The rows are keyed by course id: a context of another level with the same instance id is not theirs.
+            if (!$context instanceof \context_course) {
+                continue;
+            }
             $DB->delete_records('notificationsagent_cmview', [
                 'userid' => $userid,
                 'courseid' => $context->instanceid,

@@ -38,6 +38,7 @@ use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\notificationconditionplugin;
 use local_notificationsagent\form\editrule_form;
+use local_notificationsagent\rule;
 
 /**
  * Class representing the availability condition plugin.
@@ -76,9 +77,45 @@ class ac extends notificationconditionplugin {
         $courseid = $context->get_courseid();
         $params = $context->get_params();
         $userid = $context->get_userid();
+        if (!self::owner_may_use_availability($context, $courseid)) {
+            return false;
+        }
         $info = new custominfo($courseid, $params);
         $information = "";
-        return $info->is_available($information, false, $userid);
+        try {
+            return $info->is_available($information, false, $userid);
+        } catch (\moodle_exception $e) {
+            debugging($e->getMessage(), DEBUG_DEVELOPER);
+            return false;
+        }
+    }
+
+    /**
+     * Whether the rule's owner may still use availability in the course.
+     *
+     * A tree is evaluated for the learner, but it reads grades and profile fields the owner could not list: it runs only
+     * while the owner holds what writing it needs.
+     *
+     * @param evaluationcontext $context The evaluation context.
+     * @param int $courseid The course.
+     *
+     * @return bool
+     */
+    private static function owner_may_use_availability(evaluationcontext $context, $courseid): bool {
+        $rule = $context->get_rule();
+        if (!$rule) {
+            return false;
+        }
+        $ownerid = (int) $rule->get_createdby();
+        if ($ownerid <= 0 || (int) $courseid <= 0) {
+            return false;
+        }
+        $owner = \core_user::get_user($ownerid);
+        if (!$owner || $owner->deleted || $owner->suspended) {
+            return false;
+        }
+
+        return rule::availability_allowed(\context_course::instance((int) $courseid), $ownerid);
     }
 
     /** Estimate next time when this condition will be true.

@@ -460,19 +460,37 @@ class notificationsagent {
      * @return array
      */
     public static function get_usersbycourse($context): array {
-        return get_role_users(
-            5,
-            $context,
-            false,
-            'u.*',
-            '',
-            true,
-            '',
-            '',
-            '',
-            'u.suspended = 0',
-            ''
-        );
+        $roleids = array_keys(get_archetype_roles('student'));
+        if (empty($roleids)) {
+            return [];
+        }
+
+        // One call per role: core wants a role assignment id as the key when several roles are asked at once.
+        $holders = [];
+        foreach ($roleids as $roleid) {
+            $holders += get_role_users(
+                $roleid,
+                $context,
+                false,
+                'u.*',
+                '',
+                true,
+                '',
+                '',
+                '',
+                'u.suspended = 0',
+                ''
+            );
+        }
+        if (empty($holders)) {
+            return [];
+        }
+
+        // A role assignment outlives an enrolment that was suspended or has ended: only users who are
+        // participants now are recipients.
+        $active = get_enrolled_users($context, '', 0, 'u.id', null, 0, 0, true);
+
+        return array_intersect_key($holders, $active);
     }
 
     /**
@@ -894,28 +912,43 @@ class notificationsagent {
             $config = get_config('local_notificationsagent', 'startdate');
             $array = explode("\n", $config);
 
-            foreach (preg_grep('/\b' . $modtype->name . '\b/i', $array) as $key => $value) {
+            foreach (preg_grep('/\b' . preg_quote($modtype->name, '/') . '\b/i', $array) as $value) {
                 $line = $value;
             }
 
             if (!empty($line)) {
-                $datatables = explode("|", $line);
-                $joinarray = [];
-                $table = $datatables[1];
-                !empty($datatables[2]) ? $joinarray[] = $datatables[2] . " AS timestart " : '';
-                !empty($datatables[3]) ? $joinarray[] = $datatables[3] . " AS timeend " : '';
+                // The setting is free text an administrator edits: each name is checked against the schema
+                // before it reaches the statement, and a line that fails is read as having no dates.
+                $datatables = array_map('trim', explode("|", $line));
+                $table = $datatables[1] ?? '';
+                $columns = [];
+                foreach ([2 => 'timestart', 3 => 'timeend'] as $position => $alias) {
+                    $column = $datatables[$position] ?? '';
+                    if ($column !== '') {
+                        $columns[$alias] = $column;
+                    }
+                }
 
-                $joinarray = implode(',', $joinarray);
-                $dates = "SELECT " . $joinarray . "
-                            FROM {" . $table . "}
-                           WHERE id = :instance";
+                $identifier = '/^[a-z][a-z0-9_]*$/';
+                $manager = $DB->get_manager();
+                $valid = $columns !== [] && preg_match($identifier, $table) && $manager->table_exists($table);
+                foreach ($columns as $column) {
+                    $valid = $valid && preg_match($identifier, $column) && $manager->field_exists($table, $column);
+                }
 
-                $dates = $DB->get_record_sql(
-                    $dates,
-                    [
-                        'instance' => $modtype->instance,
-                    ]
-                );
+                if ($valid) {
+                    $select = [];
+                    foreach ($columns as $alias => $column) {
+                        $select[] = "{$column} AS {$alias}";
+                    }
+                    $found = $DB->get_record_sql(
+                        'SELECT ' . implode(', ', $select) . ' FROM {' . $table . '} WHERE id = :instance',
+                        ['instance' => $modtype->instance]
+                    );
+                    if ($found) {
+                        $dates = $found;
+                    }
+                }
             }
 
             if (empty($dates->timestart)) {

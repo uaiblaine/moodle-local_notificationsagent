@@ -41,6 +41,7 @@ use core_reportbuilder\local\filters\select;
 use core_reportbuilder\local\helpers\user_filter_manager;
 use core_reportbuilder\system_report_factory;
 use core_reportbuilder\table\system_report_table;
+use core_reportbuilder\exception\report_access_exception;
 use stdClass;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -245,6 +246,83 @@ final class rules_test extends \advanced_testcase {
     }
 
     /**
+     * Core builds the report in whatever context the client names: only the system and the course contexts
+     * read rows. A category manager, a course manager and a student reach the report through a module or a
+     * category context they hold the capabilities in, and are refused, beside the same actors on the course.
+     *
+     * @param string $actor User label
+     * @param string $levelname Context of the attempt: 'category' or 'module'
+     */
+    #[DataProvider('foreign_context_provider')]
+    public function test_report_refuses_contexts_other_than_system_and_course(string $actor, string $levelname): void {
+        $generator = $this->getDataGenerator();
+        $module = $generator->create_module('page', ['course' => $this->courses['a']->id]);
+        $context = $levelname === 'category'
+            ? \context_coursecat::instance($this->courses['a']->category)
+            : \context_module::instance($module->cmid);
+
+        // A role assignable at the attempted level that holds the report's capabilities there.
+        $roleid = create_role('Reporter', 'reporter', '', '');
+        set_role_contextlevels($roleid, [$context->contextlevel]);
+        foreach (['viewassistantreport', 'manageallrule', 'viewcourserule'] as $capability) {
+            assign_capability('local/notificationsagent:' . $capability, CAP_ALLOW, $roleid, $context->id, true);
+        }
+        $generator->role_assign($roleid, $this->users['teacher']->id, $context->id);
+        $generator->role_assign($roleid, $this->users['student1']->id, $context->id);
+        $this->setUser($this->users[$actor]);
+
+        $this->assertTrue(has_capability('local/notificationsagent:viewassistantreport', $context));
+        try {
+            system_report_factory::create(rules::class, $context);
+            $this->fail('A report in a ' . $levelname . ' context must be refused.');
+        } catch (report_access_exception $e) {
+            $this->assertInstanceOf(report_access_exception::class, $e);
+        }
+
+        // Control: the same actor reads the legitimate rows of the course context.
+        $rows = $this->get_report_rows(context_course::instance($this->courses['a']->id), []);
+        $this->assertNotEmpty($rows);
+    }
+
+    /**
+     * Data provider for the contexts a client can name.
+     *
+     * @return array<string, array>
+     */
+    public static function foreign_context_provider(): array {
+        return [
+            'Teacher, category' => ['teacher', 'category'],
+            'Teacher, module' => ['teacher', 'module'],
+            'Student, module' => ['student1', 'module'],
+        ];
+    }
+
+    /**
+     * The rows query alone fails closed outside the two levels: with the access check opened, a report in
+     * a module context still reads nothing, and the same opened report on the course reads its rows.
+     */
+    public function test_report_rows_are_empty_outside_system_and_course_without_the_access_check(): void {
+        require_once(__DIR__ . '/../../../fixtures/rules_unchecked.php');
+        $module = $this->getDataGenerator()->create_module('page', ['course' => $this->courses['a']->id]);
+        $this->setAdminUser();
+
+        $this->assertSame([], $this->get_report_rows(\context_module::instance($module->cmid), [], rules_unchecked::class));
+    }
+
+    /**
+     * Control of the test above: the same opened report on the course context reads the course's rows.
+     */
+    public function test_opened_report_reads_the_course_rows(): void {
+        require_once(__DIR__ . '/../../../fixtures/rules_unchecked.php');
+        $this->setAdminUser();
+
+        $this->assertSame(
+            ['a_student1', 'a_student2'],
+            $this->get_report_rows(context_course::instance($this->courses['a']->id), [], rules_unchecked::class)
+        );
+    }
+
+    /**
      * Get the report context for the given level.
      *
      * @param string $contextlevel 'course' (course a) or 'system'
@@ -273,12 +351,13 @@ final class rules_test extends \advanced_testcase {
      *
      * @param context $context Report context
      * @param array $filtervalues Filter values, empty to reset the filters
+     * @param string $class Report class
      * @return string[] Sorted row labels
      */
-    private function get_report_rows(context $context, array $filtervalues): array {
+    private function get_report_rows(context $context, array $filtervalues, string $class = rules::class): array {
         global $PAGE;
 
-        $report = system_report_factory::create(rules::class, $context);
+        $report = system_report_factory::create($class, $context);
         $reportid = $report->get_report_persistent()->get('id');
 
         if ($filtervalues) {

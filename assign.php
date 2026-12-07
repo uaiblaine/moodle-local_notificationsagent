@@ -74,9 +74,10 @@ $templatecontext = [
     "courseid" => $courseid,
 ];
 
-$templatecontext['url']['addrule'] = new moodle_url("/local/notificationsagent/editrule.php", [
+// Plain strings: the template escapes each one once, a moodle_url object would be escaped twice.
+$templatecontext['url']['addrule'] = (new moodle_url("/local/notificationsagent/editrule.php", [
     'courseid' => $courseid, 'action' => 'add', 'type' => rule::RULE_TYPE,
-]);
+]))->out(false);
 
 $rules = rule::get_rules_assign($context, $courseid);
 $rulecontent = [];
@@ -162,10 +163,10 @@ foreach ($rules as $rule) {
                 get_string('type_rule', 'local_notificationsagent'))
             :
             get_string('type_template', 'local_notificationsagent'),
-        'editurl' => new moodle_url(
+        'editurl' => (new moodle_url(
             "/local/notificationsagent/editrule.php",
             ['courseid' => $courseid, 'action' => 'clone', 'ruleid' => $rule->get_id()]
-        ),
+        ))->out(false),
     ];
 }
 

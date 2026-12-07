@@ -125,16 +125,19 @@ final class calendareventto_test extends \advanced_testcase {
             ['startdate' => self::COURSE_DATESTART, 'enddate' => self::COURSE_DATEEND]
         );
         self::$coursecontext = \context_course::instance(self::$coursetest->id);
-        self::$user = self::getDataGenerator()->create_and_enrol(self::$coursecontext, 'manager');
-        self::setUser(self::$user);
+        self::$user = self::getDataGenerator()->create_and_enrol(self::$coursetest, 'manager');
+        // Course events are created by somebody who may manage the course calendar.
+        self::setAdminUser();
         self::$caledarevent = self::getDataGenerator()->create_event(
             [
                         'timestart' => self::COURSE_DATESTART,
                         'timeduration' => self::DURATION,
+                        'eventtype' => 'course',
                         'courseid' => self::$coursetest->id,
                         'userid' => self::$user->id,
                 ]
         );
+        self::setUser(self::$user);
         self::$context = new evaluationcontext();
         self::$context->set_userid(self::$user->id);
         self::$context->set_courseid(self::$coursetest->id);
@@ -389,6 +392,8 @@ final class calendareventto_test extends \advanced_testcase {
      * Test set default.
      */
     public function test_setdefault(): void {
+        // The form renders only the elements its user may edit.
+        self::setAdminUser();
         $courseid = self::$coursetest->id;
         $typeaction = "add";
         $customdata = [
@@ -460,5 +465,85 @@ final class calendareventto_test extends \advanced_testcase {
 
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
+    }
+
+    /**
+     * The condition names only a course event of its own course: an event of another course, a user event, or a group
+     * event of the same course is refused by validation, never listed, and answers false at run time; the course's
+     * own event is the control. A course event's name is listed through format_string(): its markup is not kept.
+     */
+    public function test_event_is_scoped_to_the_course(): void {
+        self::setUser(2);
+        $other = self::getDataGenerator()->create_course();
+        $foreign = self::getDataGenerator()->create_event([
+            'eventtype' => 'course',
+            'courseid' => $other->id,
+            'name' => 'Foreign <b>event</b>',
+            'timestart' => self::COURSE_DATESTART,
+        ]);
+        $userevent = self::getDataGenerator()->create_event(['eventtype' => 'user', 'userid' => 2, 'timestart' => time()]);
+        $group = self::getDataGenerator()->create_group(['courseid' => self::$coursetest->id]);
+        $groupevent = self::getDataGenerator()->create_event([
+            'eventtype' => 'group',
+            'groupid' => $group->id,
+            'courseid' => self::$coursetest->id,
+            'timestart' => self::COURSE_DATESTART,
+        ]);
+        // The group event is in the condition's own course: only its type tells it from a course event.
+        $this->assertEquals(self::$coursetest->id, $groupevent->courseid);
+        $this->assertSame('group', $groupevent->eventtype);
+        $marked = self::getDataGenerator()->create_event([
+            'eventtype' => 'course',
+            'courseid' => self::$coursetest->id,
+            'name' => 'Own <b>marked</b> event',
+            'timestart' => self::COURSE_DATESTART,
+        ]);
+        $own = self::$caledarevent;
+        $field = notificationplugin::UI_ACTIVITY;
+
+        $cases = [$foreign->id => false, $userevent->id => false, $groupevent->id => false, 99999999 => false, $own->id => true];
+        foreach ($cases as $id => $valid) {
+            self::$subplugin->set_parameters(json_encode([$field => $id]));
+            $this->assertSame($valid, self::$subplugin->validation(self::$coursetest->id), "validation of event {$id}");
+
+            self::$context->set_params(json_encode([
+                $field => $id,
+                notificationplugin::UI_TIME => 0,
+            ]));
+            self::$context->set_timeaccess(self::COURSE_DATESTART + DAYSECS);
+            self::$context->set_complementary(false);
+            if (!$valid) {
+                $this->assertFalse(self::$subplugin->evaluate(self::$context), "evaluate of event {$id}");
+                $this->assertNull(self::$subplugin->estimate_next_time(self::$context), "estimate of event {$id}");
+            }
+        }
+        self::$context->set_params(json_encode([
+            $field => $own->id,
+            notificationplugin::UI_TIME => 0,
+        ]));
+        self::$context->set_timeaccess(self::COURSE_DATESTART - DAYSECS);
+        $this->assertNotNull(self::$subplugin->estimate_next_time(self::$context));
+
+        $form = new editrule_form(new \moodle_url('/'), [
+            'rule' => self::$rule->to_record(),
+            'timesfired' => rule::MINIMUM_EXECUTION,
+            'courseid' => self::$coursetest->id,
+            'getaction' => 'add',
+        ]);
+        $form->definition();
+        $form->definition_after_data();
+        $mform = phpunitutil::get_property($form, '_form');
+        self::$subplugin->get_ui($mform, self::$coursetest->id, notificationplugin::TYPE_CONDITION);
+        $method = phpunitutil::get_method(self::$subplugin, 'get_name_ui');
+        $options = phpunitutil::get_property($mform->getElement($method->invoke(self::$subplugin, $field)), '_options');
+        $values = array_map(fn($o) => (int) $o['attr']['value'], $options);
+        $this->assertContains((int) $own->id, $values);
+        $this->assertNotContains((int) $foreign->id, $values);
+        $this->assertNotContains((int) $userevent->id, $values);
+        $this->assertNotContains((int) $groupevent->id, $values);
+        $this->assertContains((int) $marked->id, $values);
+        $texts = implode('', array_column($options, 'text'));
+        $this->assertStringNotContainsString('<b>', $texts);
+        $this->assertStringContainsString('Own marked event', $texts);
     }
 }

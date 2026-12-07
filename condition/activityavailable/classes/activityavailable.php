@@ -127,7 +127,10 @@ class activityavailable extends notificationconditionplugin {
         $listactivities = [];
         $modinfo = get_fast_modinfo($courseid);
         foreach ($modinfo->get_cms() as $cm) {
-            $listactivities[$cm->id] = format_string($cm->name);
+            // An activity the editor cannot see is not theirs to name in a rule.
+            if ($cm->uservisible) {
+                $listactivities[$cm->id] = format_string($cm->name);
+            }
         }
 
         // Only is template.

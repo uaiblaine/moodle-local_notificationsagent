@@ -360,6 +360,79 @@ final class notificationsagent_test extends \advanced_testcase {
     }
 
     /**
+     * The students of a course are the participants now: a student role left on a suspended or
+     * ended enrolment, or a role with no enrolment, is not a recipient.
+     */
+    public function test_get_usersbycourse_requires_an_active_enrolment(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $course = self::getDataGenerator()->create_course();
+        $context = \context_course::instance($course->id);
+        $active = self::getDataGenerator()->create_and_enrol($course, 'student');
+        $suspended = self::getDataGenerator()->create_and_enrol($course, 'student');
+        $ended = self::getDataGenerator()->create_and_enrol($course, 'student');
+        $roleonly = self::getDataGenerator()->create_user();
+        $studentrole = $DB->get_field('role', 'id', ['shortname' => 'student']);
+        role_assign($studentrole, $roleonly->id, $context->id);
+
+        // Premise: the role assignments of the three outsiders are still there.
+        $this->assertTrue(user_has_role_assignment($roleonly->id, $studentrole, $context->id));
+
+        $plugin = enrol_get_plugin('manual');
+        $instance = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        $plugin->update_user_enrol($instance, $suspended->id, ENROL_USER_SUSPENDED);
+        $plugin->update_user_enrol($instance, $ended->id, ENROL_USER_ACTIVE, time() - 2 * DAYSECS, time() - DAYSECS);
+        $this->assertTrue(user_has_role_assignment($suspended->id, $studentrole, $context->id));
+
+        $users = notificationsagent::get_usersbycourse($context);
+        $this->assertSame([(int) $active->id], array_map('intval', array_keys($users)));
+
+        // Control: the suspended student returns with an active enrolment.
+        $plugin->update_user_enrol($instance, $suspended->id, ENROL_USER_ACTIVE);
+        $users = notificationsagent::get_usersbycourse($context);
+        $this->assertEqualsCanonicalizing(
+            [(int) $active->id, (int) $suspended->id],
+            array_map('intval', array_keys($users))
+        );
+    }
+
+    /**
+     * The start date setting is free text: a table or column that is not an identifier of the schema is
+     * read as having no dates, and the course dates answer; the stock line still reads the activity.
+     */
+    public function test_cm_dates_ignore_a_hostile_setting_line(): void {
+        $this->resetAfterTest();
+        $course = self::getDataGenerator()->create_course(['startdate' => 1704099600, 'enddate' => 1706605200]);
+        $quiz = self::getDataGenerator()->create_module('quiz', [
+            'course' => $course->id,
+            'timeopen' => 1704186000,
+            'timeclose' => 1705741200,
+        ]);
+
+        $hostile = [
+            'mod_quiz|quiz|timeopen; DROP TABLE {user}|timeclose',
+            'mod_quiz|quiz WHERE 1=1 UNION SELECT 1|timeopen|timeclose',
+            'mod_quiz|quiz|nosuchcolumn|timeclose',
+            'mod_quiz|nosuchtable|timeopen|timeclose',
+            'mod_quiz|||',
+        ];
+        foreach ($hostile as $line) {
+            set_config('startdate', $line, 'local_notificationsagent');
+            $dates = notificationsagent::notificationsagent_condition_get_cm_dates($quiz->cmid);
+            $this->assertEquals($course->startdate, $dates->timestart, $line);
+            $this->assertEquals($course->enddate, $dates->timeend, $line);
+        }
+        $this->assertTrue($GLOBALS['DB']->get_manager()->table_exists('user'));
+
+        // Control: the well-formed line reads the activity's own dates.
+        set_config('startdate', 'mod_quiz|quiz|timeopen|timeclose', 'local_notificationsagent');
+        $dates = notificationsagent::notificationsagent_condition_get_cm_dates($quiz->cmid);
+        $this->assertEquals(1704186000, $dates->timestart);
+        $this->assertEquals(1705741200, $dates->timeend);
+    }
+
+    /**
      * Testing set timer cache
      *
      * @return void

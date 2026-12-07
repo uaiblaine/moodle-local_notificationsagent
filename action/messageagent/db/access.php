@@ -36,6 +36,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $capabilities = [
         'notificationsaction/messageagent:messageagent' => [
+                'riskbitmask' => RISK_SPAM,
                 'captype' => 'write',
                 'contextlevel' => CONTEXT_COURSE,
                 'archetypes' => [

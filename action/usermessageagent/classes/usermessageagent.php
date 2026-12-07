@@ -101,21 +101,15 @@ class usermessageagent extends notificationactionplugin {
         if ($this->rule->template == rule::TEMPLATE_TYPE) {
             $listusers['0'] = 'UUUU';
         } else {
+            // The identity the viewer may see, as core shows it, and active participants only.
+            $identityfields = \core_user\fields::for_identity($context)->get_required_fields();
             if (has_capability('local/notificationsagent:managecourserule', $context)) {
-                $enrolledusers = get_enrolled_users($context);
-
-                foreach ($enrolledusers as $uservalue) {
-                    $listusers[$uservalue->id] = format_string(
-                        $uservalue->firstname . " " . $uservalue->lastname . " [" . $uservalue->email . "]",
-                        true
-                    );
+                foreach (get_enrolled_users($context, '', 0, 'u.*', null, 0, 0, true) as $uservalue) {
+                    $listusers[$uservalue->id] = $this->picker_label($uservalue, $identityfields);
                 }
             } else if (has_capability('local/notificationsagent:manageownrule', $context)) {
                 // User view - restricted to own user.
-                $listusers[$USER->id] = format_string(
-                    $USER->firstname . " " . $USER->lastname . " [" . $USER->email . "]",
-                    true
-                );
+                $listusers[$USER->id] = $this->picker_label($USER, $identityfields);
             }
         }
 
@@ -143,6 +137,27 @@ class usermessageagent extends notificationactionplugin {
             $this->get_name_ui(self::UI_USER),
             get_string('editrule_required_error', 'local_notificationsagent'),
             'required'
+        );
+    }
+
+    /**
+     * The label of a user in the recipient picker: the name and the identity fields core shows the viewer.
+     *
+     * @param \stdClass $user The user.
+     * @param array $identityfields The identity fields the viewer may see.
+     * @return string
+     */
+    private function picker_label(\stdClass $user, array $identityfields): string {
+        $identity = [];
+        foreach ($identityfields as $field) {
+            if (isset($user->{$field}) && $user->{$field} !== '') {
+                $identity[] = $user->{$field};
+            }
+        }
+
+        return format_string(
+            fullname($user) . ($identity ? ' [' . implode(', ', $identity) . ']' : ''),
+            true
         );
     }
 
@@ -178,9 +193,9 @@ class usermessageagent extends notificationactionplugin {
     }
 
     /**
-     * Validation subplugin: on a save, the recipient is one the user picker offers the saver (any
-     * user enrolled in the course for a holder of managecourserule, else the saver alone, who needs
-     * manageownrule).
+     * Validation subplugin: the recipient is one the user picker offers the rule's owner (any user
+     * enrolled in the course for a holder of managecourserule, else the owner alone, who needs
+     * manageownrule); a rule without an owner yet is judged as the saver.
      *
      * @param int $courseid Course id
      * @param array $array The array to be modified by reference. If is null, validation is not being called from the form
@@ -200,10 +215,12 @@ class usermessageagent extends notificationactionplugin {
         $data = json_decode($this->get_parameters() ?? '', true);
         $userid = (int) ($data[self::UI_USER] ?? 0);
         $context = \context_course::instance($courseid);
-        if (has_capability('local/notificationsagent:managecourserule', $context)) {
+        // The message goes out in the rule owner's name, so the owner's rights decide, not those of whoever saves or restores.
+        $ownerid = (int) ($this->rule->createdby ?? 0) ?: (int) $USER->id;
+        if (has_capability('local/notificationsagent:managecourserule', $context, $ownerid)) {
             $allowed = $userid > 0 && is_enrolled($context, $userid);
         } else {
-            $allowed = $userid === (int) $USER->id && has_capability('local/notificationsagent:manageownrule', $context);
+            $allowed = $userid === $ownerid && has_capability('local/notificationsagent:manageownrule', $context, $ownerid);
         }
         if (!$allowed) {
             $array[$this->get_name_ui(self::UI_USER)] = get_string('editrule_required_error', 'local_notificationsagent');
@@ -268,6 +285,18 @@ class usermessageagent extends notificationactionplugin {
     }
 
     /**
+     * The message is read by its recipient, whoever the rule is evaluated for.
+     *
+     * @param string $parameters The action's stored parameters.
+     * @return int|null The recipient, or rule::PUBLIC_READER when the parameters name none.
+     */
+    public function get_placeholder_reader(string $parameters): ?int {
+        $recipient = (int) (json_decode($parameters)->{self::UI_USER} ?? 0);
+
+        return $recipient > 0 ? $recipient : rule::PUBLIC_READER;
+    }
+
+    /**
      * Execute an action with the given parameters in the specified context.
      *
      * @param evaluationcontext $context The context in which the action is executed.
@@ -281,7 +310,7 @@ class usermessageagent extends notificationactionplugin {
         $userto = (int) ($placeholdershuman->{self::UI_USER} ?? 0);
         $coursecontext = \context_course::instance((int) $context->get_courseid(), IGNORE_MISSING);
         if (
-            !$this->owner_may_execute($context)
+            !$this->owner_may_execute($context, null, $userto)
             || !$coursecontext
             || !is_enrolled($coursecontext, $userto, '', true)
         ) {
@@ -300,7 +329,10 @@ class usermessageagent extends notificationactionplugin {
         $message->smallmessage = shorten_text(format_text($sendmessage));
         $message->notification = $userfrom == $userto ? 1 : 0;
         if ($message->notification === 0) {
-            // It's a private conversation between users.
+            // It's a private conversation between users: core's messaging privacy (blocks, site-wide messaging) applies.
+            if (!\core_message\api::can_send_message($userto, (int) $userfrom)) {
+                return false;
+            }
             $conversation = \core_message\api::create_conversation(
                 \core_message\api::MESSAGE_CONVERSATION_TYPE_INDIVIDUAL,
                 [

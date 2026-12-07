@@ -95,12 +95,14 @@ class calendareventto extends notificationconditionplugin {
             'startdate',
             ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
         );
-        $event = calendar_get_events_by_id([$params->{self::UI_ACTIVITY}]);
-        if (empty($timestart)) {
-            $timestart = $event[$params->{self::UI_ACTIVITY}]->timestart - $params->{self::UI_TIME};
+        $event = self::get_course_event($params->{self::UI_ACTIVITY}, $courseid);
+        if (!$event) {
+            return false;
         }
-        ($timeaccess >= $timestart) && ($timeaccess <= $event[$params->{self::UI_ACTIVITY}]->timestart) ? $meetcondition = true
-                : $meetcondition = false;
+        if (empty($timestart)) {
+            $timestart = $event->timestart - $params->{self::UI_TIME};
+        }
+        $meetcondition = ($timeaccess >= $timestart) && ($timeaccess <= $event->timestart);
 
         return $meetcondition;
     }
@@ -116,9 +118,9 @@ class calendareventto extends notificationconditionplugin {
         $timestart = null;
         $params = json_decode($context->get_params(), false);
 
-        if ($event = calendar_get_events_by_id([$params->{self::UI_ACTIVITY}])) {
+        if ($event = self::get_course_event($params->{self::UI_ACTIVITY}, $context->get_courseid())) {
             $timeaccess = $context->get_timeaccess();
-            $calendarstart = $event[$params->{self::UI_ACTIVITY}]->timestart;
+            $calendarstart = $event->timestart;
             // Condition.
             if (!$context->is_complementary()) {
                 if ($timeaccess < $calendarstart - $params->{self::UI_TIME}) {
@@ -151,11 +153,11 @@ class calendareventto extends notificationconditionplugin {
         $this->get_ui_title($mform, $type);
         global $DB;
 
-        $listevents = $DB->get_records_sql("SELECT * FROM {event} WHERE eventtype IN ('course')");
+        $listevents = $DB->get_records('event', ['eventtype' => 'course', 'courseid' => $courseid], 'timestart ASC, id ASC');
 
         $events = [];
         foreach ($listevents as $event) {
-            $events[$event->id] = $event->name;
+            $events[$event->id] = format_string($event->name);
         }
 
         // Only is template.
@@ -258,12 +260,36 @@ class calendareventto extends notificationconditionplugin {
 
         $data = json_decode($this->get_parameters(), true);
 
-        if (!calendar_get_events_by_id([$data[self::UI_ACTIVITY]])) {
+        if (!self::get_course_event($data[self::UI_ACTIVITY] ?? null, $courseid)) {
             $array[$this->get_name_ui(self::UI_ACTIVITY)] = get_string('editrule_required_error', 'local_notificationsagent');
             return $validation = false;
         }
 
         return $validation;
+    }
+
+    /**
+     * Get a course event of the given course.
+     *
+     * A bare lookup by id would also return another course's event or a user's own event.
+     *
+     * @param mixed $eventid The stored event id.
+     * @param int|null $courseid The course the event must belong to; null checks only that it is a course event.
+     *
+     * @return \stdClass|null The event record, or null when it is missing or not a course event of that course.
+     */
+    private static function get_course_event($eventid, $courseid = null) {
+        global $DB;
+
+        if (!is_scalar($eventid) || !ctype_digit((string) $eventid) || (int) $eventid <= 0) {
+            return null;
+        }
+        $event = $DB->get_record('event', ['id' => (int) $eventid, 'eventtype' => 'course']);
+        if (!$event || ($courseid !== null && (int) $event->courseid !== (int) $courseid)) {
+            return null;
+        }
+
+        return $event;
     }
 
     /**

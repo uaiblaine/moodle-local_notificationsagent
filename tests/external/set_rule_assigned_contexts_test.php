@@ -91,7 +91,7 @@ final class set_rule_assigned_contexts_test extends \advanced_testcase {
     }
 
     /**
-     * The service replaces the assigned contexts, keeps the site context and updates forced.
+     * The service replaces the assigned contexts, keeps the rule's own course and updates forced.
      */
     public function test_execute_replaces_assigned_contexts(): void {
         global $DB;
@@ -109,7 +109,7 @@ final class set_rule_assigned_contexts_test extends \advanced_testcase {
         $expected = [
             CONTEXT_COURSECAT . '-' . $category->id,
             CONTEXT_COURSE . '-' . $othercourse->id,
-            CONTEXT_COURSE . '-' . SITEID,
+            CONTEXT_COURSE . '-' . $course->id,
         ];
         sort($expected);
         $this->assertSame($expected, $this->get_stored_contexts($ruleid));
@@ -117,9 +117,9 @@ final class set_rule_assigned_contexts_test extends \advanced_testcase {
     }
 
     /**
-     * Without categories and courses only the site context remains.
+     * Without categories and courses only the rule's own course remains.
      */
-    public function test_execute_without_contexts_keeps_site_context(): void {
+    public function test_execute_without_contexts_keeps_the_rule_course(): void {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
@@ -131,7 +131,7 @@ final class set_rule_assigned_contexts_test extends \advanced_testcase {
         $result = $this->execute_service($ruleid, [], [], rule::NONFORCED_RULE);
 
         $this->assertEmpty($result['warnings']);
-        $this->assertSame([CONTEXT_COURSE . '-' . SITEID], $this->get_stored_contexts($ruleid));
+        $this->assertSame([CONTEXT_COURSE . '-' . $course->id], $this->get_stored_contexts($ruleid));
         $this->assertEquals(rule::NONFORCED_RULE, $DB->get_field('notificationsagent_rule', 'forced', ['id' => $ruleid]));
     }
 

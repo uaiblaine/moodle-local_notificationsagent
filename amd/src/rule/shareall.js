@@ -76,11 +76,13 @@ const showModal = async(shareAllItem) => {
         ruleObj.name = await getString('sharealltitle', 'local_notificationsagent', ruleObj);
 
         const modal = await SaveCancelModal.create({
-            title: ruleObj.name,
+            title: '',
             body: await Templates.render('local_notificationsagent/modal/shareall', {
                 rule: ruleObj,
             }),
         });
+        // The rule's title is user text: it is set as text, never parsed as the HTML a modal title takes.
+        modal.getTitle().text(ruleObj.name);
         await modal.setSaveButtonText(await getString('editrule_shareallrule', 'local_notificationsagent'));
 
         modal.getRoot().on(ModalEvents.save, function() {

@@ -79,7 +79,8 @@ final class rule_assignment_test extends \advanced_testcase {
         $this->assertEquals([$category->id], $assigned['category']);
         $courses = $assigned['course'];
         sort($courses);
-        $expected = [SITEID, $othercourse->id];
+        // The rule keeps its own course beside the targets.
+        $expected = [$course->id, $othercourse->id];
         sort($expected);
         $this->assertEquals($expected, $courses);
     }

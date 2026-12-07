@@ -200,14 +200,20 @@ class itemgraded extends notificationconditionplugin {
         $listactivities = [];
         $items = \grade_item::fetch_all(['courseid' => $courseid, 'itemtype' => 'mod']);
         $items = $items ? $items : [];
+        $modinfo = get_fast_modinfo($courseid);
+        $canviewhidden = has_capability('moodle/grade:viewhidden', \context_course::instance($courseid));
         foreach ($items as $i => $item) {
+            // A hidden item is listed only to somebody who may see hidden grades.
+            if (!$canviewhidden && $item->is_hidden()) {
+                continue;
+            }
             $cm = get_coursemodule_from_instance(
                 $item->itemmodule,
                 $item->iteminstance,
                 $courseid
             );
             // A grade item can outlive its module (a deletion in progress, a broken course): nothing to pick.
-            if (!$cm) {
+            if (!$cm || !isset($modinfo->cms[$cm->id]) || !$modinfo->cms[$cm->id]->uservisible) {
                 continue;
             }
             $listactivities[$cm->id] = format_string($item->get_name(true));

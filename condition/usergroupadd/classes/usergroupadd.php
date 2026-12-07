@@ -148,9 +148,15 @@ class usergroupadd extends notificationconditionplugin {
      * @param string $type The type of the notification plugin.
      */
     public function get_ui($mform, $courseid, $type) {
+        global $USER;
+
         $this->get_ui_title($mform, $type);
 
-        $groups = groups_get_all_groups($courseid, null, null, 'g.id, g.name');
+        // Every group only for somebody who may see them all; otherwise the editor's own groups.
+        $coursecontext = \context_course::instance($courseid);
+        $seeall = has_capability('moodle/site:accessallgroups', $coursecontext)
+            || has_capability('local/notificationsagent:managecourserule', $coursecontext);
+        $groups = groups_get_all_groups($courseid, $seeall ? null : $USER->id, null, 'g.id, g.name');
         $listgroups = [];
 
         if ($this->rule->template == rule::TEMPLATE_TYPE) {

@@ -384,4 +384,27 @@ final class activitymodified_test extends \advanced_testcase {
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
     }
+
+    /**
+     * A non-integer event time never reaches the SQL.
+     */
+    public function test_get_any_new_content_refuses_non_integer_time(): void {
+        $activity = $this->getDataGenerator()->create_module('assign', ['course' => self::$coursetest->id]);
+        $teacher = self::getDataGenerator()->create_and_enrol(self::$coursetest, 'editingteacher');
+        $now = time();
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_module::instance($activity->cmid)->id,
+            'component' => 'mod_assign',
+            'filearea' => 'content',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'teacher-test-file.txt',
+            'userid' => $teacher->id,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ], 'Teacher upload');
+
+        $this->assertTrue(activitymodified::get_any_new_content($activity->cmid, $now));
+        $this->assertFalse(activitymodified::get_any_new_content($activity->cmid, '0 AS INT) OR 1=1 OR CAST(0'));
+    }
 }

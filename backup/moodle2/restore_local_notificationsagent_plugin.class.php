@@ -79,11 +79,13 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     /**
      * Procces plugin
      *
-     * The backup file is untrusted input to every field of the rule form. The owner is the restorer
-     * unless they hold manageallrule in the course and the original owner exists on this site; the
-     * template, shared, default and forced flags come from the file only for a restorer holding
-     * managesiterule, else the rule is a plain course rule. The rule is written paused, and
-     * {@see self::after_restore_course()} resumes it once its elements pass the checks a save makes.
+     * The backup file is untrusted input to every field of the rule form. A restorer who could not
+     * create a rule in the course ({@see rule::require_create_allowed()}) restores none. The owner is
+     * the restorer unless they hold manageallrule in the course and the original owner exists on this
+     * site; the template, shared, default and forced flags come from the file only for a restorer
+     * holding managesiterule, else the rule is a plain course rule. The firing count is held to the
+     * form's bounds. The rule is written paused, and {@see self::after_restore_course()} resumes it once
+     * its elements pass the checks a save makes.
      *
      * @param array $data
      *
@@ -99,12 +101,19 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         }
 
         $restorerid = (int) $this->task->get_userid();
+        $coursecontext = \context_course::instance($this->task->get_courseid());
+        if (
+            !rule::use_allowed($coursecontext, $restorerid)
+            || !has_capability('local/notificationsagent:createrule', $coursecontext, $restorerid)
+        ) {
+            $this->task->get_logger()->process(
+                'A rule was not restored: the user restoring it may not create rules in this course',
+                \backup::LOG_WARNING
+            );
+            return;
+        }
         $originalid = $this->map_userid((int) $data['createdby']);
-        $manageall = has_capability(
-            'local/notificationsagent:manageallrule',
-            \context_course::instance($this->task->get_courseid()),
-            $restorerid
-        );
+        $manageall = has_capability('local/notificationsagent:manageallrule', $coursecontext, $restorerid);
         if (!empty($data['isstudentrule']) && !($manageall && $originalid)) {
             // A student's rule is theirs; it is not given to the restorer, who would get a course rule out of it.
             return;
@@ -128,8 +137,8 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         $record->defaultrule = $flag($data['defaultrule'], 0, 1);
         $record->template = $flag($data['template'], rule::TEMPLATE_TYPE, rule::RULE_TYPE);
         $record->forced = $flag($data['forced'], rule::FORCED_RULE, rule::NONFORCED_RULE);
-        $record->timesfired = max(rule::MINIMUM_EXECUTION, (int) $data['timesfired']);
-        $record->runtime = (int) $data['runtime'];
+        $record->timesfired = min(rule::MAXIMUM_EXECUTION, max(rule::MINIMUM_EXECUTION, (int) $data['timesfired']));
+        $record->runtime = max(0, (int) $data['runtime']);
 
         $newruleid = $DB->insert_record('notificationsagent_rule', $record);
 
@@ -331,15 +340,49 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
      * paused for its owner to fix, as the observers pause a rule whose activity was deleted. The others are resumed
      * when the file and the site's setting want them resumed.
      *
+     * The restorer decides, not whoever runs the task: an asynchronous restore and a course copy run in the cron,
+     * so the session is switched to the restorer while the elements are decided (the condition subplugins ask
+     * their capability of the session's user).
+     *
      * @param int[] $ruleids Rules this restore wrote
      * @return void
      */
     protected function decide_restored_rules(array $ruleids): void {
+        global $USER;
+
+        $restorerid = (int) $this->task->get_userid();
+        $previous = $USER;
+        $switch = (int) $USER->id !== $restorerid;
+        if ($switch) {
+            $restorer = \core_user::get_user($restorerid);
+            if (!$restorer || !empty($restorer->deleted)) {
+                // Nobody to decide as: the rules stay paused, as an unresolved rule does.
+                return;
+            }
+            \core\session\manager::set_user($restorer);
+        }
+        try {
+            $this->decide_restored_rules_as($ruleids, $restorerid);
+        } finally {
+            if ($switch) {
+                \core\session\manager::set_user($previous);
+            }
+        }
+    }
+
+    /**
+     * Decide each restored rule as the restorer ({@see self::decide_restored_rules()}).
+     *
+     * @param int[] $ruleids Rules this restore wrote
+     * @param int $restorerid The user restoring them
+     * @return void
+     */
+    private function decide_restored_rules_as(array $ruleids, int $restorerid): void {
         global $DB;
 
         $courseid = (int) $this->task->get_courseid();
         foreach ($ruleids as $ruleid) {
-            $verdict = (new rule($ruleid))->restore_verdict($courseid);
+            $verdict = (new rule($ruleid))->restore_verdict($courseid, $restorerid);
             $unassigned = !$DB->record_exists('notificationsagent_context', ['ruleid' => $ruleid]);
             if ($verdict === rule::RESTORE_REFUSED || $unassigned) {
                 \local_notificationsagent\local\rule_eraser::erase_rules([$ruleid]);
@@ -353,7 +396,8 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
             }
             if ($verdict === rule::RESTORE_UNRESOLVED) {
                 $this->task->get_logger()->process(
-                    'Rule ' . $ruleid . ' refers to items that were not restored; it was paused',
+                    'Rule ' . $ruleid . ' refers to items that were not restored, or fires again with no time between'
+                        . ' firings; it was paused',
                     \backup::LOG_WARNING
                 );
                 continue;
@@ -393,7 +437,7 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
      * @return void
      */
     public function after_restore_course() {
-        $restored = $this->get_restored_ruleids();
+        $restored = $this->drop_malformed_rules($this->get_restored_ruleids());
         $this->update_subplugins($restored);
         $this->decide_restored_rules($restored);
 
@@ -405,6 +449,29 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         }
 
         \local_notificationsagent\notificationsagent::invalidate_conditions_cache();
+    }
+
+    /**
+     * Erase the restored rules with an element whose parameters no form writes, before anything loads them.
+     *
+     * @param int[] $ruleids Rules this restore wrote
+     * @return int[] The rules kept
+     */
+    private function drop_malformed_rules(array $ruleids): array {
+        $kept = [];
+        foreach ($ruleids as $ruleid) {
+            if (rule::stored_elements_well_formed($ruleid)) {
+                $kept[] = $ruleid;
+                continue;
+            }
+            \local_notificationsagent\local\rule_eraser::erase_rules([$ruleid]);
+            $this->task->get_logger()->process(
+                'Rule ' . $ruleid . ' has an element with parameters the rule form never writes; it was not restored',
+                \backup::LOG_WARNING
+            );
+        }
+
+        return $kept;
     }
 
     /**

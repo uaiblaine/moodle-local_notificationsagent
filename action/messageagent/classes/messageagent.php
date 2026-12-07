@@ -192,7 +192,10 @@ class messageagent extends notificationactionplugin {
         $message->smallmessage = format_text($sendmessage);
         $message->notification = $userfrom == $userto ? 1 : 0;
         if ($message->notification === 0) {
-            // It's a private conversation between users.
+            // It's a private conversation between users: core's messaging privacy (blocks, site-wide messaging) applies.
+            if (!\core_message\api::can_send_message((int) $userto, (int) $userfrom)) {
+                return false;
+            }
             $conversation = \core_message\api::create_conversation(
                 \core_message\api::MESSAGE_CONVERSATION_TYPE_INDIVIDUAL,
                 [

@@ -111,6 +111,7 @@ $capabilities = [
                 ],
         ],
         'local/notificationsagent:deleterule' => [
+                'riskbitmask' => RISK_DATALOSS,
                 'captype' => 'write',
                 'contextlevel' => CONTEXT_COURSE,
                 'archetypes' => [
@@ -131,6 +132,7 @@ $capabilities = [
                 ],
         ],
         'local/notificationsagent:exportrule' => [
+                'riskbitmask' => RISK_PERSONAL,
                 'captype' => 'write',
                 'contextlevel' => CONTEXT_COURSE,
                 'archetypes' => [
@@ -201,6 +203,7 @@ $capabilities = [
                 ],
         ],
         'local/notificationsagent:viewassistantreport' => [
+                'riskbitmask' => RISK_PERSONAL,
                 'captype' => 'read',
                 'contextlevel' => CONTEXT_COURSE,
                 'archetypes' => [

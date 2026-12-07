@@ -51,18 +51,31 @@ class content {
     /**
      * Get the plugin UI.
      *
+     * The element list is posted back by the browser, so it may name any subplugin: only an enabled one whose
+     * capability the user holds in the course is rendered, as the "add" lists offer them; its pickers would
+     * otherwise list the course's items to somebody the save refuses anyway.
+     *
      * @param mixed $id id
      * @param \stdClass $rule rule
      * @param \moodleform $mform Form
      * @param int $idcourse course id
      * @param string $pluginname Subplugin name
      * @param string $subtype Subplugin type
+     * @return bool Whether the element was rendered.
      */
     public static function get_plugin_ui($id, $rule, $mform, $idcourse, $pluginname, $subtype) {
         $typeconditionoraction = $subtype == notificationplugin::TYPE_EXCEPTION ? notificationplugin::TYPE_CONDITION : $subtype;
-        if ($subplugin = notificationplugin::create_instance($id, $typeconditionoraction, $pluginname, $rule)) {
-            $subplugin->get_ui($mform, $idcourse, $subtype);
+        $enabled = \core_plugin_manager::instance()->get_enabled_plugins('notifications' . $typeconditionoraction) ?? [];
+        if (!is_string($pluginname) || !isset($enabled[$pluginname])) {
+            return false;
         }
+        $subplugin = notificationplugin::create_instance($id, $typeconditionoraction, $pluginname, $rule);
+        if (!$subplugin || !$subplugin->check_capability(\context_course::instance((int) $idcourse))) {
+            return false;
+        }
+        $subplugin->get_ui($mform, $idcourse, $subtype);
+
+        return true;
     }
 
     /**

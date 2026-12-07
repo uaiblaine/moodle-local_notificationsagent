@@ -301,6 +301,8 @@ final class forumnoreply_test extends \advanced_testcase {
      * Testing set default
      */
     public function test_setdefault(): void {
+        // The form renders only the elements its user may edit.
+        self::setAdminUser();
         $courseid = self::$coursetest->id;
         $typeaction = "add";
         $customdata = [
@@ -370,5 +372,33 @@ final class forumnoreply_test extends \advanced_testcase {
 
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
+    }
+
+    /**
+     * A stored time that is not a plain integer never reaches the SQL: no row, no error; the control is numeric.
+     */
+    public function test_get_unanswered_threads_refuses_non_integer_time(): void {
+        global $DB;
+        $forum = self::getDataGenerator()->create_module('forum', ['course' => self::$coursetest->id]);
+        $student = self::getDataGenerator()->create_and_enrol(self::$coursetest, 'student');
+        $discussion = self::getDataGenerator()->get_plugin_generator('mod_forum')->create_discussion([
+            'course' => self::$coursetest->id,
+            'forum' => $forum->id,
+            'userid' => $student->id,
+        ]);
+        $now = time() + DAYSECS;
+        $DB->set_field('forum_discussions', 'timemodified', $now - HOURSECS, ['id' => $discussion->id]);
+
+        $control = forumnoreply::get_unanswered_threads($forum->cmid, self::$coursetest->id, $now, 60);
+        $this->assertCount(1, $control);
+
+        $payload = '0 AS INT) OR 1=1 OR CAST(0';
+        $this->assertSame([], forumnoreply::get_unanswered_threads($forum->cmid, self::$coursetest->id, $now, $payload));
+        $this->assertSame(
+            [],
+            forumnoreply::get_unanswered_threads($forum->cmid, self::$coursetest->id, $now, '60 OR 1=1')
+        );
+        // A time still inside the window finds nothing: the threshold really applies.
+        $this->assertSame([], forumnoreply::get_unanswered_threads($forum->cmid, self::$coursetest->id, $now, 2 * HOURSECS));
     }
 }

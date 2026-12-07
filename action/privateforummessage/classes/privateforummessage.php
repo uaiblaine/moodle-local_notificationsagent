@@ -111,9 +111,12 @@ class privateforummessage extends notificationactionplugin {
         if ($this->rule->template == rule::TEMPLATE_TYPE) {
             $forumname['0'] = 'FFFF';
         } else {
-            $forumlist = get_coursemodules_in_course('forum', $courseid);
-            foreach ($forumlist as $forum) {
-                $forumname[$forum->id] = $forum->name;
+            $modinfo = get_fast_modinfo($courseid);
+            foreach (get_coursemodules_in_course('forum', $courseid) as $forum) {
+                // A forum the viewer cannot see is no choice.
+                if (($modinfo->cms[$forum->id] ?? null)?->uservisible) {
+                    $forumname[$forum->id] = $forum->name;
+                }
             }
         }
 
@@ -157,7 +160,9 @@ class privateforummessage extends notificationactionplugin {
         return has_capability('notificationsaction/privateforummessage:privateforummessage', $context, $userid)
                 && has_capability('mod/forum:addnews', $context, $userid)
                 && has_capability('mod/forum:addquestion', $context, $userid)
-                && has_capability('mod/forum:startdiscussion', $context, $userid);
+                && has_capability('mod/forum:startdiscussion', $context, $userid)
+                && has_capability('mod/forum:postprivatereply', $context, $userid)
+                && has_capability('mod/forum:replypost', $context, $userid);
     }
 
     /**
@@ -282,7 +287,7 @@ class privateforummessage extends notificationactionplugin {
             $time = $param->{self::UI_TIME};
         }
 
-        $sqlthreads = "SELECT DISTINCT fd.id AS discussionid, fp.id AS postid
+        $sqlthreads = "SELECT DISTINCT fd.id AS discussionid, fp.id AS postid, fd.groupid
                       FROM {forum_discussions} fd
                       JOIN {forum_posts} fp ON fp.discussion=fd.id AND fp.parent = 0
                  LEFT JOIN {forum_posts} fp2 ON fp.id = fp2.parent
@@ -310,7 +315,11 @@ class privateforummessage extends notificationactionplugin {
         }
 
         $result = false;
+        $ownerid = (int) $context->get_rule()->get_createdby();
         foreach ($threads as $thread) {
+            if (!self::owner_may_reply_in_group($cm, $ownerid, (int) $thread->groupid)) {
+                continue;
+            }
             $obj = new \stdClass();
             $obj->discussion = $thread->discussionid;
             $obj->parent = $thread->postid;
@@ -329,6 +338,29 @@ class privateforummessage extends notificationactionplugin {
         }
 
         return $result;
+    }
+
+    /**
+     * Whether the owner may reply in a discussion of a group, as core decides for a user who is replying.
+     *
+     * Core's forum_user_can_post() reads the global user's groups and rights, which under cron are not the
+     * owner's, so the same rule is applied here to the owner.
+     *
+     * @param \cm_info $cm The forum's course module.
+     * @param int $ownerid The rule's owner.
+     * @param int $groupid The discussion's group; -1 for all participants.
+     * @return bool
+     */
+    private static function owner_may_reply_in_group(\cm_info $cm, int $ownerid, int $groupid): bool {
+        $groupmode = groups_get_activity_groupmode($cm);
+        if (!$groupmode || has_capability('moodle/site:accessallgroups', $cm->context, $ownerid)) {
+            return true;
+        }
+        if ($groupid == -1) {
+            return $groupmode == VISIBLEGROUPS;
+        }
+
+        return groups_is_member($groupid, $ownerid);
     }
 
     /**

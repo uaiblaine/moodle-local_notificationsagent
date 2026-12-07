@@ -99,8 +99,8 @@ $output = $PAGE->get_renderer('local_notificationsagent');
 
 echo $output->header();
 
-if ($statusmsg !== '') {
-    \core\notification::success(get_string($statusmsg, 'local_notificationsagent'));
+if ($statusmsg === 'import_success') {
+    \core\notification::success(get_string('import_success', 'local_notificationsagent'));
 }
 
 $templatecontext = [
@@ -113,7 +113,7 @@ if ($isroleadmin && $courseid == SITEID) {
 }
 
 $importruleurl = new moodle_url("/local/notificationsagent/importrule.php");
-$templatecontext['importruleurl'] = $importruleurl;
+$templatecontext['importruleurl'] = $importruleurl->out(false);
 $newruleurl = new moodle_url("/local/notificationsagent/editrule.php", [
         'courseid' => $courseid, 'action' => 'add', 'type' => rule::RULE_TYPE,
 ]);
@@ -131,11 +131,12 @@ if ($templatecontext['iscontextsite']) {
     ]);
 }
 
+// Plain strings: the template escapes each one once, a moodle_url object would be escaped twice.
 $templatecontext['url'] = [
-        'newrule' => $newruleurl,
-        'addrule' => $addruleurl,
-        'addtemplate' => $addtemplate,
-        'reporturl' => $reporturl,
+        'newrule' => $newruleurl->out(false),
+        'addrule' => $addruleurl->out(false),
+        'addtemplate' => $addtemplate->out(false),
+        'reporturl' => $reporturl->out(false),
 ];
 $pregerencesorderid = get_user_preferences('orderid');
 !empty($pregerencesorderid) ? $orderid = $pregerencesorderid : $orderid = null;
@@ -231,11 +232,11 @@ foreach ($rules as $rule) {
                             : get_string('type_rule', 'local_notificationsagent')
                     )
                     : get_string('type_template', 'local_notificationsagent'),
-            'editurl' => new moodle_url(
+            'editurl' => (new moodle_url(
                 "/local/notificationsagent/editrule.php",
                 ['courseid' => $courseid, 'action' => 'edit', 'ruleid' => $rule->get_id()]
-            ),
-            'reporturl' => new moodle_url(
+            ))->out(false),
+            'reporturl' => (new moodle_url(
                 "/local/notificationsagent/report.php",
                 $templatecontext['iscontextsite']
                             ? ['ruleid' => $rule->get_id()]
@@ -243,11 +244,11 @@ foreach ($rules as $rule) {
                             'courseid' => $courseid, 'ruleid' =>
                                     $rule->get_id(),
                     ],
-            ),
-            'exporturl' => new moodle_url(
+            ))->out(false),
+            'exporturl' => (new moodle_url(
                 "/local/notificationsagent/exportrule.php",
                 ['courseid' => $courseid, 'ruleid' => $rule->get_id()]
-            ),
+            ))->out(false),
             'capabilities' => $rule->get_card_options($courseid),
     ];
 }
@@ -260,15 +261,18 @@ $templatecontext['capabilities'] = [
         'report' => has_capability('local/notificationsagent:viewcourserule', $context),
 ];
 
-$categoriesall = core_course_category::top()->get_children();
-$categoryarray = [];
-$ruleid = "";
-foreach ($categoriesall as $cat) {
-    $categoryarray[] = helper::build_category_array($cat, $ruleid);
-}
+// The category tree feeds only the assign modal, which the template renders for the site view alone.
+if ($templatecontext['iscontextsite'] && has_capability('local/notificationsagent:assignrule', $context)) {
+    $categoriesall = core_course_category::top()->get_children();
+    $categoryarray = [];
+    $ruleid = "";
+    foreach ($categoriesall as $cat) {
+        $categoryarray[] = helper::build_category_array($cat, $ruleid);
+    }
 
-if (!empty($categoryarray)) {
-    $templatecontext['output_categoriescourses'] = $output->render(new category_picker($categoryarray));
+    if (!empty($categoryarray)) {
+        $templatecontext['output_categoriescourses'] = $output->render(new category_picker($categoryarray));
+    }
 }
 echo $output->render_from_template('local_notificationsagent/index', $templatecontext);
 

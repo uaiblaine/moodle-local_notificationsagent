@@ -58,10 +58,16 @@ class addusergroup extends notificationactionplugin {
      * @param int $type
      */
     public function get_ui($mform, $courseid, $type) {
+        global $USER;
+
         $this->get_ui_title($mform, $type);
 
         // Groups.
-        $groups = groups_get_all_groups($courseid, null, null, 'g.id, g.name');
+        // Every group of the course for those who manage rules of the course or see all groups; the author's own otherwise.
+        $context = \context_course::instance($courseid);
+        $seesall = has_capability('moodle/site:accessallgroups', $context)
+            || has_capability('local/notificationsagent:managecourserule', $context);
+        $groups = groups_get_all_groups($courseid, $seesall ? 0 : $USER->id, 0, 'g.id, g.name');
         $listgroups = [];
 
         foreach ($groups as $item) {
@@ -124,7 +130,8 @@ class addusergroup extends notificationactionplugin {
      * @return bool
      */
     public function check_capability($context, $userid = null) {
-        return has_capability('notificationsaction/addusergroup:addusergroup', $context, $userid);
+        return has_capability('notificationsaction/addusergroup:addusergroup', $context, $userid)
+            && has_capability('moodle/course:managegroups', $context, $userid);
     }
 
     /**

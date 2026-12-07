@@ -116,9 +116,12 @@ class forummessage extends notificationactionplugin {
             if ($courseid == SITEID) {
                 $forumname[notificationsagent::FORUM_NEWS_CMID] = get_string('frontpagenews');
             } else {
-                $forumlist = get_coursemodules_in_course('forum', $courseid);
-                foreach ($forumlist as $forum) {
-                    $forumname[$forum->id] = $forum->name;
+                $modinfo = get_fast_modinfo($courseid);
+                foreach (get_coursemodules_in_course('forum', $courseid) as $forum) {
+                    // A forum the viewer cannot see is no choice.
+                    if (($modinfo->cms[$forum->id] ?? null)?->uservisible) {
+                        $forumname[$forum->id] = $forum->name;
+                    }
                 }
             }
         }
@@ -308,6 +311,14 @@ class forummessage extends notificationactionplugin {
         if (!$cm || $cm->modname !== 'forum' || !$this->owner_may_execute($context, $cm->context)) {
             return false;
         }
+        // A discussion for all participants of a forum with groups is the right of those who see all groups
+        // (core's forum_user_can_post_discussion() asks it in separate and visible groups alike).
+        if (
+            groups_get_activity_groupmode($cm) != NOGROUPS
+            && !has_capability('moodle/site:accessallgroups', $cm->context, (int) $context->get_rule()->get_createdby())
+        ) {
+            return false;
+        }
 
         $discussion = new \stdClass();
         $discussion->forum = $forumid;
@@ -328,6 +339,16 @@ class forummessage extends notificationactionplugin {
             throw new \moodle_exception('couldnotadd', 'forum', '', $discussion->name);
         }
         return $discussion->id;
+    }
+
+    /**
+     * A forum post is read by everybody who may open the forum, so no identity data goes into it.
+     *
+     * @param string $parameters The action's stored parameters.
+     * @return int|null rule::PUBLIC_READER.
+     */
+    public function get_placeholder_reader(string $parameters): ?int {
+        return rule::PUBLIC_READER;
     }
 
     /**

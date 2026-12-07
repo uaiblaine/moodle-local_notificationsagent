@@ -185,6 +185,50 @@ final class share_rule_all_test extends \advanced_testcase {
     }
 
     /**
+     * Turning an offered rule into a site template asks the template rule of every other door: managesiterule.
+     *
+     * The manager holds shareruleall (the door's capability) and createrule, and is refused until
+     * managesiterule is granted; the control is the same call after the grant.
+     *
+     * @return void
+     */
+    public function test_template_creation_needs_managesiterule(): void {
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/local/notificationsagent/externalcompatibility.php');
+
+        $this->setAdminUser();
+        $ruleid = self::$rule->create((object) [
+            'title' => 'Offered rule',
+            'type' => rule::RULE_TYPE,
+            'courseid' => self::$course->id,
+            'timesfired' => 2,
+            'runtime_group' => ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+        ]);
+        $DB->set_field('notificationsagent_rule', 'shared', rule::SHARED_RULE, ['id' => $ruleid]);
+        $coursecontext = \context_course::instance(self::$course->id);
+        $manager = self::getDataGenerator()->create_and_enrol(self::$course, 'manager');
+        $this->setUser($manager);
+        $this->assertTrue(has_capability('local/notificationsagent:shareruleall', $coursecontext));
+        $this->assertTrue(has_capability('local/notificationsagent:createrule', $coursecontext));
+        $this->assertFalse(has_capability('local/notificationsagent:managesiterule', $coursecontext));
+        $before = $DB->count_records('notificationsagent_rule');
+        $default = $DB->get_field('notificationsagent_rule', 'defaultrule', ['id' => $ruleid]);
+
+        $result = external_api::clean_returnvalue(share_rule_all::execute_returns(), share_rule_all::execute($ruleid));
+        $this->assertSame('nopermissions', $result['warnings'][0]['warningcode']);
+        $this->assertSame($before, $DB->count_records('notificationsagent_rule'));
+        $this->assertEquals($default, $DB->get_field('notificationsagent_rule', 'defaultrule', ['id' => $ruleid]));
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'manager'], MUST_EXIST);
+        assign_capability('local/notificationsagent:managesiterule', CAP_ALLOW, $roleid, \context_system::instance()->id, true);
+        role_assign($roleid, $manager->id, \context_system::instance()->id);
+        $this->assertTrue(has_capability('local/notificationsagent:managesiterule', \context_course::instance(SITEID)));
+        $result = external_api::clean_returnvalue(share_rule_all::execute_returns(), share_rule_all::execute($ruleid));
+        $this->assertEmpty($result['warnings']);
+        $this->assertSame($before + 1, $DB->count_records('notificationsagent_rule'));
+    }
+
+    /**
      * Data provider for execute
      *
      * @return array[]

@@ -219,6 +219,41 @@ class activitynewcontent extends notificationconditionplugin {
     }
 
     /**
+     * Validation subplugin
+     * If this method overrides, call to parent::validation
+     *
+     * The stored module type is a name the form listed: a module type of the site that this condition offers, or
+     * '0' (the placeholder) in a template only. It is printed in the rule's text, so nothing else is kept.
+     *
+     * @param int $courseid Course id
+     * @param array $array The array to be modified by reference. If is null, validation is not being called from the form
+     *                                  and return directly
+     * @param bool $onlyverifysiteid Default TRUE
+     *
+     * @return bool|string
+     */
+    public function validation($courseid, &$array = null, $onlyverifysiteid = true) {
+        $validation = parent::validation($courseid, $array, $onlyverifysiteid);
+        if ($validation === 'break') {
+            $validation = true;
+        }
+
+        $data = json_decode($this->get_parameters() ?? '', true);
+        $modname = is_array($data) ? ($data[self::MODNAME] ?? null) : null;
+        $istemplate = isset($this->rule->template) && (int) $this->rule->template === rule::TEMPLATE_TYPE;
+        $known = is_string($modname) && array_key_exists($modname, get_module_types_names())
+            && !in_array($modname, self::UNUSED_TYPES, true);
+        if (!$known && !($istemplate && (string) $modname === '0')) {
+            if (!is_null($array)) {
+                $array[$this->get_name_ui(self::MODNAME)] = get_string('editrule_required_error', 'local_notificationsagent');
+            }
+            return false;
+        }
+
+        return $validation;
+    }
+
+    /**
      * Whether a subluplugin is generic
      *
      * @return bool

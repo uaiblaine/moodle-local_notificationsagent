@@ -79,7 +79,7 @@ class local_notificationsagent_observer {
         $courserules = null;
         foreach ($dataobj as $data) {
             if ((int) $data->cmid !== $cmid) {
-                $courserules ??= self::rules_applying_to_course($courseid);
+                $courserules ??= broken_rule::rules_applying_to_course($courseid);
                 if (!isset($courserules[(int) $data->ruleid])) {
                     continue;
                 }
@@ -120,35 +120,6 @@ class local_notificationsagent_observer {
         if ($DB->get_manager()->table_exists('notificationsagent_cmview')) {
             $DB->delete_records('notificationsagent_cmview', ['idactivity' => $cmid]);
         }
-    }
-
-    /**
-     * Rules assigned to the course, directly or through its category or a parent category.
-     *
-     * @param int $courseid Course id
-     * @return array Rule ids as keys
-     */
-    private static function rules_applying_to_course(int $courseid): array {
-        global $DB;
-
-        $categoryids = [];
-        $categoryid = $DB->get_field('course', 'category', ['id' => $courseid]);
-        if ($categoryid && ($category = core_course_category::get($categoryid, IGNORE_MISSING, true))) {
-            $categoryids = array_merge($category->get_parents(), [(int) $category->id]);
-        }
-
-        $select = '(contextid = :courselevel AND objectid = :courseid)';
-        $params = ['courselevel' => CONTEXT_COURSE, 'courseid' => $courseid];
-        if ($categoryids) {
-            [$catsql, $catparams] = $DB->get_in_or_equal($categoryids, SQL_PARAMS_NAMED, 'cat');
-            $select .= " OR (contextid = :categorylevel AND objectid {$catsql})";
-            $params += ['categorylevel' => CONTEXT_COURSECAT] + $catparams;
-        }
-
-        return array_fill_keys(
-            array_map('intval', $DB->get_fieldset_select('notificationsagent_context', 'DISTINCT ruleid', $select, $params)),
-            true
-        );
     }
 
     /**

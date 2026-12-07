@@ -159,9 +159,14 @@ class forumnoreply extends notificationconditionplugin {
         $listforums = get_coursemodules_in_course('forum', $courseid);
 
         $forums = [];
+        $modinfo = get_fast_modinfo($courseid);
 
         foreach ($listforums as $forum) {
             $forumname = $forum->name;
+            // A forum the editor cannot see is not theirs to name in a rule.
+            if (!isset($modinfo->cms[$forum->id]) || !$modinfo->cms[$forum->id]->uservisible) {
+                continue;
+            }
             if (!in_array($forumname, self::UNUSED_FORUMS)) {
                 $forums[$forum->id] = $forumname;
             }
@@ -302,14 +307,18 @@ class forumnoreply extends notificationconditionplugin {
             $whereuser = " AND fd.userid {$useridsql}";
         }
 
+        // The stored time is data: it is bound as an integer, never spliced into the statement.
+        if (!self::is_plain_integer($timenowandtime) || !self::is_plain_integer($timenow)) {
+            return [];
+        }
+
         $params = [
                         'forum' => $forumid,
                         'course' => $courseid,
                         'timestart' => 0,
                         'timeend' => 0,
-                        'timenow' => $timenow,
-                        'timenow2' => $timenow,
-                        'timenowandtime' => $timenowandtime,
+                        'timenow' => (int) $timenow,
+                        'threshold' => (int) $timenow - (int) $timenowandtime,
                 ] + $params;
 
         $sql = "SELECT DISTINCT fd.id, fd.timemodified as timemodified, fd.userid
@@ -320,11 +329,22 @@ class forumnoreply extends notificationconditionplugin {
                     AND fd.course = :course
                     AND fd.timestart >= :timestart
                     AND (fd.timeend = :timeend OR fd.timeend > :timenow)
-                    AND :timenow2 >= fd.timemodified + " . $DB->sql_cast_char2int($timenowandtime) . "
+                    AND fd.timemodified <= :threshold
                     AND fp2.id IS NULL
                     {$whereuser}
                 ";
 
         return $DB->get_records_sql($sql, $params);
+    }
+
+    /**
+     * Whether a value is an integer or a string of digits.
+     *
+     * @param mixed $value The value.
+     *
+     * @return bool
+     */
+    private static function is_plain_integer($value): bool {
+        return is_int($value) || (is_string($value) && ctype_digit($value));
     }
 }

@@ -152,7 +152,10 @@ class activitylastsend extends notificationconditionplugin {
         $listactivities = [];
         $modinfo = get_fast_modinfo($courseid);
         foreach ($modinfo->get_cms() as $cm) {
-            $listactivities[$cm->id] = format_string($cm->name);
+            // An activity the editor cannot see is not theirs to name in a rule.
+            if ($cm->uservisible) {
+                $listactivities[$cm->id] = format_string($cm->name);
+            }
         }
         // Only is template.
         if ($this->rule->template == rule::TEMPLATE_TYPE) {
@@ -273,25 +276,38 @@ class activitylastsend extends notificationconditionplugin {
     public static function get_cmidfiles($cmid, $userid, $conditiontime, $crontasktime) {
         global $DB;
 
+        // The stored time is data: it is bound as an integer, never spliced into the statement.
+        foreach ([$conditiontime, $crontasktime] as $time) {
+            if (!(is_int($time) || (is_string($time) && ctype_digit($time)))) {
+                return false;
+            }
+        }
+
         $sql = "
             SELECT f.id, f.userid, f.timemodified
               FROM {context} ctx
               JOIN {files} f
                 ON ctx.id = f.contextid
                AND ctx.instanceid = :cmid
+               AND ctx.contextlevel = :contextlevel
              WHERE f.filesize <> 0
-               AND f.timemodified < " . $DB->sql_cast_char2int($crontasktime) . " + " . $DB->sql_cast_char2int($conditiontime) . "
+               AND f.timemodified < :threshold
                AND f.userid = :userid
-          ORDER BY timemodified DESC
-             LIMIT 1
+          ORDER BY f.timemodified DESC
         ";
 
-        return $DB->get_record_sql(
+        $records = $DB->get_records_sql(
             $sql,
             [
                 'cmid' => $cmid,
+                'contextlevel' => CONTEXT_MODULE,
+                'threshold' => (int) $crontasktime + (int) $conditiontime,
                 'userid' => $userid,
-            ]
+            ],
+            0,
+            1
         );
+
+        return $records ? reset($records) : false;
     }
 }

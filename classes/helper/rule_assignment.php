@@ -55,6 +55,10 @@ class rule_assignment {
     /**
      * Replace the categories and courses assigned to a rule.
      *
+     * The rule keeps its own default row, the course it belongs to (the site course for a template or a
+     * site rule): the owner's pages find their rule there, so an assignment adds targets beside it and
+     * never moves it. Repeated ids are written once, and the rows are replaced in one transaction.
+     *
      * @param int $ruleid Rule id
      * @param array $categories Category ids
      * @param array $courses Course ids
@@ -64,8 +68,13 @@ class rule_assignment {
 
         self::require_targets_allowed($ruleid, $categories, $courses);
         $instance = rule::create_instance($ruleid);
+        $default = (int) $instance->get_default_context() ?: (int) SITEID;
+        $categories = array_values(array_unique(array_map('intval', $categories)));
+        $courses = array_values(array_diff(array_unique(array_map('intval', $courses)), [$default]));
+
+        $transaction = $DB->start_delegated_transaction();
         $DB->delete_records('notificationsagent_context', ['ruleid' => $ruleid]);
-        $instance->set_default_context(SITEID);
+        $instance->set_default_context($default);
 
         if (!empty($categories)) {
             $paramscat = [];
@@ -90,6 +99,7 @@ class rule_assignment {
             }
             $DB->insert_records('notificationsagent_context', $paramscourse);
         }
+        $transaction->allow_commit();
 
         notificationsagent::invalidate_conditions_cache();
     }

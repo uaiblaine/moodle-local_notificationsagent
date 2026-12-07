@@ -59,7 +59,7 @@ function local_notificationsagent_extend_navigation_course(navigation_node $pare
     );
     // Add report navigation node.
     $reportnode = $parentnode->get('coursereports');
-    if (isset($reportnode) && $reportnode !== false) {
+    if (isset($reportnode) && $reportnode !== false && has_capability('local/notificationsagent:viewassistantreport', $context)) {
         $reporturl = '/local/notificationsagent/report.php?courseid=' . $courseid;
         $reportnode->add(
             get_string('pluginname', 'local_notificationsagent'),

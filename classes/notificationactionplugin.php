@@ -112,23 +112,57 @@ abstract class notificationactionplugin extends notificationplugin {
      * execute_action() return false (the engine reports the action as failed), never throw: an
      * exception would abort the whole trigger run.
      *
-     * A role held in the course outlives a suspended or ended enrolment, so an owner who holds the
-     * capability only in the course must also be an active participant of it; one who holds it above
-     * the course (a category manager, the administrator) needs no enrolment.
+     * The owner must still be able to act at all: an account that is gone, deleted, suspended or set
+     * to "nologin" runs nothing. A role held in the course outlives a suspended or ended enrolment, so
+     * an owner who holds the capability only in the course must also be an active participant of it;
+     * one who holds it above the course (a category manager, the administrator) needs no enrolment.
+     * An action aimed at somebody other than the owner (another user, or every user of a generic
+     * rule) needs managecourserule in the course, the right that decides whose triggers a rule
+     * gets ({@see notificationsagent::generate_cache_triggers()}): stale trigger rows survive a
+     * demotion, so the action asks again.
      *
      * @param evaluationcontext $context The evaluation context.
      * @param \context|null $target Where the action acts, inside the course (a forum's module); the course by default.
+     * @param int|null $recipient The user the action is aimed at; null for the user the rule is evaluated for.
      * @return bool
      */
-    protected function owner_may_execute(evaluationcontext $context, ?\context $target = null): bool {
+    protected function owner_may_execute(evaluationcontext $context, ?\context $target = null, ?int $recipient = null): bool {
         $coursecontext = \context_course::instance((int) $context->get_courseid(), IGNORE_MISSING);
         $ownerid = (int) $context->get_rule()->get_createdby();
-        if (!$coursecontext || $ownerid <= 0 || !$this->check_capability($target ?? $coursecontext, $ownerid)) {
+        if (!$coursecontext || $ownerid <= 0) {
+            return false;
+        }
+        $owner = \core_user::get_user($ownerid, 'id, deleted, suspended, auth');
+        if (!$owner || !empty($owner->deleted) || !empty($owner->suspended) || $owner->auth === 'nologin') {
+            return false;
+        }
+        if (!$this->check_capability($target ?? $coursecontext, $ownerid)) {
+            return false;
+        }
+        $targetid = (int) ($recipient ?? $context->get_userid());
+        if (
+            $targetid !== $ownerid
+            && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $ownerid)
+        ) {
             return false;
         }
 
         return $this->check_capability($coursecontext->get_parent_context(), $ownerid)
             || is_enrolled($coursecontext, $ownerid, '', true);
+    }
+
+    /**
+     * Who reads the text this action produces, for the identity placeholders.
+     *
+     * The engine fills {@see rule::replace_placeholders()} for this reader: the user the rule is evaluated
+     * for by default (null), rule::PUBLIC_READER for an action that writes where everybody reads, or the
+     * user a private message is addressed to.
+     *
+     * @param string $parameters The action's stored parameters.
+     * @return int|null A user id, rule::PUBLIC_READER, or null for the evaluated user.
+     */
+    public function get_placeholder_reader(string $parameters): ?int {
+        return null;
     }
 
     /**

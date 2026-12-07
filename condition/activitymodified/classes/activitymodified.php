@@ -134,7 +134,10 @@ class activitymodified extends notificationconditionplugin {
         $listactivities = [];
         $modinfo = get_fast_modinfo($courseid);
         foreach ($modinfo->get_cms() as $cm) {
-            $listactivities[$cm->id] = format_string($cm->name);
+            // An activity the editor cannot see is not theirs to name in a rule.
+            if ($cm->uservisible) {
+                $listactivities[$cm->id] = format_string($cm->name);
+            }
         }
         // Only is template.
         if ($this->rule->template == rule::TEMPLATE_TYPE) {
@@ -236,6 +239,11 @@ class activitymodified extends notificationconditionplugin {
     public static function get_any_new_content($cmid, $eventtimecreated) {
         global $DB;
 
+        // The time is data: it is bound as an integer, never spliced into the statement.
+        if (!(is_int($eventtimecreated) || (is_string($eventtimecreated) && ctype_digit($eventtimecreated)))) {
+            return false;
+        }
+
         $sql = "
             SELECT f.id, f.userid, f.timemodified
                FROM {context} ctx
@@ -244,14 +252,15 @@ class activitymodified extends notificationconditionplugin {
                  AND ctx.instanceid = :cmid
                  AND ctx.contextlevel = :contextlevel
             WHERE f.filesize <> 0
-                 AND f.timemodified >= " . $DB->sql_cast_char2int($eventtimecreated) . " - " . $DB->sql_cast_char2int(60) . "
+                 AND f.timemodified >= :mintime
             ";
 
         $params = [
                 'cmid' => $cmid,
                 'contextlevel' => CONTEXT_MODULE,
+                'mintime' => (int) $eventtimecreated - 60,
         ];
 
-        return !empty($DB->get_record_sql($sql, $params));
+        return !empty($DB->get_records_sql($sql, $params, 0, 1));
     }
 }

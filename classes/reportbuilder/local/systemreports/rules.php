@@ -76,6 +76,10 @@ class rules extends system_report {
         $context = $this->get_context();
         if ($context->contextlevel == CONTEXT_COURSE) {
             $this->add_base_condition_simple("{$narralias}.courseid", $context->instanceid);
+        } else if ($context->contextlevel != CONTEXT_SYSTEM) {
+            // Core hands a report whatever context the client names: only the two levels the plugin's pages
+            // use read rows, and initialise() runs before can_view().
+            $this->add_base_condition_sql('1 = 0');
         }
 
         if (!$this->can_view_all()) {
@@ -109,6 +113,11 @@ class rules extends system_report {
      * @return bool
      */
     protected function can_view(): bool {
+        $level = $this->get_context()->contextlevel;
+        if ($level != CONTEXT_SYSTEM && $level != CONTEXT_COURSE) {
+            return false;
+        }
+
         return has_capability('local/notificationsagent:viewassistantreport', $this->get_context())
             && \local_notificationsagent\rule::use_allowed($this->get_context());
     }
