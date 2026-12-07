@@ -50,15 +50,21 @@ if (!isset($_FILES['userfile']) || $_FILES['userfile']['error'] !== UPLOAD_ERR_O
     $message = get_string('no_file_selected', 'local_notificationsagent');
     echo \core\notification::error($message);
 } else {
-    // Read json file.
-    $data = json_decode((string) file_get_contents($_FILES['userfile']['tmp_name']), true);
-    // Only the export format is accepted: it goes through the same checks as the import form, so
-    // nothing in the file decides the owner, the template flag or a raw row.
-    if (!is_array($data) || mime_content_type($_FILES['userfile']['tmp_name']) !== 'application/json') {
-        $message = get_string('no_json_file', 'local_notificationsagent');
-        echo \core\notification::error($message);
-    } else {
-        import_form::import_rule($data, (int) $course->id);
+    // The size is checked before the content is read; only the export format is accepted: it goes through the
+    // same checks as the import form, so nothing in the file decides the owner, the template flag or a raw row.
+    try {
+        $data = import_form::read_import_file($_FILES['userfile']['tmp_name']);
+        if ($data === null || mime_content_type($_FILES['userfile']['tmp_name']) !== 'application/json') {
+            $message = get_string('no_json_file', 'local_notificationsagent');
+            echo \core\notification::error($message);
+        } else {
+            import_form::import_rule($data, (int) $course->id);
+        }
+    } catch (moodle_exception $e) {
+        if ($e->errorcode !== 'import_toolarge') {
+            throw $e;
+        }
+        echo \core\notification::error(get_string('import_toolarge', 'local_notificationsagent'));
     }
 }
 

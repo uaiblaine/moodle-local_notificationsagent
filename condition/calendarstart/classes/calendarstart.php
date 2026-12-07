@@ -195,7 +195,11 @@ class calendarstart extends notificationconditionplugin {
         global $DB;
 
         // Calendar.
-        $listevents = $DB->get_records('event', ['eventtype' => 'course', 'courseid' => $courseid], 'timestart ASC, id ASC');
+        $listevents = $DB->get_records(
+            'event',
+            ['eventtype' => 'course', 'courseid' => $courseid, 'visible' => 1],
+            'timestart ASC, id ASC'
+        );
 
         $events = [];
         foreach ($listevents as $event) {
@@ -331,7 +335,7 @@ class calendarstart extends notificationconditionplugin {
 
         $data = json_decode($this->get_parameters(), true);
 
-        if (!self::get_course_event($data[self::UI_ACTIVITY] ?? null, $courseid)) {
+        if (!self::get_course_event($data[self::UI_ACTIVITY] ?? null, $courseid, true)) {
             $array[$this->get_name_ui(self::UI_ACTIVITY)] = get_string('editrule_required_error', 'local_notificationsagent');
             return $validation = false;
         }
@@ -346,16 +350,23 @@ class calendarstart extends notificationconditionplugin {
      *
      * @param mixed $eventid The stored event id.
      * @param int|null $courseid The course the event must belong to; null checks only that it is a course event.
+     * @param bool $forchoice True when an event is being chosen (the picker, the save-time check): a hidden event is
+     *                        refused. False when a saved rule evaluates: the event is found whatever its visibility,
+     *                        so hiding it cannot flip a condition used as an exception into firing the rule.
      *
      * @return \stdClass|null The event record, or null when it is missing or not a course event of that course.
      */
-    private static function get_course_event($eventid, $courseid = null) {
+    private static function get_course_event($eventid, $courseid = null, bool $forchoice = false) {
         global $DB;
 
         if (!is_scalar($eventid) || !ctype_digit((string) $eventid) || (int) $eventid <= 0) {
             return null;
         }
-        $event = $DB->get_record('event', ['id' => (int) $eventid, 'eventtype' => 'course']);
+        $conditions = ['id' => (int) $eventid, 'eventtype' => 'course'];
+        if ($forchoice) {
+            $conditions['visible'] = 1;
+        }
+        $event = $DB->get_record('event', $conditions);
         if (!$event || ($courseid !== null && (int) $event->courseid !== (int) $courseid)) {
             return null;
         }

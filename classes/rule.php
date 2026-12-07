@@ -746,6 +746,75 @@ class rule {
     }
 
     /**
+     * Whether an element of this rule (condition, exception, availability or action) belongs to a subplugin that
+     * cannot run: disabled by the administrator, or installed with its code gone.
+     *
+     * Such a rule does not run at all ({@see engine\notificationsagent_engine}), and runs again unchanged once the
+     * subplugin is back. Skipping the element alone would widen the rule: without a condition or an exception it
+     * fires for users it excluded. Read from the stored rows, not the loaded elements:
+     * {@see notificationplugin::create_subplugins()} leaves out an element whose code is gone.
+     *
+     * @return bool
+     */
+    public function uses_disabled_subplugin(): bool {
+        global $DB;
+
+        $tables = [
+            notificationplugin::TYPE_CONDITION => 'notificationsagent_condition',
+            notificationplugin::TYPE_ACTION => 'notificationsagent_action',
+        ];
+        foreach ($tables as $type => $table) {
+            $enabled = \core_plugin_manager::instance()->get_enabled_plugins('notifications' . $type) ?? [];
+            $present = \core_component::get_plugin_list('notifications' . $type);
+            $names = $DB->get_fieldset_sql('SELECT DISTINCT pluginname FROM {' . $table . '} WHERE ruleid = ?', [$this->get_id()]);
+            foreach ($names as $name) {
+                if (!isset($enabled[$name]) || !isset($present[$name])) {
+                    return true;
+                }
+            }
+        }
+
+        return $this->uses_disabled_availability_type();
+    }
+
+    /**
+     * Whether the stored availability tree of the rule names a type of an availability plugin that is not enabled.
+     *
+     * Core decodes the tree leniently and drops a node whose plugin is disabled or gone, which turns an AND tree
+     * into a wider one: the rule would fire for users the node excluded.
+     *
+     * @return bool
+     */
+    private function uses_disabled_availability_type(): bool {
+        global $DB;
+
+        $enabled = \core_plugin_manager::instance()->get_enabled_plugins('availability') ?? [];
+        $rows = $DB->get_fieldset_select(
+            'notificationsagent_condition',
+            'parameters',
+            'ruleid = ? AND type = ? AND pluginname = ?',
+            [$this->get_id(), notificationplugin::TYPE_CONDITION, ac::NAME]
+        );
+        foreach ($rows as $parameters) {
+            $tree = json_decode((string) $parameters);
+            $pending = is_object($tree) ? [$tree] : [];
+            while ($pending) {
+                $node = array_pop($pending);
+                if (isset($node->type) && (!is_string($node->type) || !isset($enabled[$node->type]))) {
+                    return true;
+                }
+                foreach ((is_array($node->c ?? null) ? $node->c : []) as $child) {
+                    if (is_object($child)) {
+                        $pending[] = $child;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Check if the object is generic.
      */
     private function is_generic() {
@@ -1522,7 +1591,7 @@ class rule {
         $maildisplay = (int) ($person->maildisplay ?? \core_user::MAILDISPLAY_HIDE);
         if (
             $maildisplay === \core_user::MAILDISPLAY_EVERYONE
-            || ($maildisplay === \core_user::MAILDISPLAY_COURSE_MEMBERS_ONLY && is_enrolled($context, $readerid, '', true))
+            || ($maildisplay === \core_user::MAILDISPLAY_COURSE_MEMBERS_ONLY && enrol_sharing_course($person, $readerid))
             || has_capability('moodle/course:useremail', $context, $readerid)
         ) {
             return $value;
@@ -2868,6 +2937,29 @@ class rule {
 
 
     /**
+     * Whether a user may enter a course as one of its participants or as staff looking in.
+     *
+     * A course role outlives a suspended or ended enrolment, so a capability asked alone stays true for a
+     * teacher who has lapsed, and the student of a hidden course keeps theirs. A door core opens without
+     * require_login() for the course (the report download) asks this beside the capability. Not
+     * can_access_course() in any form: it grants temporary guest access wherever a guest method has no password.
+     * The site course admits every user, as core's is_enrolled() does there.
+     *
+     * @param \context_course $context The course.
+     * @param int|null $userid The user; null for the current user.
+     * @return bool
+     */
+    public static function viewer_may_enter(\context_course $context, ?int $userid = null): bool {
+        global $DB;
+
+        $visible = (int) $DB->get_field('course', 'visible', ['id' => $context->instanceid]);
+        if (!$visible && !has_capability('moodle/course:viewhiddencourses', $context, $userid)) {
+            return false;
+        }
+        return is_viewing($context, $userid) || is_enrolled($context, $userid, '', true);
+    }
+
+    /**
      * Whether a rule's owner may still act in the course in the rule's name when the rule runs, not when it was saved.
      *
      * The account must be there (not deleted, suspended or set to "nologin"). A role held in the course outlives a
@@ -2948,7 +3040,7 @@ class rule {
         string $ruleaction = self::RULE_ONLY,
         int $type = self::RULE_TYPE
     ): rule {
-        global $DB;
+        global $DB, $USER;
 
         $refusal = self::refusal($capability ?? 'local/notificationsagent:managecourserule');
         if (!$context instanceof context_course) {
@@ -2964,6 +3056,10 @@ class rule {
         $rule = new self($ruleid, $type, $ruleaction);
         if (!$rule->allows($context, $effect)) {
             throw $refusal;
+        }
+        if ($ruleaction === self::RULE_CLONE) {
+            // The copy is the cloner's rule ({@see self::create()}), so its elements are judged against the cloner.
+            $rule->set_createdby((int) $USER->id);
         }
 
         return $rule;
@@ -3377,9 +3473,10 @@ class rule {
     /**
      * Whether an element passes its subplugin's validation in a course, the scope of its picker included.
      *
-     * The activity the validation checked must be one the user writing the element sees in the course, as
-     * the picker lists them; the cron and the observers validate without a user and skip that. (A save's
-     * parameters are numbers by construction; stored ones are checked first by {@see self::restore_verdict()}.)
+     * The activity the validation checked must be one the user writing the element sees in the course, and any
+     * other choice one the subplugin's picker offers that user ({@see notificationplugin::actor_may_choose()});
+     * the cron and the observers validate without a user and skip both. (A save's parameters are numbers by
+     * construction; stored ones are checked first by {@see self::restore_verdict()}.)
      *
      * @param notificationplugin $plugin The element, with the parameters to write.
      * @param int $courseid The rule's course.
@@ -3387,6 +3484,8 @@ class rule {
      * @return bool
      */
     private static function element_valid(notificationplugin $plugin, int $courseid, ?int $userid = null): bool {
+        global $USER;
+
         $errors = [];
         $result = $plugin->validation($courseid, $errors);
         if ($result === false || !empty($errors)) {
@@ -3400,6 +3499,10 @@ class rule {
             if (!$cm || !$cm->uservisible) {
                 return false;
             }
+        }
+
+        if ($courseid !== (int) SITEID && !$plugin->actor_may_choose($courseid, $userid ?? (int) $USER->id)) {
+            return false;
         }
 
         return true;

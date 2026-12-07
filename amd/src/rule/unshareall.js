@@ -74,6 +74,8 @@ const showModal = async(unshareAllItem) => {
         ruleObj.id = unshareAllItem.dataset.ruleid;
         ruleObj.title = document.querySelector('#card-' + ruleObj.id + ' .name').textContent;
         ruleObj.name = await getString('unsharealltitle', 'local_notificationsagent', ruleObj);
+        // The question names the rule's title, which is user text: the template prints it escaped, never as HTML.
+        ruleObj.body = await getString('unshareallcontent', 'local_notificationsagent', ruleObj);
 
         const modal = await SaveCancelModal.create({
             title: '',

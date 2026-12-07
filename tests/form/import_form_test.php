@@ -242,4 +242,37 @@ final class import_form_test extends \advanced_testcase {
         $this->assertTrue($instance->validation($course->id));
         $this->assertCount(1, $instance->get_actions());
     }
+
+    /**
+     * A teacher whose enrolment is suspended holds the import capability and is refused by the form's access check;
+     * reactivating the enrolment is the control.
+     */
+    public function test_check_access_refuses_a_suspended_teacher(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        $context = \context_course::instance($course->id);
+        $form = new import_form(null, null, 'post', '', [], true, ['courseid' => $course->id], true);
+        $check = phpunitutil::get_method($form, 'check_access_for_dynamic_submission');
+
+        $check->invoke($form);
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_SUSPENDED, ['userid' => $teacher->id]);
+        // A fresh session user: is_enrolled() memoises on $USER.
+        $this->setUser($teacher);
+        $this->assertTrue(has_capability('local/notificationsagent:importrule', $context));
+        try {
+            $check->invoke($form);
+            $this->fail('A suspended teacher must be refused.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('importrulemissingcapability', $e->errorcode);
+        }
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $teacher->id]);
+        $this->setUser($teacher);
+        $check->invoke($form);
+    }
 }

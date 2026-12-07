@@ -1,2 +1,2 @@
-# The picker lists every group of the course to whoever opens it.
-s~\$seesall \? 0 : \$USER->id~0~;
+# The picker lists every group of the course, whatever the user may see.
+s~self::groups_offered_to\(\(int\) \$courseid, \(int\) \$USER->id\)~groups_get_all_groups((int) \$courseid)~;

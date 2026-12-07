@@ -546,4 +546,67 @@ final class calendareventto_test extends \advanced_testcase {
         $this->assertStringNotContainsString('<b>', $texts);
         $this->assertStringContainsString('Own marked event', $texts);
     }
+
+    /**
+     * A course event hidden from the calendar (visible 0) is not offered and is refused by validation; the visible
+     * course event of the same course is the control.
+     */
+    public function test_hidden_course_event_is_not_offered(): void {
+        global $DB;
+
+        self::setUser(2);
+        $hidden = self::getDataGenerator()->create_event([
+            'eventtype' => 'course',
+            'courseid' => self::$coursetest->id,
+            'timestart' => self::COURSE_DATESTART,
+        ]);
+        $DB->set_field('event', 'visible', 0, ['id' => $hidden->id]);
+        $own = self::$caledarevent;
+        $this->assertEquals(1, $DB->get_field('event', 'visible', ['id' => $own->id]));
+        $field = notificationplugin::UI_ACTIVITY;
+
+        self::$subplugin->set_parameters(json_encode([$field => $hidden->id]));
+        $this->assertFalse(self::$subplugin->validation(self::$coursetest->id));
+        self::$subplugin->set_parameters(json_encode([$field => $own->id]));
+        $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
+
+        $form = new editrule_form(new \moodle_url('/'), [
+            'rule' => self::$rule->to_record(),
+            'timesfired' => rule::MINIMUM_EXECUTION,
+            'courseid' => self::$coursetest->id,
+            'getaction' => 'add',
+        ]);
+        $form->definition();
+        $form->definition_after_data();
+        $mform = phpunitutil::get_property($form, '_form');
+        self::$subplugin->get_ui($mform, self::$coursetest->id, notificationplugin::TYPE_CONDITION);
+        $method = phpunitutil::get_method(self::$subplugin, 'get_name_ui');
+        $options = phpunitutil::get_property($mform->getElement($method->invoke(self::$subplugin, $field)), '_options');
+        $values = array_map(fn($o) => (int) $o['attr']['value'], $options);
+        $this->assertContains((int) $own->id, $values);
+        $this->assertNotContains((int) $hidden->id, $values);
+    }
+
+    /**
+     * Hiding a course event after the rule was saved does not change what the saved rule evaluates (a condition
+     * used as an exception would otherwise turn false and let the rule fire); choosing the hidden event is still refused.
+     */
+    public function test_hidden_saved_event_still_evaluates(): void {
+        global $DB;
+
+        self::$context->set_params(json_encode(['time' => 864000, 'cmid' => self::$caledarevent->id]));
+        self::$context->set_timeaccess(1703494800);
+        self::$context->set_complementary(notificationplugin::COMPLEMENTARY_CONDITION);
+        self::$subplugin->set_id(self::CONDITIONID);
+
+        // Control: the visible event evaluates true.
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+
+        $DB->set_field('event', 'visible', 0, ['id' => self::$caledarevent->id]);
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+
+        // Choosing it anew is still refused.
+        self::$subplugin->set_parameters(json_encode([notificationplugin::UI_ACTIVITY => self::$caledarevent->id]));
+        $this->assertFalse(self::$subplugin->validation(self::$coursetest->id));
+    }
 }

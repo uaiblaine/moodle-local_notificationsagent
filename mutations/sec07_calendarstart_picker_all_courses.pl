@@ -1,2 +1,2 @@
-# The picker lists the course events of every course.
-s~\['eventtype' => 'course', 'courseid' => \$courseid\]~['eventtype' => 'course']~;
+# The picker lists course events of every course.
+s~\['eventtype' => 'course', 'courseid' => \$courseid, 'visible' => 1\]~['eventtype' => 'course', 'visible' => 1]~;

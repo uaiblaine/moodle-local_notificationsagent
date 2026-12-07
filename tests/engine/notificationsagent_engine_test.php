@@ -400,7 +400,10 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $context->set_conditions($conditions);
 
         foreach ($exceptiondata as $exception) {
-            // Conditions.
+            // An empty name means no exception: a row naming no subplugin stops the rule.
+            if (empty($exception['pluginname'])) {
+                continue;
+            }
             $objdb = new \stdClass();
             $objdb->ruleid = $ruleid;
             $objdb->courseid = $courseid;
@@ -1261,5 +1264,183 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $sink->close();
         $this->assertCount(1, $messages);
         $this->assertStringContainsString($email, $messages[0]->fullmessage);
+    }
+
+    /**
+     * The element of a rule whose subplugin is disabled, per kind of element.
+     *
+     * @return array
+     */
+    public static function disabled_element_provider(): array {
+        $weekend = [['pluginname' => 'weekend', 'params' => '{}']];
+
+        return [
+            'condition' => ['notificationscondition', 'sessionend', []],
+            'exception' => ['notificationscondition', 'weekend', $weekend],
+            'action' => ['notificationsaction', 'messageagent', $weekend],
+        ];
+    }
+
+    /**
+     * A rule holding an element of a disabled subplugin does not run, and runs again unchanged once it is enabled.
+     *
+     * Dropping the element alone would widen the rule: a condition or an exception skipped lets it fire for users
+     * it excluded. The weekend exception is false on the engine date, so the rule fires while every subplugin is
+     * enabled.
+     *
+     * @param string $plugintype Subplugin type of the disabled element
+     * @param string $pluginname Subplugin of the disabled element
+     * @param array $exceptions Exceptions of the rule
+     * @return void
+     */
+    #[DataProvider('disabled_element_provider')]
+    public function test_rule_with_disabled_subplugin_does_not_run(
+        string $plugintype,
+        string $pluginname,
+        array $exceptions
+    ): void {
+        global $DB;
+
+        $plugininfo = '\\local_notificationsagent\\plugininfo\\' . $plugintype;
+        [$ruleid, $conditionid] = $this->create_engine_rule(
+            self::NON_GENERIC_SESSIONEND_CONDITION,
+            [self::MESSAGE_ACTION],
+            $exceptions,
+            3
+        );
+        $elements = $DB->count_records('notificationsagent_condition', ['ruleid' => $ruleid])
+            + $DB->count_records('notificationsagent_action', ['ruleid' => $ruleid]);
+        unset_config('noemailever');
+
+        // Control: every subplugin enabled, the rule fires for the student.
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(1, $sink->get_messages());
+        $sink->close();
+        $this->assertCount(1, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
+
+        // Disabled: the same run sends nothing, records nothing and leaves the triggers and counts alone.
+        $this->assertTrue($plugininfo::enable_plugin($pluginname, 0));
+        $this->assertArrayNotHasKey($pluginname, \core_plugin_manager::instance()->get_enabled_plugins($plugintype));
+        $triggers = $DB->get_records('notificationsagent_triggers', ['ruleid' => $ruleid]);
+        $launched = $DB->get_records('notificationsagent_launched', ['ruleid' => $ruleid]);
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(0, $sink->get_messages());
+        $sink->close();
+        $this->assertCount(1, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
+        $this->assertEquals($launched, $DB->get_records('notificationsagent_launched', ['ruleid' => $ruleid]));
+        $this->assertEquals($triggers, $DB->get_records('notificationsagent_triggers', ['ruleid' => $ruleid]));
+        $this->assertEquals(
+            $elements,
+            $DB->count_records('notificationsagent_condition', ['ruleid' => $ruleid])
+                + $DB->count_records('notificationsagent_action', ['ruleid' => $ruleid])
+        );
+
+        // Enabled again: the rule, unchanged, fires.
+        $this->assertTrue($plugininfo::enable_plugin($pluginname, 1));
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(1, $sink->get_messages());
+        $sink->close();
+        $this->assertCount(2, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
+    }
+
+    /**
+     * A rule holding an element whose subplugin is installed but whose code is gone does not run.
+     *
+     * The rule loader skips such an element, so evaluating the rest would fire the rule without that condition.
+     *
+     * @return void
+     */
+    public function test_rule_with_element_of_absent_subplugin_does_not_run(): void {
+        global $DB;
+
+        // Installed and enabled as far as the plugin manager knows, but no code on disk.
+        set_config('version', 2026010100, 'notificationscondition_ghost');
+        \core_plugin_manager::reset_caches();
+        $this->assertArrayHasKey('ghost', \core_plugin_manager::instance()->get_enabled_plugins('notificationscondition'));
+        $this->assertArrayNotHasKey('ghost', \core_component::get_plugin_list('notificationscondition'));
+
+        [$ruleid, $conditionid] = $this->create_engine_rule(
+            array_merge(self::NON_GENERIC_SESSIONEND_CONDITION, [['pluginname' => 'ghost', 'params' => '{}']]),
+            [self::MESSAGE_ACTION]
+        );
+        $ghostid = $conditionid;
+        $conditionid = (int) $DB->get_field(
+            'notificationsagent_condition',
+            'id',
+            ['ruleid' => $ruleid, 'pluginname' => 'sessionend'],
+            MUST_EXIST
+        );
+        unset_config('noemailever');
+
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(0, $sink->get_messages());
+        $sink->close();
+        $this->assertCount(0, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
+
+        // Control: without the element the same run fires.
+        $DB->delete_records('notificationsagent_condition', ['id' => $ghostid]);
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(1, $sink->get_messages());
+        $sink->close();
+        $this->assertCount(1, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
+    }
+
+    /**
+     * A rule whose stored availability tree names a disabled availability plugin does not run.
+     *
+     * Core drops such a node when it decodes the tree, which would widen the rule; the engine run is the real door.
+     * The date node (until a time next year) is true now, so the rule fires while the availability plugin is enabled.
+     *
+     * @return void
+     */
+    public function test_rule_with_disabled_availability_type_does_not_run(): void {
+        global $CFG, $DB;
+
+        $CFG->enableavailability = 1;
+        $tree = json_encode([
+            'op' => '&',
+            'c' => [['type' => 'date', 'd' => '<', 't' => time() + YEARSECS]],
+            'showc' => [true],
+        ]);
+        [$ruleid, $conditionid] = $this->create_engine_rule(
+            array_merge(self::NON_GENERIC_SESSIONEND_CONDITION, [['pluginname' => 'ac', 'params' => $tree]]),
+            [self::MESSAGE_ACTION],
+            [],
+            3
+        );
+        $conditionid = (int) $DB->get_field(
+            'notificationsagent_condition',
+            'id',
+            ['ruleid' => $ruleid, 'pluginname' => 'sessionend'],
+            MUST_EXIST
+        );
+        unset_config('noemailever');
+
+        // Control: the plugin enabled, the rule fires.
+        $this->assertFalse(rule::create_instance($ruleid)->uses_disabled_subplugin());
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(1, $sink->get_messages());
+        $sink->close();
+
+        $this->assertTrue(\core\plugininfo\availability::enable_plugin('date', 0));
+        $this->assertTrue(rule::create_instance($ruleid)->uses_disabled_subplugin());
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(0, $sink->get_messages());
+        $sink->close();
+        $this->assertCount(1, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
+
+        $this->assertTrue(\core\plugininfo\availability::enable_plugin('date', 1));
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->assertCount(1, $sink->get_messages());
+        $sink->close();
+        $this->assertCount(2, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
     }
 }

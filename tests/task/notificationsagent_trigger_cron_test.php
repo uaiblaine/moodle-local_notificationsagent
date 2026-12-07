@@ -182,7 +182,10 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
         $context->set_conditions($conditions);
 
         foreach ($exceptiondata as $exception) {
-            // Conditions.
+            // An empty name means no exception: a row naming no subplugin stops the rule.
+            if (empty($exception['pluginname'])) {
+                continue;
+            }
             $objdb = new \stdClass();
             $objdb->ruleid = $ruleid;
             $objdb->courseid = $courseid;

@@ -625,4 +625,31 @@ final class ac_test extends \advanced_testcase {
             $this->assertTrue(self::$subplugin->validation(self::$coursetest->id), $type . ' of the course');
         }
     }
+
+    /**
+     * A group node that omits its id (core's "any group" form) validates without a PHP warning, which
+     * PHPUnit fails on; the node naming a group of another course is still refused beside it.
+     */
+    public function test_validation_accepts_a_group_node_without_an_id(): void {
+        $other = self::getDataGenerator()->create_course();
+        $foreign = self::getDataGenerator()->create_group(['courseid' => $other->id]);
+        $tree = '{"op":"&","c":[{"op":"&","c":[%s]},{"op":"!|","c":[]}],"showc":[true,true]}';
+
+        // The warning is collected here, since a run without --fail-on-warning would not fail on it.
+        $warnings = [];
+        set_error_handler(function (int $errno, string $errstr) use (&$warnings): bool {
+            $warnings[] = $errstr;
+            return true;
+        }, E_WARNING);
+        try {
+            self::$subplugin->set_parameters(sprintf($tree, '{"type":"group"}'));
+            $valid = self::$subplugin->validation(self::$coursetest->id);
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertSame([], $warnings);
+        $this->assertTrue($valid);
+        self::$subplugin->set_parameters(sprintf($tree, '{"type":"group","id":' . $foreign->id . '}'));
+        $this->assertFalse(self::$subplugin->validation(self::$coursetest->id));
+    }
 }

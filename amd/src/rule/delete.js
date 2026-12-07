@@ -65,6 +65,12 @@ const showModal = async(deleteItem) => {
         ruleObj.type = deleteItem.dataset.type;
         ruleObj.title = document.querySelector('#card-' + ruleObj.id + ' .name').textContent;
         ruleObj.hascontext = await hasRuleContext(deleteItem);
+        // The question names the rule's title and type, which are user text: the template prints it escaped, never as HTML.
+        ruleObj.body = await getString(
+            ruleObj.hascontext ? 'deletecontent_hascontext' : 'deletecontent_nocontext',
+            'local_notificationsagent',
+            ruleObj
+        );
 
         const modal = await SaveCancelModal.create({
             title: '',

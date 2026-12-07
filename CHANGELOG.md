@@ -130,6 +130,34 @@ SEC-14):
   - The availability condition asks the same owner checks as the actions: a `nologin` owner, or
     one whose course enrolment is no longer active, no longer runs it.
 
+Security, from the second external audit of 2026-12-07 (`docs/security-audit-2026-12-07.md`,
+"Round 2", RE-01 to RE-05 and notes N1 to N6):
+
+- RE-01: the delete, share and status dialogs print their question as text; a rule title holding
+  JSON escapes (`\u003c...`) no longer becomes markup in the administrator's dialog. No template
+  hands a variable to a string helper any more, and a scanning test keeps it so.
+- RE-02: an import cleans every field whatever keys the file's root carries, and cleans the title
+  and the runtime again where it stores them.
+- RE-03: the rule report, downloaded through core's report download page, asks the course's
+  visibility and an active enrolment (or a viewing role) as the report page does; a teacher whose
+  enrolment lapsed no longer downloads it.
+- RE-04, N3: a save, clone, import, resume or restore accepts only a group or grade item the
+  element's picker offers the user writing it (the "user group add" condition, the add and remove
+  group actions, "item graded"); the group actions ask it again for the rule's owner when they run;
+  group names on the rule card go through the filters.
+- RE-05: the calendar conditions list and accept only visible course events; a saved rule keeps
+  evaluating its event as before.
+- N1: an availability group condition for "any group" validates without a PHP warning.
+- N2: a clone is judged as the cloner's rule, so its actions accept only recipients the cloner may
+  choose.
+- N4: a rule holding an element of a disabled or removed subplugin (or an availability restriction
+  of a disabled type) does not run; its elements are
+  kept, and its triggers after the subplugin is enabled again run it (triggers that fell due while it
+  was disabled are not replayed).
+- N5: an e-mail address shown to "course members only" needs a course the person and the reader
+  share, as core decides.
+- N6: an import file is refused above 1 MB, before it is read.
+
 Other:
 
 - The subplugins' tests run in CI (`phpunit.xml`), and the gates are clean on Moodle 5.3.

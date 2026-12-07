@@ -131,6 +131,7 @@ $string['import_desc'] = 'Selecione um arquivo JSON para importar as regras';
 $string['import_error'] = 'Não foi possível importar a regra. Verifique o arquivo JSON';
 $string['import_success'] = 'Regra importada com sucesso';
 $string['import_title'] = 'Importar regras';
+$string['import_toolarge'] = 'O arquivo é grande demais para importar (limite de 1 MB)';
 $string['importrulemissingcapability'] = 'Capacidade de importar regras';
 $string['invalidruleelement'] = 'A regra contém uma condição, exceção ou ação que não pode ser salva aqui.';
 $string['isnotrule'] = 'O ID informado não é de uma regra.';

@@ -37,6 +37,9 @@ use notificationscondition_ac\custominfo;
  * Import modal form
  */
 class import_form extends dynamic_form {
+    /** @var int Largest import file accepted, in bytes: far above any real export, far below a memory problem. */
+    public const MAX_BYTES = 1048576;
+
     /**
      * Process the form submission
      *
@@ -49,8 +52,15 @@ class import_form extends dynamic_form {
 
         // Read json file.
         $filepath = $this->save_temp_file('importfile');
-        $data = json_decode((string) file_get_contents($filepath), true);
-        self::import_rule(is_array($data) ? $data : [], $courseid);
+        if ($filepath === false) {
+            throw new moodle_exception('import_error', 'local_notificationsagent');
+        }
+        try {
+            $data = self::read_import_file($filepath);
+        } finally {
+            @unlink($filepath);
+        }
+        self::import_rule($data ?? [], $courseid);
 
         $returnurl = new moodle_url('/local/notificationsagent/index.php', [
             'courseid' => $courseid,
@@ -60,6 +70,24 @@ class import_form extends dynamic_form {
             'result' => true,
             'url' => $returnurl->out(false),
         ];
+    }
+
+    /**
+     * Reads an uploaded import file, refusing one over {@see self::MAX_BYTES} before reading its content.
+     * Shared by this form and importrule.php.
+     *
+     * @param string $path Path of the uploaded file.
+     * @return array|null The decoded JSON, null when the content is not a JSON object or array.
+     * @throws moodle_exception import_toolarge when the file is over the cap.
+     */
+    public static function read_import_file(string $path): ?array {
+        $size = filesize($path);
+        if ($size === false || $size > self::MAX_BYTES) {
+            throw new moodle_exception('import_toolarge', 'local_notificationsagent');
+        }
+        $data = json_decode((string) file_get_contents($path), true);
+
+        return is_array($data) ? $data : null;
     }
 
     /**
@@ -86,10 +114,20 @@ class import_form extends dynamic_form {
             : rule::RULE_TYPE;
         rule::require_create_allowed($context, $type);
 
-        // The title is cleaned as PARAM_TEXT by sanitise_import_data(), its one rule; a title that is not a
-        // string (an array in the file) is empty, which the check below refuses.
+        // The title and the runtime parts are cleaned here, at the storage door, whatever sanitise_import_data()
+        // does with the rest; a title that is not a string (an array in the file) is empty, which the check
+        // below refuses.
         self::sanitise_import_data($data);
-        $data['title'] = is_string($data['title'] ?? null) ? $data['title'] : '';
+        $data['title'] = is_string($data['title'] ?? null) ? clean_param($data['title'], PARAM_TEXT) : '';
+        if (is_array($data['runtime_group'] ?? null)) {
+            foreach (['runtime_days', 'runtime_hours', 'runtime_minutes'] as $part) {
+                if (isset($data['runtime_group'][$part])) {
+                    $data['runtime_group'][$part] = is_scalar($data['runtime_group'][$part])
+                        ? (string) clean_param((string) $data['runtime_group'][$part], PARAM_INT)
+                        : '0';
+                }
+            }
+        }
         $jsonfields = [editrule_form::FORM_JSON_CONDITION, editrule_form::FORM_JSON_EXCEPTION, editrule_form::FORM_JSON_ACTION];
         foreach ($jsonfields as $key) {
             $data[$key] = is_string($data[$key] ?? null) ? $data[$key] : '[]';
@@ -129,8 +167,9 @@ class import_form extends dynamic_form {
      * HTML; plain strings are cleaned as PARAM_TEXT; the runtime parts are integers.
      *
      * @param array $data Imported rule data
+     * @param int $depth Nesting level: 0 is the file's root, which is never an editor value.
      */
-    private static function sanitise_import_data(array &$data): void {
+    private static function sanitise_import_data(array &$data, int $depth = 0): void {
         $skipkeys = [
             editrule_form::FORM_JSON_AC,
             editrule_form::FORM_JSON_CONDITION,
@@ -139,7 +178,14 @@ class import_form extends dynamic_form {
         ];
         $integerkeys = ['runtime_days', 'runtime_hours', 'runtime_minutes'];
 
-        if (isset($data['text'], $data['format']) && is_string($data['text']) && !is_array($data['format'])) {
+        // An editor value sits below the root and has no key but text, format and itemid.
+        if (
+            $depth > 0
+            && !array_diff_key($data, ['text' => 1, 'format' => 1, 'itemid' => 1])
+            && isset($data['text'], $data['format'])
+            && is_string($data['text'])
+            && !is_array($data['format'])
+        ) {
             $data['format'] = clean_param($data['format'], PARAM_INT);
             $data['text'] = clean_text($data['text'], (int) $data['format']);
             return;
@@ -147,7 +193,7 @@ class import_form extends dynamic_form {
 
         foreach ($data as $key => &$value) {
             if (is_array($value)) {
-                self::sanitise_import_data($value);
+                self::sanitise_import_data($value, $depth + 1);
                 continue;
             }
 
@@ -220,9 +266,8 @@ class import_form extends dynamic_form {
         if (!has_capability('local/notificationsagent:importrule', $context)) {
             throw new moodle_exception('importrulemissingcapability', 'local_notificationsagent');
         }
-        // A role outlives a lapsed enrolment, so its capability is not enough: an active enrolment or
-        // moodle/course:view is required, as require_login() requires on the pages.
-        if ((int) $context->instanceid !== (int) SITEID && !is_enrolled($context, null, '', true) && !is_viewing($context)) {
+        // A role outlives a lapsed enrolment, so its capability is not enough: the plugin's one "may enter" rule.
+        if ((int) $context->instanceid !== (int) SITEID && !rule::viewer_may_enter($context)) {
             throw new moodle_exception('importrulemissingcapability', 'local_notificationsagent');
         }
     }
@@ -253,7 +298,7 @@ class import_form extends dynamic_form {
             'importfile',
             get_string('import_choose', 'local_notificationsagent'),
             null,
-            ['accepted_types' => '.json']
+            ['accepted_types' => '.json', 'maxbytes' => self::MAX_BYTES]
         );
         $mform->addRule('importfile', null, 'required');
     }

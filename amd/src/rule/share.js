@@ -92,6 +92,9 @@ const showModal = async(shareItem) => {
             ruleObj.name = await getString('sharetitle', 'local_notificationsagent', ruleObj);
         }
 
+        // The question names the rule's title, which is user text: the template prints it escaped, never as HTML.
+        ruleObj.body = await getString(ruleObj.shared ? 'sharecontent' : 'unsharecontent', 'local_notificationsagent', ruleObj);
+
         const isShared = !ruleObj.shared ? SHARING_TYPE.UNSHARED : SHARING_TYPE.SHARED;
         const shareBtnText = isShared ?
             await getString('editrule_unsharerule', 'local_notificationsagent') :
