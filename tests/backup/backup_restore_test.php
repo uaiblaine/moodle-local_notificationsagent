@@ -167,11 +167,10 @@ final class backup_restore_test extends \advanced_testcase {
         $copydata = \copy_helper::process_formdata($formdata);
         $copyids = \copy_helper::create_copy($copydata);
 
+        // Run the copy task by its class: a site may queue other adhoc tasks first (a number custom field's recalculation).
+        $this->assertCount(1, \core\task\manager::get_adhoc_tasks(\core\task\asynchronous_copy_task::class));
         $this->expectOutputRegex('/Course copy:/');
-        $task = \core\task\manager::get_next_adhoc_task(time());
-        $this->assertInstanceOf(\core\task\asynchronous_copy_task::class, $task);
-        $task->execute();
-        \core\task\manager::adhoc_task_complete($task);
+        $this->runAdhocTasks(\core\task\asynchronous_copy_task::class);
 
         $restored = $DB->get_record('backup_controllers', ['backupid' => $copyids['restoreid']], '*', MUST_EXIST);
 
@@ -649,7 +648,14 @@ final class backup_restore_test extends \advanced_testcase {
         $roleid = create_role('Front page restorer', 'frontpagerestorer', '');
         // Course:update unlocks "overwrite course configuration", without which core restores no course-level plugin
         // data into an existing course.
-        foreach (['moodle/restore:restorecourse', 'moodle/restore:configure', 'moodle/course:update'] as $capability) {
+        // Createrule: a restorer who may not create rules restores none, and this test is about the assignments.
+        $capabilities = [
+            'moodle/restore:restorecourse',
+            'moodle/restore:configure',
+            'moodle/course:update',
+            'local/notificationsagent:createrule',
+        ];
+        foreach ($capabilities as $capability) {
             assign_capability($capability, CAP_ALLOW, $roleid, \context_system::instance()->id);
         }
         role_assign($roleid, $restorer->id, \context_course::instance(SITEID)->id);
@@ -718,15 +724,337 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A restored parameter that no form writes is refused with its rule: a time that is not a number would reach a
+     * condition's SQL. The number the form writes restores and resumes.
+     *
+     * @return void
+     */
+    public function test_restore_refuses_a_parameter_that_is_not_a_number(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('pauseafterrestore', 0, 'local_notificationsagent');
+        $course = $this->create_course_with_rules();
+        $restorer = $this->getDataGenerator()->create_user();
+        $payload = '0 AS INT) OR 1=1 OR CAST(0';
+
+        $newcourseid = $this->restore_as($restorer, $course, function (string $xml) use ($payload): string {
+            return preg_replace('/(&quot;|")time\1:0/', '${1}time${1}:${1}' . $payload . '${1}', $xml);
+        });
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+        $this->assert_no_orphan_children();
+
+        // Control: the file as written.
+        $newcourseid = $this->restore_as($restorer, $course);
+        $this->assertSame([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+        $this->assertEquals(rule::RESUME_RULE, $this->get_rule_record($newcourseid, self::TEACHER_RULE)->status);
+    }
+
+    /**
+     * A restored condition whose cmid column names another item than its parameters is not kept: the observers of a
+     * deleted group find a condition by the column, so a rule could be paused, and its owner told a course name,
+     * for a group of another course. The rule that names a group of the course in both places is restored and
+     * remapped (control), and the unforged file keeps the foreign-group rule too, paused.
+     *
+     * @return void
+     */
+    public function test_restore_refuses_a_condition_whose_column_differs_from_its_parameters(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('pauseafterrestore', 0, 'local_notificationsagent');
+        $generator = $this->getDataGenerator();
+        $course = $this->create_course_with_rules();
+        $other = $generator->create_course();
+        $owngroup = $generator->create_group(['courseid' => $course->id]);
+        $foreigngroup = $generator->create_group(['courseid' => $other->id]);
+        $anotherforeign = $generator->create_group(['courseid' => $other->id]);
+        foreach (['Own group' => $owngroup, 'Foreign group' => $foreigngroup] as $name => $group) {
+            $this->setUser($this->teacher);
+            $ruleid = $this->create_rule((int) $course->id, $name);
+            $this->setAdminUser();
+            $DB->insert_record('notificationsagent_condition', [
+                'ruleid' => $ruleid,
+                'pluginname' => 'usergroupadd',
+                'type' => 'condition',
+                'parameters' => json_encode(['cmid' => (int) $group->id]),
+                'cmid' => (int) $group->id,
+                'complementary' => 0,
+            ]);
+            $DB->insert_record('notificationsagent_action', [
+                'ruleid' => $ruleid,
+                'pluginname' => 'messageagent',
+                'type' => 'action',
+                'parameters' => '{}',
+            ]);
+        }
+
+        $newcourseid = $this->restore_as(get_admin(), $course, function (string $xml) use ($foreigngroup, $anotherforeign): string {
+            return str_replace(
+                '<cmid>' . $foreigngroup->id . '</cmid>',
+                '<cmid>' . $anotherforeign->id . '</cmid>',
+                $xml
+            );
+        });
+        $names = $this->get_rule_names($newcourseid);
+        $this->assertContains('Own group', $names);
+        $this->assertNotContains('Foreign group', $names);
+        $newgroupid = (int) $DB->get_field('groups', 'id', ['courseid' => $newcourseid, 'name' => $owngroup->name], MUST_EXIST);
+        $own = $this->get_rule_record($newcourseid, 'Own group');
+        $column = (int) $DB->get_field('notificationsagent_condition', 'cmid', ['ruleid' => $own->id], MUST_EXIST);
+        $this->assertSame($newgroupid, $column);
+        $this->assert_no_orphan_children();
+
+        // Control: the file as written keeps the rule that names a group the restore did not bring, paused.
+        $newcourseid = $this->restore_as(get_admin(), $course);
+        $names = $this->get_rule_names($newcourseid);
+        $this->assertContains('Foreign group', $names);
+        $this->assertEquals(rule::PAUSE_RULE, $this->get_rule_record($newcourseid, 'Foreign group')->status);
+    }
+
+    /**
+     * Gives the teacher rule of a course an availability tree on a quiz of the course.
+     *
+     * @param \stdClass $course
+     * @return void
+     */
+    private function add_availability(\stdClass $course): void {
+        global $DB;
+
+        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance(['course' => $course->id]);
+        $DB->insert_record('notificationsagent_condition', [
+            'ruleid' => $this->get_rule_id(self::TEACHER_RULE),
+            'pluginname' => 'ac',
+            'type' => 'condition',
+            'parameters' => '{"op":"&","c":[{"op":"&","c":[{"type":"completion","cm":' . $quiz->cmid . ',"e":1}]}],"showc":[true]}',
+            'complementary' => 0,
+        ]);
+    }
+
+    /**
+     * An availability tree is restored only by a user who may write one in the course: an editing teacher who no
+     * longer manages the course's rules restores no rule carrying one; with the right back, the rule comes.
+     *
+     * The right is taken in the new course only: taken in the category, it also made the backup mark the teacher's
+     * rule as a student's and leave it out, so no rule reached the restore's decision.
+     *
+     * @return void
+     */
+    public function test_restore_refuses_an_availability_tree_the_restorer_may_not_write(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $this->add_availability($course);
+        $restorer = $this->getDataGenerator()->create_user();
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $prohibit = static function (\context_course $context) use ($roleid): void {
+            assign_capability('local/notificationsagent:managecourserule', CAP_PROHIBIT, $roleid, $context);
+        };
+
+        $newcourseid = $this->restore_as($restorer, $course, null, false, $prohibit);
+        $context = \context_course::instance($newcourseid);
+        $this->assertTrue(has_capability('moodle/restore:restorecourse', $context, $restorer));
+        $this->assertTrue(has_capability('local/notificationsagent:createrule', $context, $restorer));
+        $this->assertFalse(has_capability('local/notificationsagent:managecourserule', $context, $restorer));
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+        $this->assert_no_orphan_children();
+
+        // Control: the same restorer with the right restores the rule.
+        $newcourseid = $this->restore_as($restorer, $course);
+        $this->assertSame([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+    }
+
+    /**
+     * A restorer who may not create rules in the course restores none; with createrule back, the rule comes.
+     *
+     * @return void
+     */
+    public function test_restore_asks_the_restorer_createrule(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $restorer = $this->getDataGenerator()->create_user();
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $categorycontext = \context_coursecat::instance($course->category);
+        assign_capability('local/notificationsagent:createrule', CAP_PROHIBIT, $roleid, $categorycontext);
+
+        $newcourseid = $this->restore_as($restorer, $course);
+        $this->assertTrue(has_capability('moodle/restore:restorecourse', \context_course::instance($newcourseid), $restorer));
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+        $this->assert_no_orphan_children();
+
+        unassign_capability('local/notificationsagent:createrule', $roleid, $categorycontext);
+        $newcourseid = $this->restore_as($restorer, $course);
+        $this->assertSame([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+    }
+
+    /**
+     * With "disable_user_use" on, a restorer who holds createrule and not managecourserule restores no rule; with the
+     * setting off, the same restorer restores it.
+     *
+     * @return void
+     */
+    public function test_restore_asks_the_use_setting(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $restorer = $this->getDataGenerator()->create_user();
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        // Taken in the new course only, so that the backup still carries the teacher's rule.
+        $prohibit = static function (\context_course $context) use ($roleid): void {
+            assign_capability('local/notificationsagent:managecourserule', CAP_PROHIBIT, $roleid, $context);
+        };
+
+        set_config('disable_user_use', 1, 'local_notificationsagent');
+        $newcourseid = $this->restore_as($restorer, $course, null, false, $prohibit);
+        $newcontext = \context_course::instance($newcourseid);
+        $this->assertTrue(has_capability('local/notificationsagent:createrule', $newcontext, $restorer));
+        $this->assertFalse(has_capability('local/notificationsagent:managecourserule', $newcontext, $restorer));
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+        $this->assert_no_orphan_children();
+
+        // Control: with the setting off, the same restorer, without managecourserule, restores the rule.
+        set_config('disable_user_use', 0, 'local_notificationsagent');
+        $newcourseid = $this->restore_as($restorer, $course, null, false, $prohibit);
+        $this->assertSame([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+    }
+
+    /**
+     * The firing count is held to the form's bounds, and a rule firing more than once with no time between firings
+     * is restored paused where the site resumes restored rules; the same rule with a time between resumes. A negative
+     * runtime is stored as 0: the pause alone holds without the bound, so the stored value is what is asserted.
+     *
+     * @return void
+     */
+    public function test_restore_bounds_the_firing_count_and_pauses_a_rule_without_runtime(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('pauseafterrestore', 0, 'local_notificationsagent');
+        $course = $this->create_course_with_rules();
+        $restorer = $this->getDataGenerator()->create_user();
+        $forge = static fn(string $timesfired, string $runtime): callable => static function (string $xml) use (
+            $timesfired,
+            $runtime
+        ): string {
+            $xml = preg_replace('/<timesfired>[^<]*<\/timesfired>/', '<timesfired>' . $timesfired . '</timesfired>', $xml);
+            return preg_replace('/<runtime>[^<]*<\/runtime>/', '<runtime>' . $runtime . '</runtime>', $xml);
+        };
+
+        $newcourseid = $this->restore_as($restorer, $course, $forge('999999999999999', '86400'));
+        $record = $this->get_rule_record($newcourseid, self::TEACHER_RULE);
+        $this->assertEquals(rule::MAXIMUM_EXECUTION, $record->timesfired);
+        $this->assertEquals(rule::RESUME_RULE, $record->status);
+
+        $newcourseid = $this->restore_as($restorer, $course, $forge('5', '0'));
+        $record = $this->get_rule_record($newcourseid, self::TEACHER_RULE);
+        $this->assertEquals(5, $record->timesfired);
+        $this->assertEquals(rule::PAUSE_RULE, $record->status);
+
+        $newcourseid = $this->restore_as($restorer, $course, $forge('5', '-3600'));
+        $record = $this->get_rule_record($newcourseid, self::TEACHER_RULE);
+        $this->assertEquals(rule::PAUSE_RULE, $record->status);
+        $this->assertEquals(0, $record->runtime);
+
+        // Control: a time between firings.
+        $newcourseid = $this->restore_as($restorer, $course, $forge('5', '3600'));
+        $record = $this->get_rule_record($newcourseid, self::TEACHER_RULE);
+        $this->assertEquals(rule::RESUME_RULE, $record->status);
+        $this->assertEquals(3600, $record->runtime);
+    }
+
+    /**
+     * The elements are decided as the user the restore belongs to, not as whoever runs it: a restore of a teacher
+     * who may not add the message action, run while the administrator's session is current (as the cron runs a
+     * course copy), restores no rule; the teacher with the action restores it. The message action is asked with
+     * the restorer's id; the course start condition's check_capability() takes no user and asks the session's, so
+     * only its case holds the switch of the session to the restorer.
+     *
+     * @return void
+     */
+    public function test_restore_decides_as_the_restore_user(): void {
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        $CFG->backup_file_logger_level = \backup::LOG_NONE;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $restorer = $this->getDataGenerator()->create_user();
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $categorycontext = \context_coursecat::instance($course->category);
+        $restore = function () use ($course, $restorer): int {
+            $bc = new \backup_controller(
+                \backup::TYPE_1COURSE,
+                $course->id,
+                \backup::FORMAT_MOODLE,
+                \backup::INTERACTIVE_NO,
+                \backup::MODE_IMPORT,
+                get_admin()->id
+            );
+            $backupid = $bc->get_backupid();
+            $bc->execute_plan();
+            $bc->destroy();
+            $newcourseid = (int) $this->getDataGenerator()->create_course(['category' => $course->category])->id;
+            $this->getDataGenerator()->enrol_user($restorer->id, $newcourseid, 'editingteacher');
+            // The administrator's session runs the restore that belongs to the teacher.
+            $this->setAdminUser();
+            $rc = new \restore_controller(
+                $backupid,
+                $newcourseid,
+                \backup::INTERACTIVE_NO,
+                \backup::MODE_GENERAL,
+                $restorer->id,
+                \backup::TARGET_NEW_COURSE
+            );
+            $this->assertTrue($rc->execute_precheck());
+            $rc->execute_plan();
+            $rc->destroy();
+            return $newcourseid;
+        };
+
+        assign_capability('notificationsaction/messageagent:messageagent', CAP_PROHIBIT, $roleid, $categorycontext);
+        $newcourseid = $restore();
+        $this->assertTrue(is_siteadmin());
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+
+        unassign_capability('notificationsaction/messageagent:messageagent', $roleid, $categorycontext);
+        assign_capability('notificationscondition/coursestart:coursestart', CAP_PROHIBIT, $roleid, $categorycontext);
+        $newcourseid = $restore();
+        $this->assertTrue(is_siteadmin());
+        $this->assertSame([], $this->get_rule_names($newcourseid));
+
+        unassign_capability('notificationscondition/coursestart:coursestart', $roleid, $categorycontext);
+        $newcourseid = $restore();
+        $this->assertSame([self::TEACHER_RULE], $this->get_rule_names($newcourseid));
+    }
+
+    /**
      * Back up a course without users and restore it into a new course as a user enrolled there as editing teacher.
      *
      * @param \stdClass $restorer User who runs the restore; the administrator is not enrolled
      * @param \stdClass $course Course to back up
      * @param callable|null $forge Rewrites the course.xml of the backup, as a hand-edited file would
      * @param bool $users Back up and restore the users too
+     * @param callable|null $prepare Called with the new course's context before the restore runs: a right taken away
+     *        there reaches the restorer only, while one taken in the category also changes what the backup of the
+     *        source course writes (it marks a rule whose creator lacks managecourserule as a student's)
      * @return int New course id
      */
-    private function restore_as(\stdClass $restorer, \stdClass $course, ?callable $forge = null, bool $users = false): int {
+    private function restore_as(
+        \stdClass $restorer,
+        \stdClass $course,
+        ?callable $forge = null,
+        bool $users = false,
+        ?callable $prepare = null
+    ): int {
         global $CFG;
 
         require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
@@ -760,6 +1088,9 @@ final class backup_restore_test extends \advanced_testcase {
         $newcourseid = (int) $this->getDataGenerator()->create_course(['category' => $course->category])->id;
         if (!is_siteadmin($restorer)) {
             $this->getDataGenerator()->enrol_user($restorer->id, $newcourseid, 'editingteacher');
+        }
+        if ($prepare) {
+            $prepare(\context_course::instance($newcourseid));
         }
         $this->setUser($restorer);
         $rc = new \restore_controller(

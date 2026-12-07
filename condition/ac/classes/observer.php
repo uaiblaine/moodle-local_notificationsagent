@@ -32,7 +32,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-use local_notificationsagent\helper\helper;
 use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\rule;
 use notificationscondition_ac\ac;
@@ -47,27 +46,7 @@ class notificationscondition_ac_observer {
      * @param \core\event\group_deleted $event
      */
     public static function group_deleted(\core\event\group_deleted $event) {
-        global $DB;
-        // Bypass the event hadler if the plugin is disabled.
-        if (! local_notificationsagent\plugininfo\notificationscondition::is_plugin_enabled(ac::NAME)) {
-            return;
-        }
-        $sql = 'SELECT mnc.id, mnc.ruleid AS ruleid
-                  FROM {notificationsagent_condition} mnc
-                 WHERE mnc.pluginname = :name';
-
-        $dataobj = $DB->get_records_sql($sql, [
-                'name' => ac::NAME,
-        ]);
-
-        foreach ($dataobj as $data) {
-            $subplugin = new ac($data->ruleid, $data->id);
-            $result = $subplugin->validation($event->courseid);
-            if (!$result) {
-                broken_rule::pause((int) $data->ruleid);
-                helper::broken_rule_notify($event->courseid, $data->ruleid);
-            }
-        }
+        self::pause_rules_using('group', (int) $event->objectid, (int) $event->courseid);
     }
 
     /**
@@ -76,23 +55,77 @@ class notificationscondition_ac_observer {
      * @param \core\event\grouping_deleted $event
      */
     public static function grouping_deleted(\core\event\grouping_deleted $event) {
+        self::pause_rules_using('grouping', (int) $event->objectid, (int) $event->courseid);
+    }
+
+    /**
+     * Pause, and tell the owner of, each active rule of the course whose availability tree names the deleted item.
+     *
+     * A rule of another course names groups this course does not have, and a rule that never named the item is not
+     * broken by its deletion, so neither is validated here; a paused or deleted rule is not told again.
+     *
+     * @param string $type The availability condition type, 'group' or 'grouping'.
+     * @param int $objectid The deleted group or grouping id.
+     * @param int $courseid The course the item belonged to.
+     * @return void
+     */
+    private static function pause_rules_using(string $type, int $objectid, int $courseid): void {
         global $DB;
 
-        $sql = 'SELECT mnc.id, mnc.ruleid AS ruleid
-                  FROM {notificationsagent_condition} mnc
-                 WHERE mnc.pluginname = :name';
+        // Bypass the event handler if the plugin is disabled.
+        if (!local_notificationsagent\plugininfo\notificationscondition::is_plugin_enabled(ac::NAME)) {
+            return;
+        }
 
-        $dataobj = $DB->get_records_sql($sql, [
-                'name' => ac::NAME,
-        ]);
+        $courserules = broken_rule::rules_applying_to_course($courseid);
+        if (!$courserules) {
+            return;
+        }
 
-        foreach ($dataobj as $data) {
-            $subplugin = new ac($data->ruleid, $data->id);
-            $result = $subplugin->validation($event->courseid);
-            if (!$result) {
-                broken_rule::pause((int) $data->ruleid);
-                helper::broken_rule_notify($event->courseid, $data->ruleid);
+        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($courserules), SQL_PARAMS_NAMED, 'rule');
+        $conditions = $DB->get_records_select(
+            'notificationsagent_condition',
+            "pluginname = :name AND ruleid {$insql}",
+            ['name' => ac::NAME] + $inparams,
+            '',
+            'id, ruleid, parameters'
+        );
+
+        $broken = [];
+        foreach ($conditions as $condition) {
+            $tree = json_decode($condition->parameters ?? '');
+            if (isset($broken[$condition->ruleid]) || !self::names_item($tree, $type, $objectid)) {
+                continue;
+            }
+            $subplugin = new ac($condition->ruleid, $condition->id);
+            if (!$subplugin->validation($courseid)) {
+                $broken[$condition->ruleid] = true;
+                broken_rule::pause_and_notify((int) $condition->ruleid, $courseid);
             }
         }
+    }
+
+    /**
+     * Whether an availability tree has a condition of the type naming the id, at any depth.
+     *
+     * @param mixed $node A decoded tree or a node of it.
+     * @param string $type The condition type.
+     * @param int $objectid The id.
+     * @return bool
+     */
+    private static function names_item($node, string $type, int $objectid): bool {
+        if (!is_object($node)) {
+            return false;
+        }
+        if (($node->type ?? null) === $type && isset($node->id) && (int) $node->id === $objectid) {
+            return true;
+        }
+        foreach (is_array($node->c ?? null) ? $node->c : [] as $child) {
+            if (self::names_item($child, $type, $objectid)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -660,7 +660,7 @@ Test gaps, each now with a test through its door and a control in the same metho
 | Restore: front page with managesiterule | tested | `test_frontpage_restore_keeps_assignments_for_a_site_rule_manager_only` | B_restore_site_assignments_for_anybody |
 | Restore: same-course guards on history | tested | `test_restore_into_another_course_brings_no_history`, `test_restore_deleting_detaches_shared_rules_from_the_course_only` | B_restore_launched_other_course, B_restore_report_other_course |
 | Restore: `get_restored_userid()` without users | decided redundant with core, kept as a floor: core maps users only when the restore brings them (`restore_load_included_users`, `restore_process_included_users`), so without users every lookup is 0 already | - | - |
-| D11 import title `clean_param` | tested | `test_import_cleans_the_decoded_title` | D11_import_title_not_cleaned |
+| D11 import title `clean_param` | decided redundant after SEC-03b, removed: `sanitise_import_data()` cleans the title as `PARAM_TEXT` first and decodes nothing, so the second clean changed no input; the gate now removes that `PARAM_TEXT` | `test_import_cleans_the_decoded_title` | D11_import_title_not_cleaned, SEC03b_import_text_decoded |
 | Privacy: system-context users | tested | `test_users_in_the_system_context_are_creators_of_unassigned_rules` | B_privacy_system_users_dropped |
 | Privacy: `userid > 0` | tested | `test_generic_rows_name_nobody_in_the_course` | B_privacy_generic_rows_named |
 | `observer::course_deleted` | tested through `delete_course()` | `test_course_deletion_through_core_detaches_its_rules` | B_observer_course_deleted_dropped |

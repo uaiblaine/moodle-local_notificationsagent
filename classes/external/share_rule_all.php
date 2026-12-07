@@ -98,6 +98,8 @@ class share_rule_all extends external_api {
             if (!$instance->get_template()) {
                 throw new \moodle_exception('isnotrule', 'local_notificationsagent');
             }
+            // The copy is a site template: the same decision as every other door that creates one.
+            rule::require_create_allowed(\context_course::instance((int) SITEID), rule::TEMPLATE_TYPE);
             $instance->clone($instance->get_id());
         } catch (\moodle_exception $e) {
             $result['warnings'][] = [

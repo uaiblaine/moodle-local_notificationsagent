@@ -1124,4 +1124,142 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $this->assertCount(2, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
         $this->assertCount(2, $sink->get_messages());
     }
+
+    /**
+     * Gives the shared student an e-mail address that core hides from everybody else.
+     *
+     * @return string The address.
+     */
+    private function hide_student_email(): string {
+        global $DB;
+
+        $email = 'hidden.student@example.com';
+        $DB->update_record('user', (object) [
+            'id' => self::$user->id,
+            'email' => $email,
+            'maildisplay' => \core_user::MAILDISPLAY_HIDE,
+        ]);
+        \core_user::reset_caches();
+
+        return $email;
+    }
+
+    /**
+     * A forum post is public: the engine fills identity placeholders for no reader, and the report row too.
+     *
+     * Controls: a placeholder with no identity restriction still appears; the same address in a message
+     * to the subject themself is delivered.
+     *
+     * @return void
+     */
+    public function test_forum_post_and_report_carry_no_identity_placeholder(): void {
+        global $DB;
+
+        $email = $this->hide_student_email();
+        $forum = self::getDataGenerator()->create_module('forum', ['course' => self::$course->id]);
+        [$ruleid, $conditionid] = $this->create_engine_rule(
+            [['pluginname' => 'sessionend', 'params' => '{"time":864001}']],
+            [[
+                'pluginname' => 'forummessage',
+                'params' => json_encode([
+                    'title' => 'Hello {User_FirstName}',
+                    'message' => ['text' => 'Name {User_FirstName} mail {User_Email}'],
+                    'cmid' => $forum->cmid,
+                ]),
+            ]]
+        );
+
+        $this->evaluate_engine($ruleid, $conditionid, self::$user->id, self::ENGINE_DATE);
+
+        $discussion = $DB->get_record('forum_discussions', ['forum' => $forum->id], '*', MUST_EXIST);
+        $post = $DB->get_record('forum_posts', ['discussion' => $discussion->id], '*', MUST_EXIST);
+        $this->assertStringNotContainsString($email, $post->message);
+        $this->assertStringContainsString(self::$user->firstname, $post->message);
+        $report = $DB->get_record('notificationsagent_report', ['ruleid' => $ruleid], '*', MUST_EXIST);
+        $this->assertStringNotContainsString($email, $report->actiondetail);
+        $this->assertStringContainsString(self::$user->firstname, json_decode($report->actiondetail)->message);
+    }
+
+    /**
+     * A private message to the subject keeps their own address, and its report row does not.
+     *
+     * @return void
+     */
+    public function test_message_to_the_subject_keeps_their_own_email(): void {
+        global $DB;
+
+        $email = $this->hide_student_email();
+        [$ruleid, $conditionid] = $this->create_engine_rule(
+            [['pluginname' => 'sessionend', 'params' => '{"time":864001}']],
+            [[
+                'pluginname' => 'usermessageagent',
+                'params' => '{"title":"Title","message":{"text":"Your mail {User_Email}"},"user":"104000"}',
+                'userid' => self::$user->id,
+            ]]
+        );
+
+        unset_config('noemailever');
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, self::$user->id, self::ENGINE_DATE);
+        $messages = $sink->get_messages();
+        $sink->close();
+
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString($email, $messages[0]->fullmessage);
+        $report = $DB->get_record('notificationsagent_report', ['ruleid' => $ruleid], '*', MUST_EXIST);
+        $this->assertStringNotContainsString($email, $report->actiondetail);
+    }
+
+    /**
+     * A message to another recipient is filled for that recipient, not for the evaluated user.
+     *
+     * The evaluated student hides their address. The teacher the message is addressed to may not see it
+     * (identity list empty, no useremail), so the text carries none; the control lets the teacher see
+     * it through the site's identity list and the same message then carries it.
+     *
+     * @return void
+     */
+    public function test_message_to_another_recipient_is_filled_for_that_recipient(): void {
+        global $DB;
+
+        $email = $this->hide_student_email();
+        $teacher = self::getDataGenerator()->create_and_enrol(self::$course, 'editingteacher');
+        $coursecontext = \context_course::instance(self::$course->id);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/course:useremail', CAP_PROHIBIT, $roleid, $coursecontext->id, true);
+        set_config('showuseridentity', '');
+        $this->assertFalse(has_capability('moodle/course:useremail', $coursecontext, $teacher));
+        unset_config('noemailever');
+
+        $action = [
+            'pluginname' => 'usermessageagent',
+            'params' => '{"title":"Title","message":{"text":"Student mail {User_Email}"},"user":"104000"}',
+            'userid' => $teacher->id,
+        ];
+        [$ruleid, $conditionid] = $this->create_engine_rule(
+            [['pluginname' => 'sessionend', 'params' => '{"time":864001}']],
+            [$action]
+        );
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, self::$user->id, self::ENGINE_DATE);
+        $messages = $sink->get_messages();
+        $sink->close();
+        $this->assertCount(1, $messages);
+        $this->assertStringNotContainsString($email, $messages[0]->fullmessage);
+
+        // Control: the site lists the address as identity data the teacher may see.
+        set_config('showuseridentity', 'email');
+        unassign_capability('moodle/course:useremail', $roleid, $coursecontext->id);
+        $this->assertTrue(has_capability('moodle/site:viewuseridentity', $coursecontext, $teacher));
+        [$ruleid, $conditionid] = $this->create_engine_rule(
+            [['pluginname' => 'sessionend', 'params' => '{"time":864001}']],
+            [$action]
+        );
+        $sink = $this->redirectMessages();
+        $this->evaluate_engine($ruleid, $conditionid, self::$user->id, self::ENGINE_DATE);
+        $messages = $sink->get_messages();
+        $sink->close();
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString($email, $messages[0]->fullmessage);
+    }
 }

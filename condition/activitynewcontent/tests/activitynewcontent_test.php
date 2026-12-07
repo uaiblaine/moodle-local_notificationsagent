@@ -299,8 +299,39 @@ final class activitynewcontent_test extends \advanced_testcase {
         ]);
         $objparameters = new \stdClass();
         $objparameters->cmid = $cmtestaa->cmid;
+        $objparameters->modname = 'quiz';
 
         self::$subplugin->set_parameters(json_encode($objparameters));
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
+    }
+
+    /**
+     * Only a module type of the site is stored: a payload, an unlisted type, a non-string and the placeholder of a
+     * template outside a template are refused; a listed type is the control and the placeholder is kept in a template.
+     */
+    public function test_validation_refuses_a_modname_that_is_not_a_module_type(): void {
+        $valid = fn(string $json) => (function () use ($json) {
+            self::$subplugin->set_parameters($json);
+            return self::$subplugin->validation(self::$coursetest->id);
+        })();
+
+        $this->assertTrue($valid(json_encode(['modname' => 'quiz'])));
+        foreach (
+            ['"><script>alert(1)</script>', 'label', 'nosuchmodule', '0', ''] as $bad
+        ) {
+            $this->assertFalse($valid(json_encode(['modname' => $bad])), "modname {$bad}");
+        }
+        $this->assertFalse($valid(json_encode(['modname' => ['quiz']])));
+        $this->assertFalse($valid(json_encode(['other' => 'quiz'])));
+        $this->assertFalse($valid('not json'));
+
+        $template = new rule();
+        $record = $template->to_record();
+        $record->template = rule::TEMPLATE_TYPE;
+        $subplugin = new activitynewcontent($record);
+        $subplugin->set_parameters(json_encode(['modname' => '0']));
+        $this->assertTrue($subplugin->validation(self::$coursetest->id));
+        $subplugin->set_parameters(json_encode(['modname' => '"><b>']));
+        $this->assertFalse($subplugin->validation(self::$coursetest->id));
     }
 }

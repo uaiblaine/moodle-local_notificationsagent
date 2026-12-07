@@ -221,6 +221,11 @@ abstract class notificationconditionplugin extends notificationplugin {
             }
 
             $contextevaluation = new evaluationcontext();
+            // The availability condition is evaluated only for a rule whose owner may still use it, and reads the
+            // owner from the rule: $this->rule is a record, so the rule is loaded as the engine does.
+            if ($rule = rule::create_instance((int) $this->rule->id)) {
+                $contextevaluation->set_rule($rule);
+            }
             $contextevaluation->set_courseid($courseid);
             $contextevaluation->set_params($this->get_parameters());
             $contextevaluation->set_timeaccess(notificationsagent::now());

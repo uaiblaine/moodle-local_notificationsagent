@@ -142,6 +142,9 @@ class rule {
             self::SEPARATOR, 'Follow_Link',
         ];
 
+    /** @var int The reader of a public sink (a forum post, a report row): nobody's identity fields are shown there */
+    public const PUBLIC_READER = 0;
+
     /** @var array Types of a rule */
     private const RULE_TYPES
         = [
@@ -933,6 +936,8 @@ class rule {
             }
 
             $context = new evaluationcontext();
+            // The availability condition reads the owner from the rule and fails closed without one.
+            $context->set_rule($this);
             $context->set_courseid($courseid);
             $context->set_userid(0);
             $context->set_params($subplugin->get_parameters());
@@ -1344,12 +1349,18 @@ class rule {
     /**
      * Replace placeholders with actual values in the given parameters.
      *
+     * The e-mail address, user name and address of the user and of the rule's owner are identity data:
+     * each goes into the text only where core would show it to whoever reads the result
+     * ({@see self::identity_value()}). A message to the user the rule is evaluated for shows them their own.
+     *
      * @param evaluationcontext $context The context object.
      * @param string $parameters JSON string containing the parameters.
+     * @param int|null $readerid Who reads the result: a user id, self::PUBLIC_READER for a public sink, or
+     *     null for the user the rule is evaluated for (public for a generic rule).
      *
      * @return string The parameters with placeholders replaced by actual values.
      */
-    public function replace_placeholders($context, $parameters) {
+    public function replace_placeholders($context, $parameters, ?int $readerid = null) {
         $paramstoreplace = [];
         $placeholderstoreplace = [];
         $placeholders = self::get_placeholders(true);
@@ -1369,6 +1380,12 @@ class rule {
             $createdbyuser = \core_user::get_user($idcreatedby, '*', MUST_EXIST);
         }
 
+        $readerid ??= (int) $userid === notificationsagent::GENERIC_USERID ? self::PUBLIC_READER : (int) $userid;
+        $coursecontext = !empty($courseid) ? \context_course::instance($courseid, IGNORE_MISSING) : null;
+        $identity = static fn(?\stdClass $person, string $field): string => $person && $coursecontext
+            ? self::identity_value($person, $field, $readerid, $coursecontext)
+            : '';
+
         foreach ($placeholders as $placeholder) {
             if (strpos((string) $parameters, '{' . $placeholder . '}') !== false) {
                 switch ($placeholder) {
@@ -1383,17 +1400,17 @@ class rule {
                         break;
 
                     case 'User_Email':
-                        $paramstoreplace[] = isset($user->email) ? $user->email : '';
+                        $paramstoreplace[] = $identity($user ?? null, 'email');
                         $placeholderstoreplace[] = '{' . $placeholder . '}';
                         break;
 
                     case 'User_Username':
-                        $paramstoreplace[] = isset($user->username) ? $user->username : '';
+                        $paramstoreplace[] = $identity($user ?? null, 'username');
                         $placeholderstoreplace[] = '{' . $placeholder . '}';
                         break;
 
                     case 'User_Address':
-                        $paramstoreplace[] = isset($user->address) ? $user->address : '';
+                        $paramstoreplace[] = $identity($user ?? null, 'address');
                         $placeholderstoreplace[] = '{' . $placeholder . '}';
                         break;
 
@@ -1425,17 +1442,17 @@ class rule {
                         break;
 
                     case 'Teacher_Email':
-                        $paramstoreplace[] = $createdbyuser->email;
+                        $paramstoreplace[] = $identity($createdbyuser ?? null, 'email');
                         $placeholderstoreplace[] = '{' . $placeholder . '}';
                         break;
 
                     case 'Teacher_Username':
-                        $paramstoreplace[] = $createdbyuser->username;
+                        $paramstoreplace[] = $identity($createdbyuser ?? null, 'username');
                         $placeholderstoreplace[] = '{' . $placeholder . '}';
                         break;
 
                     case 'Teacher_Address':
-                        $paramstoreplace[] = $createdbyuser->address;
+                        $paramstoreplace[] = $identity($createdbyuser ?? null, 'address');
                         $placeholderstoreplace[] = '{' . $placeholder . '}';
                         break;
 
@@ -1462,6 +1479,56 @@ class rule {
         $map = array_combine($placeholderstoreplace, array_map('strval', $paramstoreplace));
 
         return json_encode(self::replace_in_strings($decoded, $map));
+    }
+
+    /**
+     * One identity field of a user, as core would show it to a reader in a course; '' where core would not.
+     *
+     * The user reads their own. A public sink has no single reader, so it shows nobody's. Any other reader
+     * sees the field when it is one of the site's identity fields they may see in the course: the
+     * "showuseridentity" list, moodle/site:viewuseridentity, and moodle/course:viewhiddenuserfields for a
+     * field in "hiddenuserfields" (mirrors \core_user\fields::get_identity_fields(), which asks the session's
+     * user, and a rule runs in the cron). An e-mail address is also shown as the user's "maildisplay" lets core
+     * show it (mirrors \core_user::get_user_details()): to everybody, to a participant of the course, or to a
+     * reader holding moodle/course:useremail.
+     *
+     * @param \stdClass $person The user the field belongs to, a full record.
+     * @param string $field 'email', 'username' or 'address'.
+     * @param int $readerid The reader, or self::PUBLIC_READER.
+     * @param \context_course $context The rule's course.
+     * @return string
+     */
+    private static function identity_value(\stdClass $person, string $field, int $readerid, \context_course $context): string {
+        global $CFG;
+
+        $value = (string) ($person->{$field} ?? '');
+        if ($value === '' || $readerid === self::PUBLIC_READER || $readerid < 0) {
+            return '';
+        }
+        if ($readerid === (int) $person->id) {
+            return $value;
+        }
+
+        $hidden = in_array($field, array_filter(explode(',', (string) ($CFG->hiddenuserfields ?? ''))), true);
+        $identity = in_array($field, array_filter(explode(',', (string) ($CFG->showuseridentity ?? ''))), true)
+            && has_capability('moodle/site:viewuseridentity', $context, $readerid)
+            && (!$hidden || has_capability('moodle/course:viewhiddenuserfields', $context, $readerid));
+        if ($identity) {
+            return $value;
+        }
+        if ($field !== 'email' || $hidden) {
+            return '';
+        }
+        $maildisplay = (int) ($person->maildisplay ?? \core_user::MAILDISPLAY_HIDE);
+        if (
+            $maildisplay === \core_user::MAILDISPLAY_EVERYONE
+            || ($maildisplay === \core_user::MAILDISPLAY_COURSE_MEMBERS_ONLY && is_enrolled($context, $readerid, '', true))
+            || has_capability('moodle/course:useremail', $context, $readerid)
+        ) {
+            return $value;
+        }
+
+        return '';
     }
 
     /**
@@ -1689,16 +1756,23 @@ class rule {
      * @param array $students For triggers.
      */
     private function save_form_ac($data, &$arraytimer, $students) {
-        $id = $this->get_ac() ? $this->get_ac()->id : null;
+        // The form leaves the tree out for a user who may not write one ({@see self::availability_allowed()}): the
+        // stored tree is kept as it is, neither cleared nor rewritten.
+        if (!property_exists($data, editrule_form::FORM_JSON_AC)) {
+            return;
+        }
+        // A new rule or a clone has no row of its own yet; the clone's loaded tree is its source's row, which
+        // stays with the source.
+        $existing = $this->is_new() ? null : $this->get_ac();
         if (
             $subpluginac = notificationplugin::create_instance(
-                $id,
+                $existing ? $existing->id : null,
                 notificationplugin::TYPE_CONDITION,
                 ac::NAME,
                 $this->to_record()
             )
         ) {
-            $action = $this->get_ac() ? editrule_form::FORM_JSON_ACTION_UPDATE : editrule_form::FORM_JSON_ACTION_INSERT;
+            $action = $existing ? editrule_form::FORM_JSON_ACTION_UPDATE : editrule_form::FORM_JSON_ACTION_INSERT;
             $subpluginac->save($action, $data, notificationplugin::COMPLEMENTARY_CONDITION, $arraytimer, $students);
         }
     }
@@ -2648,9 +2722,14 @@ class rule {
         $username = $this->get_owner();
         $data = [];
         if ($coursename = get_course($this->get_default_context())) {
+            // Plain text: the string is escaped once where it is printed, in an attribute as in a card.
             $data = [
                 'username' => $username,
-                'coursename' => $coursename->shortname,
+                'coursename' => format_string(
+                    $coursename->shortname,
+                    true,
+                    ['context' => context_course::instance((int) $coursename->id), 'escape' => false]
+                ),
             ];
             return get_string('cardsharedby', 'local_notificationsagent', $data);
         }
@@ -2750,13 +2829,65 @@ class rule {
      * the course navigation through this predicate.
      *
      * @param \context $context The course context.
+     * @param int|null $userid The user; null for the current user.
      * @return bool
      */
-    public static function use_allowed(\context $context): bool {
+    public static function use_allowed(\context $context, ?int $userid = null): bool {
         if (!get_config('local_notificationsagent', 'disable_user_use')) {
             return true;
         }
-        return has_capability('local/notificationsagent:managecourserule', $context);
+        return has_capability('local/notificationsagent:managecourserule', $context, $userid);
+    }
+
+    /**
+     * Whether a user may give a rule an availability tree in a course, and have it evaluated.
+     *
+     * Core's availability editor lists every group, grade item, activity and profile field of the
+     * course to whoever opens it, and a tree evaluated for its owner answers for hidden grades and
+     * hidden profile fields; so only somebody who manages the course's rules may write one, and only
+     * while the site has availability on and the 'ac' condition is enabled. The rule form, the save,
+     * the restore and the condition's evaluation all ask this.
+     *
+     * @param \context_course $context The rule's course.
+     * @param int|null $userid The user; null for the current user.
+     * @return bool
+     */
+    public static function availability_allowed(\context_course $context, ?int $userid = null): bool {
+        global $CFG;
+
+        if (empty($CFG->enableavailability)) {
+            return false;
+        }
+        $enabled = \core_plugin_manager::instance()->get_enabled_plugins('notificationscondition') ?? [];
+        if (!isset($enabled[ac::NAME])) {
+            return false;
+        }
+
+        return has_capability('local/notificationsagent:managecourserule', $context, $userid);
+    }
+
+
+    /**
+     * Whether a rule's owner may still act in the course in the rule's name when the rule runs, not when it was saved.
+     *
+     * The account must be there (not deleted, suspended or set to "nologin"). A role held in the course outlives a
+     * suspended or ended enrolment, so an owner whose right comes only from the course must also be an active
+     * participant of it; one who holds it above the course (a category manager, the administrator) needs no
+     * enrolment. The conditions and the actions that run in the owner's name both ask this, so the two cannot
+     * drift apart.
+     *
+     * @param int $ownerid The rule's owner.
+     * @param \context_course $coursecontext The course the rule runs in.
+     * @param callable $holdsabove Receives the course's parent context, answers whether the owner holds the right there.
+     * @return bool
+     */
+    public static function owner_is_live_in_course(int $ownerid, \context_course $coursecontext, callable $holdsabove): bool {
+        $owner = $ownerid > 0 ? \core_user::get_user($ownerid, 'id, deleted, suspended, auth') : false;
+        if (!$owner || !empty($owner->deleted) || !empty($owner->suspended) || $owner->auth === 'nologin') {
+            return false;
+        }
+
+        return $holdsabove($coursecontext->get_parent_context()) || is_enrolled($coursecontext, $ownerid, '', true);
     }
 
     /**
@@ -2842,7 +2973,9 @@ class rule {
      * Refuses a user who may not create a rule or a template in a course.
      *
      * The plugin is open to them, they hold createrule in the course, and a template is created on
-     * the site course only (templates reach courses by assignment).
+     * the site course only (templates reach courses by assignment) by a user who manages the site's
+     * rules: a template assigned to a category runs in every course of it. A plain rule on the site
+     * course needs no more than createrule.
      *
      * @param \context $context The course context.
      * @param int $type self::RULE_TYPE or self::TEMPLATE_TYPE.
@@ -2857,7 +2990,14 @@ class rule {
         if (!has_capability('local/notificationsagent:createrule', $context)) {
             throw $refusal;
         }
-        if ($type !== self::RULE_TYPE && !($type === self::TEMPLATE_TYPE && (int) $context->instanceid === (int) SITEID)) {
+        if ($type === self::RULE_TYPE) {
+            return;
+        }
+        if (
+            $type !== self::TEMPLATE_TYPE
+            || (int) $context->instanceid !== (int) SITEID
+            || !has_capability('local/notificationsagent:managesiterule', $context)
+        ) {
             throw $refusal;
         }
     }
@@ -2993,8 +3133,10 @@ class rule {
      * The form lists only the subplugins the user's capabilities allow and only this rule's
      * elements; a forged post or an imported file can name anything, so the save asks again,
      * before anything is written: an element updated or deleted is a row of this rule with the same
-     * subplugin; a new one is an enabled subplugin; and each one written passes its subplugin's
-     * capability check and validation (the scopes of its pickers) in the rule's course.
+     * subplugin; one inserted or updated is of an enabled subplugin (a deletion may drop an element of a
+     * disabled one); and each one written passes its subplugin's capability check and validation (the
+     * scopes of its pickers, the activity the saving user sees) in the rule's course. An availability
+     * tree is written only by a user {@see self::availability_allowed()} admits.
      *
      * @param stdClass $data Form data, courseid set by the server.
      * @throws \moodle_exception invalidruleelement
@@ -3028,11 +3170,7 @@ class rule {
                 }
                 $pluginname = $entry['pluginname'];
                 $action = $entry['action'] ?? null;
-                if ($action === editrule_form::FORM_JSON_ACTION_INSERT) {
-                    if (!isset($enabled[$pluginname])) {
-                        throw $invalid;
-                    }
-                } else if (
+                if (
                     $action === editrule_form::FORM_JSON_ACTION_UPDATE
                     || $action === editrule_form::FORM_JSON_ACTION_DELETE
                 ) {
@@ -3042,7 +3180,10 @@ class rule {
                     if ($action === editrule_form::FORM_JSON_ACTION_DELETE) {
                         continue;
                     }
-                } else {
+                } else if ($action !== editrule_form::FORM_JSON_ACTION_INSERT) {
+                    throw $invalid;
+                }
+                if (!isset($enabled[$pluginname])) {
                     throw $invalid;
                 }
 
@@ -3057,8 +3198,8 @@ class rule {
             }
         }
 
-        // The availability tree has no capability of its own (core's editor builds it for everybody), but
-        // what it names must be items of the course, as the editor lists them.
+        // An empty tree is how the form clears the condition, so only a tree with something in it asks the right
+        // to write one; what it names must be items of the course, as the editor lists them.
         $availability = $data->{editrule_form::FORM_JSON_AC} ?? '';
         if ($availability !== '' && $availability !== null) {
             $plugin = is_string($availability)
@@ -3068,7 +3209,10 @@ class rule {
                 throw $invalid;
             }
             $plugin->convert_parameters($data);
-            if (!custominfo::is_empty($plugin->get_parameters()) && !self::element_valid($plugin, (int) $data->courseid)) {
+            if (
+                !custominfo::is_empty($plugin->get_parameters())
+                && (!self::availability_allowed($context) || !self::element_valid($plugin, (int) $data->courseid))
+            ) {
                 throw $invalid;
             }
         }
@@ -3080,15 +3224,19 @@ class rule {
      *
      * The backup file is not trusted: each condition, exception, availability and action row is an
      * element the restorer writes. It must be an enabled subplugin with a type and flag the form writes,
-     * pass its subplugin's capability check for the current user, who is the restorer (core runs an
-     * asynchronous restore as the user who started it), and pass its validation in the course, the scope
-     * of its picker included, once the restore has mapped its ids.
+     * pass its subplugin's capability check for the user deciding (the restorer: core runs an asynchronous
+     * restore or a course copy in the cron, as another user, so the restore names them), an availability
+     * tree only for a user {@see self::availability_allowed()} admits, parameters no form writes refused
+     * ({@see self::parameters_well_formed()}), and pass its validation in the course,
+     * the scope of its picker and the user's view of the activity included, once the restore has mapped its
+     * ids. A rule that fires more than once with no time between firings is left paused, as the form refuses it.
      *
      * @param int $courseid The course the rule was restored into.
-     * @return string self::RESTORE_REFUSED for an element the restorer may not write, self::RESTORE_UNRESOLVED
+     * @param int|null $userid The user deciding; null for the current user.
+     * @return string self::RESTORE_REFUSED for an element the user may not write, self::RESTORE_UNRESOLVED
      *     for one naming an item the course does not have, else self::RESTORE_ACCEPTED.
      */
-    public function restore_verdict(int $courseid): string {
+    public function restore_verdict(int $courseid, ?int $userid = null): string {
         global $DB;
 
         $context = context_course::instance($courseid);
@@ -3108,14 +3256,20 @@ class rule {
                 if (
                     !$plugin
                     || ($type === notificationplugin::TYPE_CONDITION && !in_array((int) $row->complementary, $flags, true))
-                    || (!$isac && (!isset($enabled[$row->pluginname]) || !$plugin->check_capability($context)))
+                    || (!$isac && (!isset($enabled[$row->pluginname]) || !$plugin->check_capability($context, $userid)))
+                    || ($isac && trim((string) $plugin->get_parameters()) !== ''
+                        && !self::availability_allowed($context, $userid))
+                    || !self::parameters_well_formed($plugin)
                 ) {
                     return self::RESTORE_REFUSED;
                 }
-                if (!self::element_valid($plugin, $courseid)) {
+                if (!self::element_valid($plugin, $courseid, $userid)) {
                     $verdict = self::RESTORE_UNRESOLVED;
                 }
             }
+        }
+        if ((int) $this->get_timesfired() > self::MINIMUM_EXECUTION && (int) $this->get_runtime() < self::MINIMUM_RUNTIME) {
+            $verdict = self::RESTORE_UNRESOLVED;
         }
 
         return $verdict;
@@ -3139,16 +3293,115 @@ class rule {
     }
 
     /**
+     * Whether every stored element of a rule has well-formed parameters ({@see self::parameters_well_formed()}).
+     *
+     * A restore asks it before anything loads the rule: loading a rule reads its elements' times into dates,
+     * which a parameter no form writes breaks.
+     *
+     * @param int $ruleid The rule id.
+     * @return bool
+     */
+    public static function stored_elements_well_formed(int $ruleid): bool {
+        global $DB;
+
+        $tables = [
+            notificationplugin::TYPE_CONDITION => 'notificationsagent_condition',
+            notificationplugin::TYPE_ACTION => 'notificationsagent_action',
+        ];
+        foreach ($tables as $type => $table) {
+            foreach ($DB->get_records($table, ['ruleid' => $ruleid], '', 'id, pluginname') as $row) {
+                $plugin = notificationplugin::create_instance($row->id, $type, $row->pluginname, $ruleid);
+                if (!$plugin || !self::parameters_well_formed($plugin)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether an element's stored parameters that reach SQL and time arithmetic are whole numbers.
+     *
+     * The time, the activity, and the days, hours and minutes of a period: the form and the import write
+     * numbers there, so anything else is a forged post or a hand-edited backup, refused before a subplugin
+     * reads it. Parameters that are not a JSON object or list are refused too: every subplugin writes one. A condition whose
+     * {@code cmid} column differs from the activity its parameters name is refused as well.
+     *
+     * @param notificationplugin $plugin The element, with the parameters to write.
+     * @return bool
+     */
+    private static function parameters_well_formed(notificationplugin $plugin): bool {
+        $stored = (string) ($plugin->get_parameters() ?? '');
+        if ($stored === '') {
+            return true;
+        }
+        $parameters = json_decode($stored, true);
+        if (!is_array($parameters)) {
+            return false;
+        }
+        $numeric = [
+            notificationplugin::UI_TIME,
+            notificationplugin::UI_ACTIVITY,
+            notificationplugin::UI_DAYS,
+            notificationplugin::UI_HOURS,
+            notificationplugin::UI_MINUTES,
+        ];
+        foreach ($numeric as $key) {
+            if (!array_key_exists($key, $parameters)) {
+                continue;
+            }
+            $value = $parameters[$key];
+            $integer = is_int($value)
+                || (is_float($value) && is_finite($value) && floor($value) === $value)
+                || (is_string($value) && preg_match('/^-?\d+$/', $value) === 1);
+            if (!$integer) {
+                return false;
+            }
+        }
+
+        // The observers of a deleted group or event find a condition by its column, and decide whether it is
+        // broken from its parameters: the two name the same item in every save and every remap of a restore.
+        if (
+            $plugin instanceof notificationconditionplugin
+            && $plugin->get_cmid() !== null
+            && array_key_exists(notificationplugin::UI_ACTIVITY, $parameters)
+            && (int) $plugin->get_cmid() !== (int) $parameters[notificationplugin::UI_ACTIVITY]
+        ) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * Whether an element passes its subplugin's validation in a course, the scope of its picker included.
+     *
+     * The activity the validation checked must be one the user writing the element sees in the course, as
+     * the picker lists them; the cron and the observers validate without a user and skip that. (A save's
+     * parameters are numbers by construction; stored ones are checked first by {@see self::restore_verdict()}.)
      *
      * @param notificationplugin $plugin The element, with the parameters to write.
      * @param int $courseid The rule's course.
+     * @param int|null $userid The user writing the element; null for the current user.
      * @return bool
      */
-    private static function element_valid(notificationplugin $plugin, int $courseid): bool {
+    private static function element_valid(notificationplugin $plugin, int $courseid, ?int $userid = null): bool {
         $errors = [];
         $result = $plugin->validation($courseid, $errors);
+        if ($result === false || !empty($errors)) {
+            return false;
+        }
 
-        return $result !== false && empty($errors);
+        $cmid = $plugin->get_validated_cmid();
+        if ($cmid !== null && $courseid !== (int) SITEID) {
+            $modinfo = get_fast_modinfo($courseid, $userid ?? 0);
+            $cm = $modinfo->cms[$cmid] ?? null;
+            if (!$cm || !$cm->uservisible) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

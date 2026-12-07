@@ -455,10 +455,14 @@ final class itemgraded_test extends \advanced_testcase {
     }
 
     /**
-     * The activity picker skips a grade item whose module is gone and still lists the course's other activities.
+     * The activity picker skips a grade item whose module is gone and still lists the course's other activities:
+     * every listed value is a course module of the course, and the orphan item is not listed under any value.
      */
     public function test_getui_skips_a_grade_item_without_its_module(): void {
         global $DB;
+
+        // The picker lists what its viewer may see.
+        $this->setAdminUser();
 
         $courseid = self::$coursetest->id;
         $form = new editrule_form(new \moodle_url('/'), [
@@ -487,6 +491,8 @@ final class itemgraded_test extends \advanced_testcase {
         $this->assertContains((int) $kept->cmid, $listed);
         $this->assertNotContains((int) $orphan->cmid, $listed);
         $this->assertNotContains(0, $listed);
+        $this->assertSame([], array_values(array_diff($listed, array_keys(get_fast_modinfo($courseid)->cms))));
+        $this->assertNotContains(format_string($orphan->name), array_column($options, 'text'));
     }
 
     /**

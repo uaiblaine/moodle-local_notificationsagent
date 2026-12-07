@@ -37,6 +37,7 @@ namespace notificationscondition_ac\task;
 use core\task\scheduled_task;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationsagent;
+use local_notificationsagent\rule;
 use notificationscondition_ac\ac;
 
 /**
@@ -62,6 +63,8 @@ class ac_crontask extends scheduled_task {
             $courses = $condition->courses;
             $subplugin = new ac($condition->ruleid, $condition->id);
             $context = new evaluationcontext();
+            // The tree is evaluated only for a rule whose owner may still use availability.
+            $context->set_rule(rule::create_instance((int) $condition->ruleid));
             $context->set_params($subplugin->get_parameters());
             $context->set_complementary($subplugin->get_iscomplementary());
             $context->set_timeaccess($this->get_timestarted());

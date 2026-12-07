@@ -35,7 +35,6 @@
 namespace local_notificationsagent\form;
 
 use local_notificationsagent\plugininfo\notificationsbaseinfo;
-use local_notificationsagent\plugininfo\notificationscondition;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
@@ -408,11 +407,31 @@ class editrule_form extends \moodleform {
         $json = $mform->getElementValue($name);
         if (!empty($json)) {
             $json = json_decode($json, true);
+            if (!is_array($json)) {
+                return;
+            }
+            $dropped = false;
             foreach ($json as $key => $value) {
                 // Load all plugins to insert or update.
-                if ($value["action"] == self::FORM_JSON_ACTION_INSERT || $value["action"] == self::FORM_JSON_ACTION_UPDATE) {
-                    content::get_plugin_ui($key, $this->rule, $mform, $this->_customdata["courseid"], $value["pluginname"], $type);
+                $action = is_array($value) ? ($value["action"] ?? null) : null;
+                if ($action == self::FORM_JSON_ACTION_INSERT || $action == self::FORM_JSON_ACTION_UPDATE) {
+                    $rendered = content::get_plugin_ui(
+                        $key,
+                        $this->rule,
+                        $mform,
+                        $this->_customdata["courseid"],
+                        $value["pluginname"] ?? null,
+                        $type
+                    );
+                    if (!$rendered) {
+                        // An element the user may not edit is left out of the post too, so the save keeps it as it is.
+                        unset($json[$key]);
+                        $dropped = true;
+                    }
                 }
+            }
+            if ($dropped) {
+                $mform->getElement($name)->setValue(json_encode($json));
             }
         }
     }
@@ -591,14 +610,13 @@ class editrule_form extends \moodleform {
      * Sets the availability of tab content based on the global configuration and course context.
      */
     private function settabcontentavailability() {
-        global $CFG, $COURSE;
+        global $COURSE;
 
         $mform = $this->_form; // Don't forget the underscore!
 
         if (
-            !empty($CFG->enableavailability)
-            && class_exists(\notificationscondition_ac\ac::class)
-            && notificationscondition::is_plugin_enabled('ac')
+            class_exists(\notificationscondition_ac\ac::class)
+            && rule::availability_allowed(\context_course::instance((int) $this->_customdata['courseid']))
         ) {
             $cm = null;
             $title = \html_writer::start_tag('h5');

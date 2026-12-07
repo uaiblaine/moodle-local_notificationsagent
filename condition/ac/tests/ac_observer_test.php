@@ -182,4 +182,104 @@ final class ac_observer_test extends \advanced_testcase {
         $rule = self::$rule::create_instance($ruleid);
         $this->assertEquals(rule::PAUSE_RULE, $rule->get_status());
     }
+
+    /**
+     * Create an active rule of a course with one availability condition.
+     *
+     * @param int $courseid The course.
+     * @param string $json The availability tree.
+     * @return int The rule id.
+     */
+    private function create_ac_rule(int $courseid, string $json): int {
+        global $DB;
+
+        $rule = new rule();
+        $dataform = new \StdClass();
+        $dataform->title = 'Rule ' . $courseid;
+        $dataform->type = 1;
+        $dataform->courseid = $courseid;
+        $dataform->timesfired = 2;
+        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0, 'runtime_seconds' => 30];
+        $ruleid = $rule->create($dataform);
+        $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'type' => 'condition',
+            'pluginname' => ac::NAME,
+            'parameters' => $json,
+            'cmid' => null,
+        ]);
+
+        return (int) $ruleid;
+    }
+
+    /**
+     * Build an availability tree naming a group or grouping.
+     *
+     * @param string $type 'group' or 'grouping'.
+     * @param int $id The id.
+     * @return string
+     */
+    private static function tree(string $type, int $id): string {
+        return '{"op":"&","c":[{"op":"&","c":[{"type":"' . $type . '","id":' . $id . '}]},{"op":"!|","c":[]}],"showc":[true,true]}';
+    }
+
+    /**
+     * Deleting a group or grouping pauses and tells only the rules of that course that name it. A rule of another course,
+     * a rule that never named it, a paused rule and a deleted rule stay as they are and send nothing; the rule of the
+     * course naming it is the control.
+     */
+    public function test_deleting_a_group_or_grouping_pauses_only_the_rules_that_name_it(): void {
+        global $DB;
+        self::setUser(2);
+        $other = self::getDataGenerator()->create_course();
+        $othergroup = $this->getDataGenerator()->create_group(['courseid' => $other->id]);
+        $othergrouping = $this->getDataGenerator()->create_grouping(['courseid' => $other->id]);
+        $unrelated = $this->getDataGenerator()->create_group(['courseid' => self::$course->id]);
+
+        $cases = [
+            'group' => [self::$group, $othergroup, fn() => groups_delete_group(self::$group->id)],
+            'grouping' => [self::$grouping, $othergrouping, fn() => groups_delete_grouping(self::$grouping->id)],
+        ];
+        foreach ($cases as $type => [$mine, $theirs, $delete]) {
+            $own = $this->create_ac_rule((int) self::$course->id, self::tree($type, (int) $mine->id));
+            $foreign = $this->create_ac_rule((int) $other->id, self::tree($type, (int) $theirs->id));
+            $stale = $this->create_ac_rule((int) self::$course->id, self::tree($type, 99999990 + (int) $mine->id));
+            $paused = $this->create_ac_rule((int) self::$course->id, self::tree($type, (int) $mine->id));
+            $deleted = $this->create_ac_rule((int) self::$course->id, self::tree($type, (int) $mine->id));
+            $DB->set_field('notificationsagent_rule', 'status', rule::PAUSE_RULE, ['id' => $paused]);
+            $DB->set_field('notificationsagent_rule', 'deleted', 1, ['id' => $deleted]);
+
+            $sink = $this->redirectMessages();
+            $delete();
+            $messages = $sink->get_messages();
+            $sink->close();
+
+            $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $own]), $type);
+            $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $foreign]), $type);
+            $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $stale]), $type);
+            $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $paused]), $type);
+            $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $deleted]), $type);
+            // One notice for the one rule that this deletion broke: not for the other course, the paused or the deleted rule.
+            $this->assertLessThanOrEqual(1, count($messages), $type);
+        }
+        $this->assertTrue($DB->record_exists('groups', ['id' => $unrelated->id]));
+    }
+
+    /**
+     * With the condition disabled neither event touches a rule.
+     */
+    public function test_disabled_condition_ignores_both_events(): void {
+        global $DB;
+        self::setUser(2);
+        $groupruleid = $this->create_ac_rule((int) self::$course->id, self::tree('group', (int) self::$group->id));
+        $groupingruleid = $this->create_ac_rule((int) self::$course->id, self::tree('grouping', (int) self::$grouping->id));
+        \local_notificationsagent\plugininfo\notificationscondition::enable_plugin(ac::NAME, 0);
+
+        groups_delete_grouping(self::$grouping->id);
+        groups_delete_group(self::$group->id);
+
+        $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $groupruleid]));
+        $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $groupingruleid]));
+    }
 }

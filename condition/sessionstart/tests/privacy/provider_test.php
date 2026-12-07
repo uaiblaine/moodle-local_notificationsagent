@@ -48,7 +48,7 @@ use PHPUnit\Framework\Attributes\Group;
  */
 #[CoversClass(\notificationscondition_sessionstart\privacy\provider::class)]
 #[Group('notificationsagent')]
-final class provider_test extends \advanced_testcase {
+final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * @var \stdClass
      */
@@ -200,5 +200,33 @@ final class provider_test extends \advanced_testcase {
         provider::delete_data_for_users($approveduserlist);
         $this->assertFalse($DB->record_exists('notificationsagent_crseview', ['userid' => self::$user->id]));
         $this->assertTrue($DB->record_exists('notificationsagent_crseview', ['userid' => $user2->id]));
+    }
+
+    /**
+     * A context of another level whose instance id equals a course id owns none of that course's rows: the user
+     * data of the course context goes (control), the lookalike context leaves them.
+     */
+    public function test_per_user_methods_ignore_contexts_that_are_not_courses(): void {
+        global $DB;
+        $lookalike = \context_user::instance(self::getDataGenerator()->create_user()->id);
+        $DB->set_field('context', 'instanceid', self::$course->id, ['id' => $lookalike->id]);
+        \context_helper::reset_caches();
+
+        $approved = new approved_contextlist(self::$user, 'notificationscondition_sessionstart', [$lookalike->id]);
+        provider::delete_data_for_user($approved);
+        $rowsof = ['userid' => self::$user->id, 'courseid' => self::$course->id];
+        $this->assertTrue($DB->record_exists('notificationsagent_crseview', $rowsof));
+
+        $writerdata = \core_privacy\local\request\writer::with_context(\context::instance_by_id($lookalike->id));
+        provider::export_user_data($approved);
+        $this->assertFalse($writerdata->has_any_data());
+
+        $course = new approved_contextlist(
+            self::$user,
+            'notificationscondition_sessionstart',
+            [\context_course::instance(self::$course->id)->id]
+        );
+        provider::delete_data_for_user($course);
+        $this->assertFalse($DB->record_exists('notificationsagent_crseview', $rowsof));
     }
 }

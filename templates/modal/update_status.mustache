@@ -47,7 +47,7 @@
     {}
 
 }}
-<div id="update-status-rule-modal-{{{ rule.id }}}" class="d-flex align-items-center">
+<div id="update-status-rule-modal-{{ rule.id }}" class="d-flex align-items-center">
     {{^rule.status}}
         {{#str}}status_pausecontent, local_notificationsagent, {"title": "{{rule.title}}"}{{/str}}
     {{/rule.status}}

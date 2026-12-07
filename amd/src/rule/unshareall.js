@@ -76,11 +76,13 @@ const showModal = async(unshareAllItem) => {
         ruleObj.name = await getString('unsharealltitle', 'local_notificationsagent', ruleObj);
 
         const modal = await SaveCancelModal.create({
-            title: ruleObj.name,
+            title: '',
             body: await Templates.render('local_notificationsagent/modal/unshareall', {
                 rule: ruleObj,
             }),
         });
+        // The rule's title is user text: it is set as text, never parsed as the HTML a modal title takes.
+        modal.getTitle().text(ruleObj.name);
         await modal.setSaveButtonText(await getString('editrule_unshareallrule', 'local_notificationsagent'));
 
         modal.getRoot().on(ModalEvents.save, function() {

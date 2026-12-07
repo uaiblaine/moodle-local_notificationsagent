@@ -262,9 +262,9 @@ class evaluationcontext {
     /**
      * Get the rule instance.
      *
-     * @return rule
+     * @return rule|null Null until a rule is set.
      */
-    public function get_rule(): object {
+    public function get_rule(): ?rule {
         return $this->rule;
     }
 

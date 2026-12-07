@@ -38,7 +38,6 @@ use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use notificationscondition_calendareventto\calendareventto;
-use local_notificationsagent\helper\helper;
 
 /**
  * Observer for calendareventto condition
@@ -86,27 +85,18 @@ class notificationscondition_calendareventto_observer {
      * @param calendar_event_deleted $event The course module event object
      */
     public static function calendar_event_deleted(calendar_event_deleted $event) {
-        global $DB;
+        $objectid = (int) $event->objectid;
+        $courseid = (int) $event->courseid;
 
-        $cmid = $event->objectid;
-
-        // Get rules with conditions with cmid.
-        $sql = 'SELECT mnc.id, mnc.ruleid AS ruleid, mnc.pluginname
-                  FROM {notificationsagent_condition} mnc
-                 WHERE mnc.pluginname = :name
-                   AND mnc.cmid = :cmid';
-
-        $dataobj = $DB->get_records_sql($sql, [
-                'name' => calendareventto::NAME,
-                'cmid' => $cmid,
-        ]);
-
-        foreach ($dataobj as $data) {
+        $broken = [];
+        foreach (broken_rule::conditions_naming(calendareventto::NAME, $courseid, $objectid) as $data) {
+            if (isset($broken[$data->ruleid])) {
+                continue;
+            }
             $subplugin = new calendareventto($data->ruleid, $data->id);
-            $result = $subplugin->validation($event->courseid);
-            if (!$result) {
-                broken_rule::pause((int) $data->ruleid);
-                helper::broken_rule_notify($event->courseid, $data->ruleid);
+            if (!$subplugin->validation($courseid)) {
+                $broken[$data->ruleid] = true;
+                broken_rule::pause_and_notify((int) $data->ruleid, $courseid);
             }
         }
     }

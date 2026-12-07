@@ -42,6 +42,11 @@ $subtype = required_param('subtype', PARAM_PLUGIN);
 $action = optional_param('action', null, PARAM_PLUGIN);
 $plugin = optional_param('plugin', null, PARAM_PLUGIN);
 
+// The manager flips the enabled state of whatever plugin of the subtype it is given: only the two own subtypes qualify.
+if (!in_array($subtype, ['notificationscondition', 'notificationsaction'], true)) {
+    throw new \moodle_exception('invalidparameter', 'debug');
+}
+
 if (!empty($plugin)) {
     require_sesskey();
 }

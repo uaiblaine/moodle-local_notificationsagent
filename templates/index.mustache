@@ -50,19 +50,19 @@
 
 <div class="d-flex mb-4">
     {{#capabilities.import}}
-        <button type="button" class="btn btn-outline-primary importtemplate d-block me-3" data-courseid={{{ courseid }}}>{{#str}}import, local_notificationsagent{{/str}}</button>
+        <button type="button" class="btn btn-outline-primary importtemplate d-block me-3" data-courseid="{{ courseid }}">{{#str}}import, local_notificationsagent{{/str}}</button>
     {{/capabilities.import}}
     {{#capabilities.create}}
         {{^ iscontextsite}}
-            <a href="{{{url.addrule}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_clonerule, local_notificationsagent{{/str}}</a>
+            <a href="{{ url.addrule }}" class="btn btn-outline-primary me-3">{{#str}}editrule_clonerule, local_notificationsagent{{/str}}</a>
         {{/ iscontextsite}}
         {{# iscontextsite}}
-            <a href="{{{url.newrule}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_newrule, local_notificationsagent{{/str}}</a>
-            <a href="{{{url.addtemplate}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_newtemplate, local_notificationsagent{{/str}}</a>
+            <a href="{{ url.newrule }}" class="btn btn-outline-primary me-3">{{#str}}editrule_newrule, local_notificationsagent{{/str}}</a>
+            <a href="{{ url.addtemplate }}" class="btn btn-outline-primary me-3">{{#str}}editrule_newtemplate, local_notificationsagent{{/str}}</a>
         {{/ iscontextsite}}
     {{/capabilities.create}}
     {{#capabilities.report}}
-        <a href="{{{url.reporturl}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_reports, local_notificationsagent{{/str}}</a>
+        <a href="{{ url.reporturl }}" class="btn btn-outline-primary me-3">{{#str}}editrule_reports, local_notificationsagent{{/str}}</a>
     {{/capabilities.report}}
     <div class="d-flex flex-wrap ms-auto align-items-end">
         <button type="button" id="applyordergroupbtn" class="btn btn-outline-primary me-2">
@@ -85,10 +85,10 @@
 
 <div class="d-flex flex-wrap">
     {{#rulecontent}}
-        <div id="card-{{{ id }}}" class="card card-{{{ type }}}{{^ forced}} card-required{{/ forced}}" data-type="{{{ type }}}" data-forced="{{{ forced }}}">
+        <div id="card-{{ id }}" class="card card-{{ type }}{{^ forced}} card-required{{/ forced}}" data-type="{{ type }}" data-forced="{{ forced }}">
             <div class="card-header bg-transparent mx-3 px-0">
                 <div class="d-flex justify-content-between">
-                    <span class="badge badge-type badge-{{{ type }}}{{^ shared}} shared{{/ shared}}">{{{ type_lang }}}</span>
+                    <span class="badge badge-type badge-{{ type }}{{^ shared}} shared{{/ shared}}">{{ type_lang }}</span>
                     {{#isrule}}
                         <div class="d-flex">
                             {{# canshare}}
@@ -96,7 +96,7 @@
                                     <span class="badge badge-shared"><i class="fa fa-star me-2"></i><span>{{#str}}editrule_sharedallrule, local_notificationsagent{{/str}}</span></span>
                                 {{/ isallshared}}
                             {{/ canshare}}
-                            <span class="badge badge-status{{^ forced }} badge-required{{/ forced}}{{# forced }} badge-{{^ validation }}broken{{/ validation }} badge-{{# status }}paused{{/ status }}{{^ status }}active{{/ status }}{{/forced}}"><i class="fa fa-circle me-2"></i><span>{{{ status_lang }}}</span></span>
+                            <span class="badge badge-status{{^ forced }} badge-required{{/ forced}}{{# forced }} badge-{{^ validation }}broken{{/ validation }} badge-{{# status }}paused{{/ status }}{{^ status }}active{{/ status }}{{/forced}}"><i class="fa fa-circle me-2"></i><span>{{ status_lang }}</span></span>
                         </div>
                     {{/isrule}}
                 </div>
@@ -153,7 +153,7 @@
                     {{#capabilities.resume}}
                         {{#isrule}}
                             {{#validation}}
-                                <a{{^ iscontextsite}}{{^ forced }} class="disabled"{{/ forced}}{{/ iscontextsite}} id="status-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-status="{{{ status }}}" href="#">
+                                <a{{^ iscontextsite}}{{^ forced }} class="disabled"{{/ forced}}{{/ iscontextsite}} id="status-rule-{{ id }}" data-ruleid="{{ id }}" data-status="{{ status }}" href="#">
                                     {{^status}}
                                         <i class="fa fa-pause me-2"></i>{{#str}}editrule_pauserule, local_notificationsagent{{/str}}
                                     {{/status}}
@@ -166,36 +166,36 @@
                     {{/capabilities.resume}}
                     {{#capabilities.edit}}
                         {{# iscontextsite}}
-                            <a href="{{{editurl}}}"><i class="fa fa-pencil me-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
+                            <a href="{{ editurl }}"><i class="fa fa-pencil me-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
                         {{/ iscontextsite}}
                         {{^ iscontextsite}}
                             {{# isrule}}
-                                <a{{# forced}} href="{{{editurl}}}"{{/ forced}}{{^ forced }} class="disabled"{{/ forced}}><i class="fa fa-pencil me-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
+                                <a{{# forced}} href="{{ editurl }}"{{/ forced}}{{^ forced }} class="disabled"{{/ forced}}><i class="fa fa-pencil me-2"></i>{{#str}}editrule_editrule, local_notificationsagent{{/str}}</a>
                             {{/ isrule}}
                         {{/ iscontextsite}}
                     {{/capabilities.edit}}
                     {{#capabilities.report}}
                         {{# isrule}}
                             {{#validation}}
-                                <a href="{{{reporturl}}}"><i class="fa fa-file me-2"></i>{{#str}}editrule_reportrule, local_notificationsagent{{/str}}</a>
+                                <a href="{{ reporturl }}"><i class="fa fa-file me-2"></i>{{#str}}editrule_reportrule, local_notificationsagent{{/str}}</a>
                             {{/validation}}
                         {{/ isrule}}
                     {{/capabilities.report}}
                     {{#capabilities.export}}
                         {{# iscontextsite}}
-                            <a href="{{{exporturl}}}"><i class="fa fa-download me-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
+                            <a href="{{ exporturl }}"><i class="fa fa-download me-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
                         {{/ iscontextsite}}
                         {{^ iscontextsite}}
                             {{# isrule}}
                                 {{#validation}}
-                                    <a href="{{{exporturl}}}"><i class="fa fa-download me-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
+                                    <a href="{{ exporturl }}"><i class="fa fa-download me-2"></i>{{#str}}export, local_notificationsagent{{/str}}</a>
                                 {{/validation}}
                             {{/ isrule}}
                         {{/ iscontextsite}}
                     {{/capabilities.export}}
                     {{#capabilities.assign}}
                         {{# iscontextsite}}
-                            <a data-bs-toggle="modal" data-idtemplate="{{{ id }}}" data-bs-target="#assignTemplateModal" href="#"><i class="fa fa-graduation-cap me-1"></i>{{#str}}assign, local_notificationsagent{{/str}}</a>
+                            <a data-bs-toggle="modal" data-idtemplate="{{ id }}" data-bs-target="#assignTemplateModal" href="#"><i class="fa fa-graduation-cap me-1"></i>{{#str}}assign, local_notificationsagent{{/str}}</a>
                         {{/ iscontextsite}}
                     {{/capabilities.assign}}
                     {{#capabilities.share}}
@@ -204,7 +204,7 @@
                                 {{#validation}}
                                     {{# canshare}}
                                         {{# isallshared}}
-                                            <a {{^ forced }} class="disabled"{{/ forced}} id="share-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-shared="{{{ shared }}}" href="#">
+                                            <a {{^ forced }} class="disabled"{{/ forced}} id="share-rule-{{ id }}" data-ruleid="{{ id }}" data-shared="{{ shared }}" href="#">
                                                 {{^ shared}}
                                                     <i class="fa fa-chain-broken me-2"></i>{{#str}}editrule_unsharerule, local_notificationsagent{{/str}}
                                                 {{/ shared}}
@@ -220,7 +220,7 @@
                         {{# iscontextsite}}
                             {{# isrule}}
                                 {{^ shared}}
-                                    <a id="share-all-rule-{{{ id }}}" data-ruleid="{{{ id }}}" href="#">
+                                    <a id="share-all-rule-{{ id }}" data-ruleid="{{ id }}" href="#">
                                         <i class="fa fa-share-alt me-2"></i>{{#str}}editrule_shareallrule, local_notificationsagent{{/str}}
                                     </a>
                                 {{/ shared}}
@@ -232,25 +232,25 @@
                             {{# iscontextsite}}
                                 {{# isrule}}
                                     {{# shared}}
-                                        <a id="delete-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                        <a id="delete-rule-{{ id }}" data-ruleid="{{ id }}" data-type="{{ type_lang }}" href="#">
                                             <i class="fa fa-trash me-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
                                         </a>
                                     {{/ shared}}
                                     {{^ shared}}
-                                        <a id="unshare-all-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                        <a id="unshare-all-rule-{{ id }}" data-ruleid="{{ id }}" data-type="{{ type_lang }}" href="#">
                                             <i class="fa fa-chain-broken me-2"></i>{{#str}}editrule_unshareallrule, local_notificationsagent{{/str}}
                                         </a>
                                     {{/ shared}}
                                 {{/ isrule}}
                                 {{^ isrule}}
-                                    <a id="delete-rule-{{{ id }}}" data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                    <a id="delete-rule-{{ id }}" data-ruleid="{{ id }}" data-type="{{ type_lang }}" href="#">
                                         <i class="fa fa-trash me-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
                                     </a>
                                 {{/ isrule}}
                             {{/ iscontextsite}}
                             {{^ iscontextsite}}
                                 {{# isrule}}
-                                    <a id="delete-rule-{{{ id }}}" {{^ forced }} class="disabled"{{/ forced}} data-ruleid="{{{ id }}}" data-type="{{{ type_lang }}}" href="#">
+                                    <a id="delete-rule-{{ id }}" {{^ forced }} class="disabled"{{/ forced}} data-ruleid="{{ id }}" data-type="{{ type_lang }}" href="#">
                                         <i class="fa fa-trash me-2"></i>{{#str}}editrule_deleterule, local_notificationsagent{{/str}}
                                     </a>
                                 {{/ isrule}}
@@ -259,7 +259,7 @@
                     {{/capabilities.delete}}
                     {{^ iscontextsite}}
                         {{^ isrule}}
-                            <a href="{{{editurl}}}" class="btn btn-outline-primary">{{#str}}editrule_usetemplate, local_notificationsagent{{/str}}</a>
+                            <a href="{{ editurl }}" class="btn btn-outline-primary">{{#str}}editrule_usetemplate, local_notificationsagent{{/str}}</a>
                         {{/ isrule}}
                     {{/ iscontextsite}}
                 </div>
@@ -268,6 +268,7 @@
     {{/rulecontent}}
 </div>
 
+{{#iscontextsite}}
 <div class="modal fade" id="assignTemplateModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
@@ -282,10 +283,8 @@
                 </div>
                 <hr/>
                 {{{ output_categoriescourses }}}
-                {{{ capabilities.force }}}
                     <div id="forced-content" class="mt-3">
                     </div>
-                {{{ capabilities.force }}}
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light mb-1 me-4" data-bs-dismiss="modal">{{#str}}assigncancel, local_notificationsagent{{/str}}</button>
@@ -294,5 +293,4 @@
         </div>
     </div>
 </div>
-
-
+{{/iscontextsite}}

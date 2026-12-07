@@ -85,6 +85,51 @@ Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.
 - The rule form's spacing classes are Bootstrap 5 (`me-*`), which 5.3's Behat deprecation check
   requires.
 
+Security, from the external audit of 2026-12-07 (`docs/security-audit-2026-12-07.md`, SEC-01 to
+SEC-14):
+
+- SEC-01: the "forum no reply", "activity last send" and "activity modified" conditions pass their
+  times to SQL as integer parameters, and a restore drops a condition whose parameters are not
+  well formed, so a crafted backup can no longer reach the cron's SQL.
+- SEC-02, SEC-03: the rule list escapes every value it prints, inside attributes too, and the
+  course short name; the delete, share and status dialogs set their titles as text; an import no
+  longer decodes entities after cleaning.
+- SEC-04: cloning a rule inserts its own availability row; a subplugin row of another rule can no
+  longer be updated or deleted through a save.
+- SEC-05: the rule report answers only in the system or a course context and fails closed
+  elsewhere, whatever context the client posts.
+- SEC-06: the availability condition, its editor and its evaluation are for holders of
+  `managecourserule` only, need the subplugin and `enableavailability` on, and check its groups
+  and groupings against the course; malformed availability JSON is refused.
+- SEC-07: the calendar conditions list and accept only course events of the rule's course.
+- SEC-08: deleting a group or a grouping pauses only rules of that course whose availability
+  condition names the deleted object.
+- SEC-09: an action runs only while its owner is not suspended or deleted and, when it reaches
+  somebody other than the evaluated user, holds `managecourserule`; group actions need
+  `moodle/course:managegroups`, the private reply needs the forum's reply capabilities and its
+  group, the forum post needs `accessallgroups` in a forum with groups, and messages ask
+  `can_send_message()`. The recipient picker shows only the identity fields the viewer may see.
+- SEC-10: a subplugin's form fragment is served only when the subplugin is enabled and the user
+  holds its capability; the activity, forum, grade item and group pickers, and the checks of a
+  save, offer only what the user can see.
+- SEC-11: assigning contexts keeps a course rule in its course and de-duplicates them; a template
+  needs `managesiterule`, also through "share with all"; editing an element of a disabled
+  subplugin is refused; a restore caps the firing counts, pauses a rule without a runtime, asks
+  `createrule` and decides as the user running the restore.
+- SEC-12: the `startdate` setting accepts only existing tables and fields named as identifiers.
+- SEC-13: the category and course tree of the assignment dialog is built only on the site view.
+- SEC-14: students are active enrolments, not role id 5; capabilities declare their risks;
+  identity placeholders are empty in forum posts, the report and messages to readers who may not
+  see them; privacy providers skip non-course contexts; the subplugin manager takes only the two
+  subplugin types; the import checks the upload; the report link needs `viewassistantreport`.
+- From the review of those fixes:
+  - Deleting an activity, a calendar event or a group pauses only the rules of that course whose
+    conditions name it, and mails only their owners. A restore refuses a condition whose stored
+    id differs from the one in its parameters.
+  - Assigning a rule's contexts runs under a lock per rule, and a concurrent change is refused.
+  - The availability condition asks the same owner checks as the actions: a `nologin` owner, or
+    one whose course enrolment is no longer active, no longer runs it.
+
 Other:
 
 - The subplugins' tests run in CI (`phpunit.xml`), and the gates are clean on Moodle 5.3.

@@ -50,16 +50,16 @@
 
 <div class="d-flex mb-4">
     {{#capabilities.create}}
-        <a href="{{{url.addrule}}}" class="btn btn-outline-primary me-3">{{#str}}editrule_newrule, local_notificationsagent{{/str}}</a>
+        <a href="{{ url.addrule }}" class="btn btn-outline-primary me-3">{{#str}}editrule_newrule, local_notificationsagent{{/str}}</a>
     {{/capabilities.create}}
 </div>
 
 <div class="d-flex flex-wrap">
     {{#rulecontent}}
-        <div id="card-{{{ id }}}" class="card card-{{{ type }}}{{^ forced}} card-required{{/ forced}}" data-type="{{{ type }}}" data-forced="{{{ forced }}}">
+        <div id="card-{{ id }}" class="card card-{{ type }}{{^ forced}} card-required{{/ forced}}" data-type="{{ type }}" data-forced="{{ forced }}">
             <div class="card-header bg-transparent mx-3 px-0">
                 <div class="d-flex justify-content-between">
-                    <span class="badge badge-type badge-{{{ type }}}">{{{ type_lang }}}</span>
+                    <span class="badge badge-type badge-{{ type }}">{{ type_lang }}</span>
                     {{#isrule}}
                         <div class="d-flex">
                             {{# canshare}}
@@ -67,7 +67,7 @@
                                     <span class="badge badge-shared"><i class="fa fa-star me-2"></i><span>{{#str}}editrule_sharedallrule, local_notificationsagent{{/str}}</span></span>
                                 {{/ isallshared}}
                             {{/ canshare}}
-                            <span class="badge badge-status{{^ forced }} badge-required{{/ forced}}{{# forced }} badge-{{# status }}paused{{/ status }}{{^ status }}active{{/ status }}{{/forced}}"><i class="fa fa-circle me-2"></i><span>{{{ status_lang }}}</span></span>
+                            <span class="badge badge-status{{^ forced }} badge-required{{/ forced}}{{# forced }} badge-{{# status }}paused{{/ status }}{{^ status }}active{{/ status }}{{/forced}}"><i class="fa fa-circle me-2"></i><span>{{ status_lang }}</span></span>
                         </div>
                     {{/isrule}}
                 </div>
@@ -122,7 +122,7 @@
             <div class="card-footer bg-transparent">
                 <div class="card-assignment d-flex justify-content-between align-items-center">
                     {{#capabilities.create}}
-                        <a href="{{{editurl}}}">{{#str}}editrule_usetemplate, local_notificationsagent{{/str}}</a>
+                        <a href="{{ editurl }}">{{#str}}editrule_usetemplate, local_notificationsagent{{/str}}</a>
                     {{/capabilities.create}}
                 </div>
             </div>

@@ -98,11 +98,13 @@ const showModal = async(updateStatusItem) => {
             await getString('statusactivate', 'local_notificationsagent');
 
         const modal = await SaveCancelModal.create({
-            title: ruleObj.name,
+            title: '',
             body: await Templates.render('local_notificationsagent/modal/update_status', {
                 rule: ruleObj,
             }),
         });
+        // The rule's title is user text: it is set as text, never parsed as the HTML a modal title takes.
+        modal.getTitle().text(ruleObj.name);
         await modal.setSaveButtonText(updateStatusBtnText);
 
         modal.getRoot().on(ModalEvents.save, function() {

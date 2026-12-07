@@ -127,7 +127,11 @@ class custominfo extends info {
 
         $result = [];
 
-        $getavailabilitytree = $this->get_availability_tree();
+        try {
+            $getavailabilitytree = $this->get_availability_tree();
+        } catch (moodle_exception $e) {
+            return [];
+        }
         $children = $getavailabilitytree->get_all_children('core_availability\tree');
         if (!empty($children[$complementary])) {
             $conditions = $children[$complementary]->get_all_children('core_availability\condition');
@@ -173,9 +177,13 @@ class custominfo extends info {
             return true;
         }
 
-        // Conditions.
+        // Conditions. A tree core cannot build is an invalid tree, never an exception out of the caller.
         customtree::$customchildren = []; // Empty.
-        $tree = new customtree($structure);
+        try {
+            $tree = new customtree($structure);
+        } catch (moodle_exception $e) {
+            return false;
+        }
         $childrens = $tree::$customchildren;
         foreach ($childrens as $child) {
             $type = $child->type; // Completion//grade//group//grouping.
@@ -209,13 +217,13 @@ class custominfo extends info {
                     }
                 } else if ($type == 'group') {
                     if ($groupid = $child->id) {
-                        if (!groups_group_exists($groupid)) {
+                        if (!$DB->record_exists('groups', ['id' => $groupid, 'courseid' => $courseid])) {
                             return false;
                         }
                     }
                 } else if ($type == 'grouping') {
                     if ($groupingid = $child->id) {
-                        if (!$DB->record_exists('groupings', ['id' => $groupingid])) {
+                        if (!$DB->record_exists('groupings', ['id' => $groupingid, 'courseid' => $courseid])) {
                             return false;
                         }
                     }
@@ -243,15 +251,20 @@ class custominfo extends info {
                 return false;
             }
 
-            $tree = new \core_availability\tree($structure);
-            $children = $tree->get_all_children('core_availability\tree');
-            if (!empty($children)) {
-                foreach ($children as $child) {
-                    if (!$child->is_empty()) {
-                        $result = false;
-                        break;
+            // A tree core cannot build is not empty: callers that skip an empty tree must not skip it.
+            try {
+                $tree = new \core_availability\tree($structure);
+                $children = $tree->get_all_children('core_availability\tree');
+                if (!empty($children)) {
+                    foreach ($children as $child) {
+                        if (!$child->is_empty()) {
+                            $result = false;
+                            break;
+                        }
                     }
                 }
+            } catch (moodle_exception $e) {
+                return false;
             }
         }
 

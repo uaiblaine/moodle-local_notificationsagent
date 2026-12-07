@@ -25,6 +25,7 @@
 namespace local_notificationsagent\local;
 
 use local_notificationsagent\helper\helper;
+use local_notificationsagent\notificationplugin;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 
@@ -65,6 +66,90 @@ final class broken_rule {
         $row = reset($rows);
 
         return count($rows) === 1 && (int) $row->contextid === CONTEXT_COURSE && (int) $row->objectid === $courseid;
+    }
+
+    /**
+     * Active, non-deleted rules assigned to the course, directly or through its category or a parent category.
+     *
+     * The observers that find a deleted activity, group or grouping ask only these rules: a rule of another
+     * course names items this course does not have, so its validation here would fail without being broken.
+     *
+     * @param int $courseid Course id
+     * @return array Rule ids as keys, true as values
+     */
+    public static function rules_applying_to_course(int $courseid): array {
+        global $DB;
+
+        $categoryids = [];
+        $categoryid = $DB->get_field('course', 'category', ['id' => $courseid]);
+        if ($categoryid && ($category = \core_course_category::get($categoryid, IGNORE_MISSING, true))) {
+            $categoryids = array_merge($category->get_parents(), [(int) $category->id]);
+        }
+
+        $select = '(ctx.contextid = :courselevel AND ctx.objectid = :courseid)';
+        $params = [
+            'courselevel' => CONTEXT_COURSE,
+            'courseid' => $courseid,
+            'active' => rule::RESUME_RULE,
+        ];
+        if ($categoryids) {
+            [$catsql, $catparams] = $DB->get_in_or_equal($categoryids, SQL_PARAMS_NAMED, 'cat');
+            $select .= " OR (ctx.contextid = :categorylevel AND ctx.objectid {$catsql})";
+            $params += ['categorylevel' => CONTEXT_COURSECAT] + $catparams;
+        }
+
+        $ruleids = $DB->get_fieldset_sql(
+            "SELECT DISTINCT ctx.ruleid
+               FROM {notificationsagent_context} ctx
+               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0 AND nr.status = :active
+              WHERE {$select}",
+            $params
+        );
+
+        return array_fill_keys(array_map('intval', $ruleids), true);
+    }
+
+    /**
+     * Conditions of a plugin, in the rules that apply to the course, that name the item by column and by parameters.
+     *
+     * The delete observers of a calendar event or a group find the conditions through the {@code cmid} column. A
+     * restored or older rule can carry a column that names an item of another course while its parameters name
+     * something else, and a rule of another course must not be paused, or its owner told this course's name, for
+     * an item that is not its own. Only an active rule of the course, whose column and parameters both name the
+     * item, is returned.
+     *
+     * @param string|null $pluginname Condition subplugin name; null for the conditions of every subplugin
+     * @param int $courseid Course the deleted item belonged to
+     * @param int $objectid The deleted item id
+     * @return array Condition rows (id, ruleid, pluginname) keyed by condition id
+     */
+    public static function conditions_naming(?string $pluginname, int $courseid, int $objectid): array {
+        global $DB;
+
+        $courserules = self::rules_applying_to_course($courseid);
+        if (!$courserules) {
+            return [];
+        }
+
+        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($courserules), SQL_PARAMS_NAMED, 'rule');
+        $namesql = $pluginname === null ? '' : 'pluginname = :name AND ';
+        $conditions = $DB->get_records_select(
+            'notificationsagent_condition',
+            "{$namesql}cmid = :cmid AND ruleid {$insql}",
+            ($pluginname === null ? [] : ['name' => $pluginname]) + ['cmid' => $objectid] + $inparams,
+            '',
+            'id, ruleid, parameters, pluginname'
+        );
+
+        $named = [];
+        foreach ($conditions as $condition) {
+            $parameters = json_decode((string) $condition->parameters, true);
+            if (is_array($parameters) && (int) ($parameters[notificationplugin::UI_ACTIVITY] ?? 0) === $objectid) {
+                $named[$condition->id] = $condition;
+            }
+        }
+
+        return $named;
     }
 
     /**

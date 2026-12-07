@@ -98,38 +98,88 @@ final class import_form_test extends \advanced_testcase {
     }
 
     /**
-     * Non-serialised import fields must still be passed through format_text.
+     * Imported scalars are cleaned to the type the form declares and never decoded: a tag is stripped, an
+     * entity stays an entity, so a value held as text cannot become markup at a later sink.
      */
-    public function test_sanitise_import_data_still_sanitises_display_fields(): void {
+    public function test_sanitise_import_data_cleans_by_type_without_decoding(): void {
         $this->resetAfterTest();
 
-        $rawtitle = '<strong>Imported rule</strong>';
-        $rawmessage = '{Course_Url}';
-        $expectedtitle = html_entity_decode(format_text($rawtitle, FORMAT_HTML), ENT_QUOTES);
-        $expectedmessage = html_entity_decode(format_text($rawmessage, FORMAT_HTML), ENT_QUOTES);
         $availabilityjson = $this->get_completion_availability_json(76);
-
         $data = [
-            'title' => $rawtitle,
-            '1045_bootstrapnotifications_message' => $rawmessage,
+            'title' => '<strong>Imported rule</strong>',
+            '1045_bootstrapnotifications_message' => '{Course_Url}',
+            '1_messageagent_title' => '&lt;img src=x onerror=alert(1)&gt;',
+            '2_messageagent_title' => '<img src=x onerror=alert(1)>Plain',
+            '1_messageagent_message' => [
+                'text' => '<script>alert(1)</script>One&lt;!-- pagebreak --&gt;Two',
+                'format' => (string) FORMAT_HTML,
+            ],
             editrule_form::FORM_JSON_AC => $availabilityjson,
             editrule_form::FORM_JSON_CONDITION => '[]',
             editrule_form::FORM_JSON_EXCEPTION => '[]',
             editrule_form::FORM_JSON_ACTION => '{"1045":{"pluginname":"bootstrapnotifications","action":"insert"}}',
-            'runtime_group' => [
-                'runtime_days' => '1',
-            ],
+            'runtime_group' => ['runtime_days' => '1abc', 'runtime_hours' => '0', 'runtime_minutes' => '0'],
         ];
 
         $this->sanitise_import_data($data);
 
-        $this->assertSame($expectedtitle, $data['title']);
-        $this->assertSame($expectedmessage, $data['1045_bootstrapnotifications_message']);
-        $this->assertSame(
-            html_entity_decode(format_text('1', FORMAT_HTML), ENT_QUOTES),
-            $data['runtime_group']['runtime_days']
-        );
+        $this->assertSame('Imported rule', $data['title']);
+        $this->assertSame('{Course_Url}', $data['1045_bootstrapnotifications_message']);
+        $this->assertSame('&lt;img src=x onerror=alert(1)&gt;', $data['1_messageagent_title']);
+        $this->assertSame('Plain', $data['2_messageagent_title']);
+        $this->assertStringNotContainsString('<script', $data['1_messageagent_message']['text']);
+        $this->assertStringContainsString('One&lt;!-- pagebreak --&gt;Two', $data['1_messageagent_message']['text']);
+        $this->assertSame('1', $data['runtime_group']['runtime_days']);
         $this->assertSame($availabilityjson, $data[editrule_form::FORM_JSON_AC]);
+    }
+
+    /**
+     * The importing door end to end: a title that is an escaped tag is stored as the escaped text (the
+     * form's own PARAM_TEXT path stores the same), and the escaped page break still splits the message.
+     */
+    public function test_import_rule_stores_text_and_keeps_the_pagebreak_separator(): void {
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance(['course' => $course->id]);
+
+        $payload = static fn(string $title, string $text): array => [
+            'title' => 'Imported',
+            'type' => (string) rule::RULE_TYPE,
+            'timesfired' => '1',
+            'runtime_group' => ['runtime_days' => '1', 'runtime_hours' => '0', 'runtime_minutes' => '0'],
+            editrule_form::FORM_JSON_AC => '{"op":"&","c":[{"op":"&","c":[{"type":"completion","cm":' . $quiz->cmid
+                . ',"e":1}]},{"op":"!|","c":[]}],"showc":[true,true],"errors":["availability:error_list_nochildren"]}',
+            editrule_form::FORM_JSON_CONDITION => '[]',
+            editrule_form::FORM_JSON_EXCEPTION => '[]',
+            '1_messageagent_title' => $title,
+            '1_messageagent_message' => ['text' => $text, 'format' => FORMAT_HTML],
+            editrule_form::FORM_JSON_ACTION => json_encode([
+                '1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT],
+            ]),
+        ];
+
+        $rule = import_form::import_rule(
+            $payload('&lt;img src=x onerror=alert(1)&gt;', 'One&lt;!-- pagebreak --&gt;Two'),
+            (int) $course->id
+        );
+        $actions = rule::create_instance($rule->get_id())->get_actions();
+        $parameters = (string) reset($actions)->get_parameters();
+        $this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $parameters);
+        $this->assertStringNotContainsString('<img', $parameters);
+        $decoded = json_decode($parameters, true);
+        $message = $decoded['message']['text'] ?? $decoded['message'];
+        $parts = preg_split('/{' . rule::SEPARATOR . '}|&lt;!-- pagebreak --&gt;/', $message);
+        $this->assertCount(2, $parts);
+
+        // Control: the raw tag of the same title is stripped, not stored.
+        $control = import_form::import_rule($payload('<img src=x onerror=alert(1)>Hello', 'x'), (int) $course->id);
+        $actions = rule::create_instance($control->get_id())->get_actions();
+        $controlparameters = (string) reset($actions)->get_parameters();
+        $this->assertStringNotContainsString('<img', $controlparameters);
+        $this->assertStringContainsString('Hello', $controlparameters);
     }
 
     /**

@@ -199,6 +199,13 @@ abstract class notificationplugin {
     private $type;
 
     /**
+     * The course module the last {@see self::validation()} found the element naming, or null.
+     *
+     * @var int|null
+     */
+    private $validatedcmid = null;
+
+    /**
      * Constructor for the class.
      *
      * @param int|\stdClass $ruleorid object from DB table 'notificationsagent_rule' or just a rule id
@@ -422,6 +429,7 @@ abstract class notificationplugin {
      */
     public function validation($courseid, &$array = null, $onlyverifysiteid = false) {
         $validation = true;
+        $this->validatedcmid = null;
         if ($courseid == SITEID) {
             return 'break';
         }
@@ -445,9 +453,26 @@ abstract class notificationplugin {
                     'notificationscondition_activityend'
                 );
             }
+            if ($validation) {
+                $this->validatedcmid = (int) $cmid;
+            }
         }
 
         return $validation;
+    }
+
+    /**
+     * The course module the last validation checked as the element's activity, or null when it checked none.
+     *
+     * Validation runs in the cron and the observers too, with nobody's view of the course in play, so it asks
+     * only that the module exists; a door that writes the element as a user asks, with this id, whether that
+     * user sees it ({@see rule::require_elements_allowed()}). A subplugin whose id names a group or an event
+     * skips the module check, and so returns null here.
+     *
+     * @return int|null
+     */
+    public function get_validated_cmid(): ?int {
+        return $this->validatedcmid;
     }
 
     /**
@@ -465,6 +490,10 @@ abstract class notificationplugin {
     /**
      * Save data (insert/update/delete)
      *
+     * An update or a delete writes only a row of the rule being saved: the element's id comes from
+     * the post or from another rule (a clone carries its source's ids), so a row of another rule is
+     * refused before anything is written.
+     *
      * @param string $action
      * @param \stdClass $dataplugin
      *
@@ -476,6 +505,12 @@ abstract class notificationplugin {
 
         $id = $this->get_id();
         $table = $this->get_type() == self::TYPE_ACTION ? 'notificationsagent_action' : 'notificationsagent_condition';
+        if (
+            ($action == editrule_form::FORM_JSON_ACTION_UPDATE || $action == editrule_form::FORM_JSON_ACTION_DELETE)
+            && (empty($id) || !$DB->record_exists($table, ['id' => $id, 'ruleid' => (int) $dataplugin->ruleid]))
+        ) {
+            throw new moodle_exception('invalidruleelement', 'local_notificationsagent');
+        }
         // Insert plugin.
         if ($action == editrule_form::FORM_JSON_ACTION_INSERT) {
             if (!$dataplugin->id = $DB->insert_record($table, $dataplugin)) {

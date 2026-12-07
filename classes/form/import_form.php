@@ -80,19 +80,16 @@ class import_form extends dynamic_form {
      * @throws moodle_exception
      */
     public static function import_rule(array $data, int $courseid): rule {
-        global $CFG;
-
         $context = \context_course::instance($courseid);
         $type = $courseid === (int) SITEID && (int) ($data['type'] ?? rule::RULE_TYPE) === rule::TEMPLATE_TYPE
             ? rule::TEMPLATE_TYPE
             : rule::RULE_TYPE;
         rule::require_create_allowed($context, $type);
 
+        // The title is cleaned as PARAM_TEXT by sanitise_import_data(), its one rule; a title that is not a
+        // string (an array in the file) is empty, which the check below refuses.
         self::sanitise_import_data($data);
-        $data['title'] = clean_param(
-            (string) ($data['title'] ?? ''),
-            empty($CFG->formatstringstriptags) ? PARAM_CLEANHTML : PARAM_TEXT
-        );
+        $data['title'] = is_string($data['title'] ?? null) ? $data['title'] : '';
         $jsonfields = [editrule_form::FORM_JSON_CONDITION, editrule_form::FORM_JSON_EXCEPTION, editrule_form::FORM_JSON_ACTION];
         foreach ($jsonfields as $key) {
             $data[$key] = is_string($data[$key] ?? null) ? $data[$key] : '[]';
@@ -124,7 +121,12 @@ class import_form extends dynamic_form {
     }
 
     /**
-     * Sanitise imported scalar values for display while preserving serialised JSON fields.
+     * Cleans the imported values to the type the editing form declares for them, keeping the serialised JSON fields.
+     *
+     * Values are held as the form stores them and escaped once at each output, so nothing is decoded
+     * here: an entity the exporter wrote stays an entity ({@see notificationactionplugin} splits a message
+     * on its escaped page break marker). Editor values are arrays of text and format and are cleaned as
+     * HTML; plain strings are cleaned as PARAM_TEXT; the runtime parts are integers.
      *
      * @param array $data Imported rule data
      */
@@ -135,6 +137,13 @@ class import_form extends dynamic_form {
             editrule_form::FORM_JSON_EXCEPTION,
             editrule_form::FORM_JSON_ACTION,
         ];
+        $integerkeys = ['runtime_days', 'runtime_hours', 'runtime_minutes'];
+
+        if (isset($data['text'], $data['format']) && is_string($data['text']) && !is_array($data['format'])) {
+            $data['format'] = clean_param($data['format'], PARAM_INT);
+            $data['text'] = clean_text($data['text'], (int) $data['format']);
+            return;
+        }
 
         foreach ($data as $key => &$value) {
             if (is_array($value)) {
@@ -146,7 +155,9 @@ class import_form extends dynamic_form {
                 continue;
             }
 
-            $value = html_entity_decode(format_text($value, FORMAT_HTML), ENT_QUOTES);
+            $value = in_array($key, $integerkeys, true)
+                ? (string) clean_param($value, PARAM_INT)
+                : clean_param($value, PARAM_TEXT);
         }
     }
 
