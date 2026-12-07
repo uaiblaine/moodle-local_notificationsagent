@@ -149,7 +149,7 @@ class privateforummessage extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
-     * @param int|null $userid The user asked, the current one by default.
+     * @param int|null $userid User to check; null for the current user.
      *
      * @return bool
      */
@@ -374,7 +374,7 @@ class privateforummessage extends notificationactionplugin {
         $post->discussion = $obj->discussion;
         $post->parent = $obj->parent;
         $post->privatereplyto = $obj->privatereplyto; // User we are replying to.
-        $post->userid = $obj->userid; // Admin in replying.
+        $post->userid = $obj->userid; // User replying: the rule owner, see execute_action().
         $post->created = $timenow;
         $post->modified = $timenow;
         $post->mailed = FORUM_MAILED_PENDING;

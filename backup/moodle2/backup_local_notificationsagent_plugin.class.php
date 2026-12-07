@@ -161,8 +161,8 @@ class backup_local_notificationsagent_plugin extends backup_local_plugin {
                 ]
         );
 
-        // Firing counts and sent messages are user data: they leave with the users only, and the message
-        // text, which carries the names its placeholders were filled with, never leaves an anonymised backup.
+        // Firing counts and the report are user data, backed up with the users only. The report is also left
+        // out of an anonymised backup: its message text carries the names the placeholders were filled with.
         $includeusers = !empty($this->get_setting_value('users'));
         $anonymize = !empty($this->get_setting_value('anonymize'));
         if (!$includeusers) {

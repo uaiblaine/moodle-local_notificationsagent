@@ -39,7 +39,7 @@ use local_notificationsagent\rule;
  * Restore subplugin class
  */
 class restore_local_notificationsagent_plugin extends restore_local_plugin {
-    /** @var int[] Rules restored paused that the file and the site want resumed once they pass the checks */
+    /** @var int[] Rules written paused, to resume once they pass the checks: active in the file, pauseafterrestore off */
     private array $toresume = [];
 
     /**
@@ -79,11 +79,11 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     /**
      * Procces plugin
      *
-     * The file is not trusted: the restore is a door to every value of the rule form. The owner is the
-     * restorer unless they may manage every rule of the course and the original owner is on this site;
-     * the template, share and forced flags come from the file only for a restorer who manages the site's
-     * rules, else the rule is a course rule. The rule is written paused, and {@see self::after_restore_course()}
-     * resumes it once its elements pass the checks a save makes.
+     * The backup file is untrusted input to every field of the rule form. The owner is the restorer
+     * unless they hold manageallrule in the course and the original owner exists on this site; the
+     * template, shared, default and forced flags come from the file only for a restorer holding
+     * managesiterule, else the rule is a plain course rule. The rule is written paused, and
+     * {@see self::after_restore_course()} resumes it once its elements pass the checks a save makes.
      *
      * @param array $data
      *
@@ -116,7 +116,7 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         );
         $flag = static fn($value, int $set, int $unset): int => $managesite && (int) $value === $set ? $set : $unset;
 
-        // The file is not trusted: the name gets the cleaning the rule form gives it.
+        // Name and description get the cleaning the rule form gives the name.
         $nametype = empty($CFG->formatstringstriptags) ? PARAM_CLEANHTML : PARAM_TEXT;
         $record = new \stdClass();
         $record->name = clean_param($data['name'] ?? '', $nametype);
@@ -142,8 +142,8 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
     /**
      * Procces plugin context
      *
-     * A restored rule is assigned to the course it is restored into, whatever else the file names; on the
-     * site course, a restorer who manages the site's rules keeps the file's assignments.
+     * Only the assignment to the course being restored is kept; any other assignment the file names is
+     * dropped. On the site course, a restorer holding managesiterule keeps the file's assignments.
      *
      * @param array $data
      *

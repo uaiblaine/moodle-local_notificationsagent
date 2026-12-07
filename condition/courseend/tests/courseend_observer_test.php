@@ -100,7 +100,8 @@ final class courseend_observer_test extends \advanced_testcase {
     }
 
     /**
-     * Test course updated.
+     * A new course end date writes the condition's cache and trigger rows for the rule's owner, or
+     * for every user (GENERIC_USERID) when the owner is the admin.
      *
      * @param $time
      *

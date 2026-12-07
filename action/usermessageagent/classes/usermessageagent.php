@@ -168,7 +168,7 @@ class usermessageagent extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
-     * @param int|null $userid The user asked, the current one by default.
+     * @param int|null $userid User to check; null for the current user.
      *
      * @return bool
      */
@@ -179,7 +179,8 @@ class usermessageagent extends notificationactionplugin {
 
     /**
      * Validation subplugin: on a save, the recipient is one the user picker offers the saver (any
-     * user enrolled in the course for a holder of managecourserule, else the saver alone).
+     * user enrolled in the course for a holder of managecourserule, else the saver alone, who needs
+     * manageownrule).
      *
      * @param int $courseid Course id
      * @param array $array The array to be modified by reference. If is null, validation is not being called from the form
@@ -370,8 +371,8 @@ class usermessageagent extends notificationactionplugin {
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         global $DB;
 
-        // The recipient is the restore's mapping of the old user, or nobody: an old id kept as it is would name
-        // whoever has it on this site, and {@see self::validation()} then leaves the rule paused.
+        // The recipient is the restore's mapping of the old user, or nobody (0): an old id kept as it is would
+        // name whoever has that id on this site. With nobody, validation() fails and the rule stays paused.
         $parameters = json_decode($this->get_parameters() ?? '');
         if (!is_object($parameters)) {
             return false;

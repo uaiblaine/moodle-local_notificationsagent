@@ -101,8 +101,8 @@ class notificationsagent_trigger_cron extends scheduled_task {
      * which takes its triggers out of {@see notificationsagent::get_triggersbytimeinterval()}. A template or a
      * rule assigned elsewhere too keeps running in the other courses: only the failing trigger is dropped, so
      * one course's or one user's data cannot stop it everywhere. The owner is told either way, and the run
-     * goes on past it. A failure of the write itself (the database is gone) ends the run as before, so an
-     * outage pauses nothing.
+     * goes on past it. A failure of the write itself (the database is gone) ends the run, so an outage
+     * pauses nothing.
      *
      * @param \stdClass $trigger Trigger row that failed
      * @param \Throwable $e What the engine threw

@@ -512,7 +512,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     }
 
     /**
-     * r5: a failing trigger of a rule assigned to other courses too drops that trigger and leaves the rule
+     * A failing trigger of a rule assigned to other courses too drops that trigger and leaves the rule
      * running elsewhere; the rule of this course alone, failing the same way, is paused. Both owners are told.
      *
      * @return void

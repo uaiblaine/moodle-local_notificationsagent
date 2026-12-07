@@ -117,7 +117,8 @@ final class calendarstart_observer_test extends \advanced_testcase {
     }
 
     /**
-     * Test calendar updated.
+     * An updated calendar event writes the condition's cache and trigger rows for the rule's owner, or
+     * for every user (GENERIC_USERID) when the owner is the admin.
      *
      * @param $time
      * @param $radio
@@ -206,7 +207,7 @@ final class calendarstart_observer_test extends \advanced_testcase {
     }
 
     /**
-     * Test calendar event deleted.
+     * Deleting the calendar event a condition names pauses the rule.
      *
      * @return void
      * @throws \coding_exception

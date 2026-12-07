@@ -94,11 +94,11 @@ abstract class notificationactionplugin extends notificationplugin {
     /**
      * Checks whether a user has the capability to use an action within a given context.
      *
-     * The form lists, the save accepts ({@see rule::save_form()}) and the action runs
-     * ({@see self::owner_may_execute()}) only what this allows.
+     * The rule form lists, {@see rule::save_form()} accepts and {@see self::owner_may_execute()}
+     * runs only the actions this allows.
      *
      * @param \context $context The context to check the capability in.
-     * @param int|null $userid The user asked, the current one by default.
+     * @param int|null $userid User to check; null for the current user.
      *
      * @return bool True if the user has the capability, false otherwise.
      */
@@ -107,14 +107,14 @@ abstract class notificationactionplugin extends notificationplugin {
     /**
      * Whether the rule's owner may still have this action run in the rule's course.
      *
-     * The save asks the capability of the user who saves; the action runs later in the owner's
-     * name, so each execute_action() asks again with the owner's rights, for a rule saved before
-     * the save asked and for an owner whose rights have changed since. A refusal is an action not
-     * run, reported as an error, never an exception (one would abort the whole trigger run).
+     * The save checks the capability of the user who saves; the action runs later in the owner's
+     * name, so every execute_action() checks again with the owner's current rights. A refusal makes
+     * execute_action() return false (the engine reports the action as failed), never throw: an
+     * exception would abort the whole trigger run.
      *
      * A role held in the course outlives a suspended or ended enrolment, so an owner who holds the
      * capability only in the course must also be an active participant of it; one who holds it above
-     * the course (a manager of the category, the administrator) needs no enrolment.
+     * the course (a category manager, the administrator) needs no enrolment.
      *
      * @param evaluationcontext $context The evaluation context.
      * @param \context|null $target Where the action acts, inside the course (a forum's module); the course by default.

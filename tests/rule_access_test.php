@@ -228,7 +228,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D3: delete_rule refuses a student of the course who holds deleterule, and a missing rule alike;
+     * The delete_rule service refuses a student of the course who holds deleterule, and a missing rule alike;
      * the owner's delete leaves no row that names the rule.
      */
     public function test_delete_rule_refuses_non_owner_and_missing_rule_alike(): void {
@@ -381,7 +381,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D3: update_rule_status refuses a student of the course; the owner pauses the rule.
+     * The update_rule_status service refuses a student of the course; the owner pauses the rule.
      */
     public function test_update_rule_status_refuses_non_owner(): void {
         global $DB;
@@ -401,7 +401,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D3: update_rule_share refuses a teacher of another course, who holds updateruleshare there.
+     * The update_rule_share service refuses a teacher of another course, who holds updateruleshare there.
      */
     public function test_update_rule_share_refuses_teacher_of_another_course(): void {
         global $DB;
@@ -422,7 +422,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D3: share_rule_all and unshare_rule_all review only a rule its owner offered, even for the administrator.
+     * The share_rule_all and unshare_rule_all services review only a rule its owner offered, even for the administrator.
      */
     public function test_share_review_refuses_a_rule_not_offered(): void {
         global $DB;
@@ -446,7 +446,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D3: check_rule_context and get_rule_assigned_contexts refuse a student reading a teacher's rule.
+     * The check_rule_context and get_rule_assigned_contexts services refuse a student reading a teacher's rule.
      */
     public function test_read_services_refuse_non_owner(): void {
         $this->setUser($this->teacher);
@@ -463,7 +463,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D6: with "disable_user_use" on, the owner who cannot manage the course's rules is refused.
+     * With "disable_user_use" on, the owner who cannot manage the course's rules is refused.
      */
     public function test_disable_user_use_refuses_student_owner(): void {
         $this->setUser($this->student);
@@ -481,7 +481,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D13: assigning a template asks assignrule in every category added, not only in the rule's course.
+     * Assigning a template asks assignrule in every category added, not only in the rule's course.
      */
     public function test_set_rule_assigned_contexts_asks_each_target(): void {
         global $DB;
@@ -513,7 +513,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * p2-11: manage_sessions writes only its own preference, and only for a course rule manager.
+     * The manage_sessions service writes only its own preference, and only for a course rule manager.
      */
     public function test_manage_sessions_writes_only_its_preference(): void {
         $this->setUser($this->teacher);
@@ -533,7 +533,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D4: exportrule.php reads a rule in its own course only; a missing rule reads like a forbidden one.
+     * The exportrule.php page reads a rule in its own course only; a missing rule reads like a forbidden one.
      */
     public function test_exportrule_binds_the_rule_to_the_course(): void {
         $this->setUser($this->teacher);
@@ -556,7 +556,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D1: editrule.php refuses "add" with a rule id and an edit by a non-owner; the owner edits.
+     * The editrule.php page refuses "add" with a rule id and an edit by a non-owner; the owner edits.
      */
     public function test_editrule_refuses_add_with_ruleid_and_non_owner_edit(): void {
         global $DB;
@@ -585,7 +585,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D7: importrule.php asks the session key; the import is owned by the importer and is never a template in a course.
+     * The importrule.php page asks the session key; the import is owned by the importer and is never a template in a course.
      */
     public function test_importrule_asks_sesskey_and_decides_owner_and_type(): void {
         global $DB;
@@ -633,7 +633,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D2: a save may not update an element of another rule through its id.
+     * A save may not update an element of another rule through its id.
      */
     public function test_import_refuses_element_of_another_rule(): void {
         global $DB;
@@ -673,7 +673,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D5: a save asks the subplugin's capability; a non-editing teacher may import, not add a message action.
+     * A save asks the subplugin's capability; a non-editing teacher may import, not add a message action.
      */
     public function test_import_asks_the_subplugin_capability(): void {
         global $DB;
@@ -698,7 +698,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D5: a save asks the picker's scope; a forum of another course is refused.
+     * A save asks the picker's scope; a forum of another course is refused.
      */
     public function test_import_refuses_forum_of_another_course(): void {
         global $DB;
@@ -724,7 +724,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D5: an action runs only while the rule's owner holds its capability in the course.
+     * An action runs only while the rule's owner holds its capability in the course.
      */
     public function test_forummessage_runs_with_the_owner_capability(): void {
         global $DB;
@@ -760,7 +760,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * D11: the report prints a rule title and an owner's name escaped.
+     * The report prints a rule title and an owner's name escaped.
      */
     public function test_report_escapes_rule_title_and_user_name(): void {
         global $DB, $PAGE;
@@ -808,7 +808,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * p2-13, p3-8, p7-3: a placeholder value with quotes keeps the parameters valid JSON and is expanded once.
+     * A placeholder value with quotes keeps the parameters valid JSON and is expanded once.
      */
     public function test_replace_placeholders_keeps_json_valid(): void {
         $name = 'Ana "Q" \\ {Course_FullName}';
@@ -833,7 +833,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * r3: a teacher may not manage a rule assigned to their course's category whose creator teaches only a
+     * A teacher may not manage a rule assigned to their course's category whose creator teaches only a
      * sibling course of it; the course's list does not show it to them either.
      */
     public function test_manage_refuses_a_category_rule_of_a_sibling_course(): void {
@@ -866,7 +866,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * r4: an action runs for an owner whose role outlives a suspended enrolment only while the enrolment
+     * An action runs for an owner whose role outlives a suspended enrolment only while the enrolment
      * is active; a manager of the category runs it without one.
      */
     public function test_action_needs_the_owner_active_in_the_course(): void {
@@ -904,7 +904,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * r4: a forum action asks the owner's rights in the forum, where an override may take them away.
+     * A forum action asks the owner's rights in the forum, where an override may take them away.
      */
     public function test_forum_action_asks_the_forum_overrides(): void {
         global $DB;
@@ -950,7 +950,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * r7: a save runs the availability tree's validation; one naming a quiz of another course is refused.
+     * A save runs the availability tree's validation; one naming a quiz of another course is refused.
      */
     public function test_import_refuses_availability_of_another_course(): void {
         global $DB;
@@ -975,7 +975,7 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
-     * r8: the owner of a rule whose account was deleted is shown as a deleted user, not by name.
+     * The owner of a rule whose account was deleted is shown as a deleted user, not by name.
      */
     public function test_owner_of_a_deleted_account_is_not_named(): void {
         $owner = $this->getDataGenerator()->create_and_enrol($this->coursea, 'editingteacher', [

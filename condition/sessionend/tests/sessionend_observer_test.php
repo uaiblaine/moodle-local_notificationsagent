@@ -98,7 +98,7 @@ final class sessionend_observer_test extends \advanced_testcase {
     }
 
     /**
-     * Test course viewed.
+     * Viewing the course writes the condition's cache and trigger rows for the viewer.
      *
      * @param $time
      *

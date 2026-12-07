@@ -2037,7 +2037,7 @@ class rule {
      * @param bool $notstudent Filter
      * @param int $ruleid Concrete ruleid
      * @param bool $notcatcontext Filter
-     * @param bool $gettemplate Only templates (ignored on the site course)
+     * @param bool $gettemplate Only rules, not templates (template = RULE_TYPE); ignored on the site course
      *
      * @return array $data rules
      */
@@ -2777,8 +2777,8 @@ class rule {
      * editing form): the plugin is open to the user ({@see self::use_allowed()}), the door's
      * capability is held in the course, the rule exists and is not deleted, the rule belongs to the
      * course (assigned to it or to a category above it; the site course for site rules and offers),
-     * and the user owns it or holds the right the effect asks for ({@see self::allows()}). A missing
-     * rule and a forbidden one get the same exception.
+     * and the user owns it or holds the right the effect asks for ({@see self::allows()}); an owner
+     * may read their rule from any course. A missing rule and a forbidden one get the same exception.
      *
      * @param \context|null $context The course context the door acts in.
      * @param int $ruleid The rule id, a key only.

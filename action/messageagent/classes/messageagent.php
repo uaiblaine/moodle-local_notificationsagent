@@ -113,7 +113,7 @@ class messageagent extends notificationactionplugin {
      * Sublugin capability
      *
      * @param \context $context
-     * @param int|null $userid The user asked, the current one by default.
+     * @param int|null $userid User to check; null for the current user.
      *
      * @return bool
      */

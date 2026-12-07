@@ -268,8 +268,9 @@ final class backup_restore_test extends \advanced_testcase {
      * A teacher who restores owns the rules and gets course rules: the owner, the template, share and
      * forced flags of the file are kept only for a restorer who may write them.
      *
-     * The original owner exists on this site, so the old fallback would have kept them; the administrator's
-     * restore of the same backup is the control that keeps owner and flags.
+     * The original owner exists on this site, so the restore maps them; the rules go to the restorer only because
+     * the restorer lacks manageallrule. The administrator's restore of the same backup is the control that keeps
+     * owner and flags.
      *
      * @return void
      */

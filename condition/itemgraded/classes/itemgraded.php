@@ -115,8 +115,8 @@ class itemgraded extends notificationconditionplugin {
      * Whether the person the grade is about may see it, by core's rule for hidden grades.
      *
      * The grade of a hidden item, a hidden grade or one hidden until a later date counts as not graded
-     * unless that person holds moodle/grade:viewhidden, as in core's user report. The rule's messages go
-     * to that person, whoever wrote the rule, so a rule must not tell them what the gradebook does not.
+     * unless that person holds moodle/grade:viewhidden, as in core's user report. The rule's actions can
+     * message that person whoever wrote the rule, so a rule must not reveal what the gradebook hides from them.
      *
      * @param \stdClass $item Item entry of grade_get_grades()
      * @param \stdClass $grade The user's entry of that item

@@ -20,14 +20,13 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Holds a rule claimed for every member of a class of files to every member the tree has.
+ * Checks rules claimed for every entry script, web service and form against every such file in the tree.
  *
  * Every entry script, web service and dynamic form of the plugin asks the rule's own decision
  * ({@see rule::require_use_allowed()}, {@see rule::require_manage_allowed()},
  * {@see rule::require_create_allowed()}, {@see rule::require_editor_allowed()}), so the switch
  * "disable_user_use", the rule's course and its owner are decided in one place. This test finds
- * the members by glob, so a new page or service is checked the day it is added; see
- * moodle-dev/docs/security-defect-shapes.md, K6.
+ * the members by glob, so a new page or service is checked the day it is added.
  *
  * @package    local_notificationsagent
  * @copyright  2026 Anderson Blaine

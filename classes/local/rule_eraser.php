@@ -58,7 +58,7 @@ final class rule_eraser {
      * @param int $contextlevel CONTEXT_COURSE or CONTEXT_COURSECAT, as stored in notificationsagent_context.contextid
      * @param int $objectid Course or category id
      * @param int[]|null $createdby Only the rules these users created; null for every rule
-     * @param int[]|null $only Only these rules among them (a restore keeps the ones it wrote); null for all
+     * @param int[]|null $only Only these rules among them (a restore passes the ones it replaces); null for all
      * @return int[] Ids of the rules erased whole
      */
     public static function detach_context(int $contextlevel, int $objectid, ?array $createdby = null, ?array $only = null): array {

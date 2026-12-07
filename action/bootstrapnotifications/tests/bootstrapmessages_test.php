@@ -52,8 +52,6 @@ use PHPUnit\Framework\Attributes\Group;
 final class bootstrapmessages_test extends \advanced_testcase {
     /**
      * Test define properties.
-     *
-
      */
     public function test_define_properties(): void {
         // Test persistant.

@@ -266,7 +266,7 @@ class usergroupadd extends notificationconditionplugin {
 
         $data = json_decode($this->get_parameters(), true);
 
-        // The picker lists the course's groups only; a group of another course is no choice.
+        // The picker lists only the course's groups, so a group of another course is refused.
         $group = groups_get_group((int) ($data[self::UI_ACTIVITY] ?? 0));
         if (!$group || (int) $group->courseid !== (int) $courseid) {
             $array[$this->get_name_ui(self::UI_ACTIVITY)] = get_string('editrule_required_error', 'local_notificationsagent');

@@ -486,7 +486,7 @@ final class provider_test extends \advanced_testcase {
     }
 
     /**
-     * A rule assigned nowhere (a soft-deleted one) is its creator's data in the system context.
+     * A rule assigned nowhere is its creator's data in the system context.
      *
      * @return void
      */

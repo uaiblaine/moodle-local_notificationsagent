@@ -266,7 +266,7 @@ class provider implements
 
         if ($context->contextlevel == CONTEXT_COURSE) {
             foreach (self::COURSE_USER_TABLES as $table) {
-                // A generic trigger is stored with user id -1, nobody's.
+                // Generic rows carry notificationsagent::GENERIC_USERID (-1), which is nobody's.
                 $sql = "SELECT userid FROM {{$table}} WHERE courseid = :courseid AND userid > 0";
                 $userlist->add_from_sql('userid', $sql, ['courseid' => $context->instanceid]);
             }

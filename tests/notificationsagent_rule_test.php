@@ -534,7 +534,7 @@ final class notificationsagent_rule_test extends \advanced_testcase {
         $this->assertFalse($cache);
         $this->assertFalse($trigger);
         $this->assertFalse($conditions);
-        // A deleted rule is erased whole, so no row is left for a later door to find.
+        // A deleted rule is erased with every row that names it, not soft-deleted.
         $this->assertFalse($actions);
         $this->assertFalse($context);
         $this->assertFalse($rule);
@@ -734,7 +734,7 @@ final class notificationsagent_rule_test extends \advanced_testcase {
      * @return void
      */
     public function test_count_category_courses(): void {
-        // Only users who may list the category's courses reach the count (the template assignment page).
+        // The lookup core_course_category::get() throws unless the current user may view the category, so run as admin.
         self::setAdminUser();
         $category = \core_course_category::get(self::$course->category);
         $cat = helper::count_category_courses($category);
