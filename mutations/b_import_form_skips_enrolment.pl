@@ -1,2 +1,2 @@
-# The import modal no longer asks an active enrolment.
-s~ && !is_enrolled\(\$context, null, .., true\) && !is_viewing\(\$context\)~ \&\& false~;
+# The import modal no longer asks a way into the course.
+s~ && !rule::viewer_may_enter\(\$context\)~ \&\& false~;

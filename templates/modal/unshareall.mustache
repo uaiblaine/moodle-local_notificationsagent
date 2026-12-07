@@ -40,13 +40,15 @@
     * All data attributes are required
 
     Context variables required for this template:
-    * userid The logged in user id
-    * urls The URLs for the popover
+    * rule.id The rule id
+    * rule.body The text of the question, already a plain string: printed escaped
 
     Example context (json):
-    {}
+    {
+        "rule": {"id": 4, "body": "You are going to share the rule Weekly reminder with the administrator, do you want to continue?"}
+    }
 
 }}
 <div id="unshare-all-rule-modal-{{ rule.id }}" class="d-flex align-items-center">
-    {{#str}}unshareallcontent, local_notificationsagent, {"title": "{{rule.title}}"}{{/str}}
+    {{ rule.body }}
 </div>

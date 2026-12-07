@@ -323,6 +323,111 @@ final class rules_test extends \advanced_testcase {
     }
 
     /**
+     * A teacher whose enrolment is suspended keeps the capability and is refused by the report's own door.
+     */
+    public function test_report_refuses_a_teacher_with_a_suspended_enrolment(): void {
+        global $DB;
+
+        $context = context_course::instance($this->courses['a']->id);
+        $teacher = $this->users['teacher'];
+        $this->setUser($teacher);
+        $this->assertNotNull($this->open_report($context));
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_SUSPENDED, ['userid' => $teacher->id]);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($teacher);
+        // The convenient fact is true; the right one refuses.
+        $this->assertTrue(has_capability('local/notificationsagent:viewassistantreport', $context));
+        try {
+            $this->open_report($context);
+            $this->fail('A lapsed teacher must be refused.');
+        } catch (report_access_exception $e) {
+            $this->assertInstanceOf(report_access_exception::class, $e);
+        }
+
+        // Control: the same call after the enrolment is active again.
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $teacher->id]);
+        $this->assertNotNull($this->open_report($context));
+    }
+
+    /**
+     * A participant of a hidden course is refused, and allowed again once the course is visible.
+     */
+    public function test_report_refuses_a_student_of_a_hidden_course(): void {
+        global $DB;
+
+        $context = context_course::instance($this->courses['a']->id);
+        $student = $this->users['student1'];
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        assign_capability('local/notificationsagent:viewassistantreport', CAP_ALLOW, $roleid, $context->id, true);
+        $this->setUser($student);
+        $this->assertTrue(has_capability('local/notificationsagent:viewassistantreport', $context));
+        $this->assertNotNull($this->open_report($context));
+
+        course_change_visibility($context->instanceid, false);
+        $this->assertFalse(has_capability('moodle/course:viewhiddencourses', $context));
+        try {
+            $this->open_report($context);
+            $this->fail('A student of a hidden course must be refused.');
+        } catch (report_access_exception $e) {
+            $this->assertInstanceOf(report_access_exception::class, $e);
+        }
+
+        course_change_visibility($context->instanceid, true);
+        $this->assertNotNull($this->open_report($context));
+    }
+
+    /**
+     * Somebody with a role in the course and no enrolment is refused even where a guest method has no password,
+     * and the administrator, who only views, is admitted.
+     */
+    public function test_report_refuses_a_role_without_enrolment_and_admits_the_administrator(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $this->courses['a'];
+        $context = context_course::instance($course->id);
+        $guestplugin = enrol_get_plugin('guest');
+        $instance = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'guest'], '*', MUST_EXIST);
+        $guestplugin->update_status($instance, ENROL_INSTANCE_ENABLED);
+        $DB->set_field('enrol', 'password', '', ['id' => $instance->id]);
+
+        $outsider = $generator->create_user();
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $generator->role_assign($roleid, $outsider->id, $context->id);
+        $this->setUser($outsider);
+        $this->assertTrue(has_capability('local/notificationsagent:viewassistantreport', $context));
+        $this->assertTrue(can_access_course($course, null, '', true));
+        try {
+            $this->open_report($context);
+            $this->fail('A role without enrolment must be refused.');
+        } catch (report_access_exception $e) {
+            $this->assertInstanceOf(report_access_exception::class, $e);
+        }
+
+        // Control: enrolled actively, the same call is accepted; the administrator is admitted without enrolment.
+        $generator->enrol_user($outsider->id, $course->id, 'editingteacher');
+        $this->assertNotNull($this->open_report($context));
+        $this->setAdminUser();
+        $this->assertNotNull($this->open_report($context));
+    }
+
+    /**
+     * Open the rules report as the current user through the door core's download script uses.
+     *
+     * The manager caches an instance per report and user, so the cache is dropped to see the current facts.
+     *
+     * @param context_course $context The report's course.
+     * @return \core_reportbuilder\system_report
+     */
+    private function open_report(context_course $context): \core_reportbuilder\system_report {
+        \core_reportbuilder\manager::reset_caches();
+        $report = system_report_factory::create(rules::class, $context);
+        $report->require_can_view();
+        return $report;
+    }
+
+    /**
      * Get the report context for the given level.
      *
      * @param string $contextlevel 'course' (course a) or 'system'

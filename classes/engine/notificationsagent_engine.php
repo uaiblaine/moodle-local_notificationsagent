@@ -69,6 +69,11 @@ class notificationsagent_engine {
         global $DB;
         foreach ($ruleids as $ruleid) {
             $rule = rule::create_instance($ruleid);
+            // Asked once per rule, before any user is evaluated: the rule is skipped whole, writing no trigger,
+            // never run without the element.
+            if ($rule->uses_disabled_subplugin()) {
+                continue;
+            }
             $context = new evaluationcontext();
             $context->set_timeaccess($timeaccess);
             $context->set_courseid($courseid);

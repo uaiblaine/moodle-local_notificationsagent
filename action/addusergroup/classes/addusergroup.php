@@ -63,11 +63,8 @@ class addusergroup extends notificationactionplugin {
         $this->get_ui_title($mform, $type);
 
         // Groups.
-        // Every group of the course for those who manage rules of the course or see all groups; the author's own otherwise.
-        $context = \context_course::instance($courseid);
-        $seesall = has_capability('moodle/site:accessallgroups', $context)
-            || has_capability('local/notificationsagent:managecourserule', $context);
-        $groups = groups_get_all_groups($courseid, $seesall ? 0 : $USER->id, 0, 'g.id, g.name');
+        // A save asks the same list for its writer ({@see self::actor_may_choose()}).
+        $groups = self::groups_offered_to((int) $courseid, (int) $USER->id);
         $listgroups = [];
 
         foreach ($groups as $item) {
@@ -135,6 +132,17 @@ class addusergroup extends notificationactionplugin {
     }
 
     /**
+     * Whether the group this action names is one the picker offers the user writing it.
+     *
+     * @param int $courseid The rule's course.
+     * @param int $userid The user writing the action.
+     * @return bool
+     */
+    public function actor_may_choose(int $courseid, int $userid): bool {
+        return $this->chosen_group_offered_to($courseid, $userid);
+    }
+
+    /**
      * Convert parameters for the notification plugin.
      *
      * This method should take an identifier and parameters for a notification
@@ -166,7 +174,12 @@ class addusergroup extends notificationactionplugin {
     public function process_markups(&$content, $courseid, $options = null) {
         $jsonparams = json_decode($this->get_parameters());
 
-        $group = groups_get_group_name($jsonparams->{self::UI_ACTIVITY});
+        // Plain text for the card's template, which escapes it; the filters still apply (multilang).
+        $group = format_string(
+            (string) groups_get_group_name($jsonparams->{self::UI_ACTIVITY}),
+            true,
+            ['context' => \context_course::instance($courseid), 'escape' => false]
+        );
 
         $paramstoteplace = [shorten_text($group)];
 
@@ -189,6 +202,12 @@ class addusergroup extends notificationactionplugin {
         $user = $context->get_userid();
         $group = groups_get_group((int) ($placeholdershuman->{self::UI_ACTIVITY} ?? 0));
         if (!$this->owner_may_execute($context) || !$group || (int) $group->courseid !== (int) $context->get_courseid()) {
+            return false;
+        }
+        // The owner is still offered this group by the picker's rule: one who left the group, and holds neither
+        // accessallgroups nor managecourserule, no longer reaches it.
+        $ownerid = (int) $context->get_rule()->get_createdby();
+        if (!isset(self::groups_offered_to((int) $context->get_courseid(), $ownerid)[(int) $group->id])) {
             return false;
         }
         return groups_add_member($group, $user);

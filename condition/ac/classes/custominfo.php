@@ -216,13 +216,13 @@ class custominfo extends info {
                         return false;
                     }
                 } else if ($type == 'group') {
-                    if ($groupid = $child->id) {
+                    if ($groupid = $child->id ?? 0) {
                         if (!$DB->record_exists('groups', ['id' => $groupid, 'courseid' => $courseid])) {
                             return false;
                         }
                     }
                 } else if ($type == 'grouping') {
-                    if ($groupingid = $child->id) {
+                    if ($groupingid = $child->id ?? 0) {
                         if (!$DB->record_exists('groupings', ['id' => $groupingid, 'courseid' => $courseid])) {
                             return false;
                         }

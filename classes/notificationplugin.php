@@ -476,6 +476,75 @@ abstract class notificationplugin {
     }
 
     /**
+     * Whether a user may write this element's stored choice in a course, as its picker offers choices to that user.
+     *
+     * {@see self::validation()} runs in the cron and the observers too, with nobody's view of the course in play, so
+     * it asks only that the choice belongs to the course; a door that writes the element as a user (a save, a resume,
+     * a restore, {@see rule::element_valid()}) asks this too. A subplugin whose picker lists a subset of the course
+     * to its user overrides it, through the one helper its picker calls, so the two cannot drift.
+     *
+     * @param int $courseid The rule's course, never the site course.
+     * @param int $userid The user writing the element, who may not be the session's user.
+     * @return bool
+     */
+    public function actor_may_choose(int $courseid, int $userid): bool {
+        return true;
+    }
+
+    /**
+     * The groups of a course the group pickers offer a user, keyed by id, each with its id and name.
+     *
+     * Somebody who sees every group (moodle/site:accessallgroups) or manages the course's rules is offered every
+     * group, anybody else their own groups; both through core's group visibility for that user. This mirrors
+     * groups_get_all_groups() in lib/grouplib.php, which applies that visibility for the session's user only:
+     * without moodle/course:viewhiddengroups a group is listed when its visibility is "all", or "members" or "own"
+     * with the user a member. The pickers list these for the session's user, {@see self::chosen_group_offered_to()}
+     * for the user writing the element.
+     *
+     * @param int $courseid Course id.
+     * @param int $userid The user the picker is for.
+     * @return \stdClass[] Groups with id and name, keyed by id.
+     */
+    protected static function groups_offered_to(int $courseid, int $userid): array {
+        global $DB;
+
+        $context = \context_course::instance($courseid);
+        $seeall = has_capability('moodle/site:accessallgroups', $context, $userid)
+            || has_capability('local/notificationsagent:managecourserule', $context, $userid);
+        $viewhidden = has_capability('moodle/course:viewhiddengroups', $context, $userid);
+        $sql = "SELECT g.id, g.name, g.visibility, gm.id AS membershipid
+                  FROM {groups} g
+             LEFT JOIN {groups_members} gm ON gm.groupid = g.id AND gm.userid = :userid
+                 WHERE g.courseid = :courseid";
+        $offered = [];
+        foreach ($DB->get_records_sql($sql, ['userid' => $userid, 'courseid' => $courseid]) as $group) {
+            $member = $group->membershipid !== null;
+            $visible = (int) $group->visibility === GROUPS_VISIBILITY_ALL
+                || ($member && in_array((int) $group->visibility, [GROUPS_VISIBILITY_MEMBERS, GROUPS_VISIBILITY_OWN], true));
+            if ((!$seeall && !$member) || (!$viewhidden && !$visible)) {
+                continue;
+            }
+            $offered[(int) $group->id] = (object) ['id' => (int) $group->id, 'name' => $group->name];
+        }
+
+        return $offered;
+    }
+
+    /**
+     * Whether the group this element names is one {@see self::groups_offered_to()} offers a user.
+     *
+     * @param int $courseid Course id.
+     * @param int $userid The user writing the element.
+     * @return bool
+     */
+    protected function chosen_group_offered_to(int $courseid, int $userid): bool {
+        $parameters = json_decode($this->get_parameters() ?? '', true);
+        $groupid = is_array($parameters) ? (int) ($parameters[self::UI_ACTIVITY] ?? 0) : 0;
+
+        return isset(self::groups_offered_to($courseid, $userid)[$groupid]);
+    }
+
+    /**
      * Get the activity id.
      *
      * @param array $data Data parameters.

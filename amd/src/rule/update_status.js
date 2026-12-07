@@ -92,6 +92,13 @@ const showModal = async(updateStatusItem) => {
             ruleObj.name = await getString('status_activatetitle', 'local_notificationsagent', ruleObj);
         }
 
+        // The question names the rule's title, which is user text: the template prints it escaped, never as HTML.
+        ruleObj.body = await getString(
+            ruleObj.status ? 'status_activatecontent' : 'status_pausecontent',
+            'local_notificationsagent',
+            ruleObj
+        );
+
         const isPaused = !ruleObj.status ? STATUS_TYPE.PAUSED : STATUS_TYPE.RESUMED;
         const updateStatusBtnText = isPaused ?
             await getString('statuspause', 'local_notificationsagent') :

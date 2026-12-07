@@ -1526,6 +1526,127 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
+     * A file whose root also carries the keys of an editor value ("text" and "format") is cleaned like any other:
+     * the title, the runtime parts and the nested editor text are cleaned at the storage door, and the same
+     * file without the extra keys stores the same clean values.
+     */
+    public function test_import_cleans_a_root_that_looks_like_an_editor_value(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $build = function (bool $extrakeys): array {
+            $payload = $this->import_payload(
+                [
+                    '1_messageagent_title' => 'Hello',
+                    '1_messageagent_message' => ['text' => '<script>alert(2)</script>Body', 'format' => FORMAT_HTML],
+                ],
+                ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+            );
+            $payload['title'] = '<script>x</script>Name';
+            $payload['runtime_group'] = ['runtime_days' => '1abc', 'runtime_hours' => '0', 'runtime_minutes' => '0'];
+            if ($extrakeys) {
+                $payload['text'] = '';
+                $payload['format'] = '1';
+            }
+
+            return $payload;
+        };
+        $stored = function (array $payload) use ($DB): array {
+            $rule = import_form::import_rule($payload, (int) $this->coursea->id);
+            $actions = rule::create_instance($rule->get_id())->get_actions();
+
+            return [
+                (string) $DB->get_field('notificationsagent_rule', 'name', ['id' => $rule->get_id()]),
+                (string) reset($actions)->get_parameters(),
+            ];
+        };
+
+        [$name, $parameters] = $stored($build(true));
+        $this->assertStringNotContainsString('<script', $name);
+        $this->assertStringContainsString('Name', $name);
+        $this->assertStringNotContainsString('<script', $parameters);
+        $this->assertStringContainsString('Body', $parameters);
+
+        // Control: the same file without the extra keys stores the same clean values.
+        [$controlname, $controlparameters] = $stored($build(false));
+        $this->assertSame($name, $controlname);
+        $this->assertStringNotContainsString('<script', $controlparameters);
+        $this->assertStringContainsString('Body', $controlparameters);
+
+        // A plain title round-trips unchanged.
+        $plain = $build(true);
+        $plain['title'] = 'Plain title';
+        $this->assertSame('Plain title', $stored($plain)[0]);
+    }
+
+    /**
+     * An import file over the size cap is refused before it is read, by the page and by the helper the modal
+     * form shares with it, and creates nothing; the same content under the cap imports.
+     */
+    public function test_import_refuses_a_file_over_the_size_cap(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $payload = $this->import_payload(
+            [
+                '1_messageagent_title' => 'Hello',
+                '1_messageagent_message' => ['text' => 'World', 'format' => FORMAT_HTML],
+            ],
+            ['1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT]]
+        );
+        $dir = make_request_directory();
+        $small = $dir . '/small.json';
+        $big = $dir . '/big.json';
+        file_put_contents($small, json_encode($payload));
+        file_put_contents($big, json_encode($payload + ['padding' => str_repeat('a', import_form::MAX_BYTES)]));
+        $this->assertLessThanOrEqual(import_form::MAX_BYTES, filesize($small));
+        $this->assertGreaterThan(import_form::MAX_BYTES, filesize($big));
+
+        // The shared helper: refuses before reading, reads the control.
+        try {
+            import_form::read_import_file($big);
+            $this->fail('An over-size file must be refused.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('import_toolarge', $e->errorcode);
+        }
+        $this->assertSame($payload, import_form::read_import_file($small));
+
+        // The page: the oversized upload creates no rule and says why; the control creates one.
+        $count = fn(): int => $DB->count_records('notificationsagent_rule');
+        $messages = static fn(): array => array_map(
+            static fn($notification): string => $notification->get_message(),
+            \core\notification::fetch()
+        );
+        $params = ['courseid' => $this->coursea->id, 'sesskey' => sesskey()];
+        $before = $count();
+        $_FILES = [
+            'userfile' => [
+                'name' => 'a.json',
+                'tmp_name' => $big,
+                'error' => UPLOAD_ERR_OK,
+                'size' => filesize($big),
+                'type' => '',
+            ],
+        ];
+        $this->assertSame('redirecterrordetected', $this->script_error('importrule.php', $params));
+        $this->assertSame([get_string('import_toolarge', 'local_notificationsagent')], $messages());
+        $this->assertSame($before, $count());
+
+        $_FILES = [
+            'userfile' => [
+                'name' => 'a.json',
+                'tmp_name' => $small,
+                'error' => UPLOAD_ERR_OK,
+                'size' => filesize($small),
+                'type' => '',
+            ],
+        ];
+        $this->assertSame('redirecterrordetected', $this->script_error('importrule.php', $params));
+        $this->assertSame($before + 1, $count());
+        $_FILES = [];
+    }
+
+    /**
      * Adminmanageplugins.php is the administrator's: a teacher hides no subplugin, and the administrator's own
      * request needs the session key.
      */
@@ -1615,6 +1736,56 @@ final class rule_access_test extends \advanced_testcase {
         $copy = $DB->get_record('notificationsagent_condition', $cloneac, '*', MUST_EXIST);
         $this->assertNotEquals($source->id, $copy->id);
         $this->assertSame($source->parameters, $copy->parameters);
+    }
+
+    /**
+     * A clone is the cloner's rule: its elements are judged against the cloner, not against the owner of the source.
+     * A non-editing teacher who may view and create rules (not manage them) clones an editing teacher's rule and
+     * names another user as the recipient of a user message: refused; the editing teacher cloning their own rule
+     * with the same recipient is accepted.
+     */
+    public function test_clone_judges_elements_against_the_cloner(): void {
+        global $DB;
+
+        $ruleid = $this->create_paused_valid_rule();
+        $contexta = context_course::instance($this->coursea->id);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'teacher'], MUST_EXIST);
+        assign_capability('notificationsaction/usermessageagent:usermessageagent', CAP_ALLOW, $roleid, $contexta->id, true);
+        $insert = editrule_form::FORM_JSON_ACTION_INSERT;
+        $post = static fn(rule $clone, int $recipient): \stdClass => (object) [
+            editrule_form::FORM_JSON_AC => '',
+            editrule_form::FORM_JSON_ACTION => json_encode(['7' => ['pluginname' => 'usermessageagent', 'action' => $insert]]),
+            '7_usermessageagent_title' => 'Hi',
+            '7_usermessageagent_message' => ['text' => 'Body', 'format' => FORMAT_HTML],
+            '7_usermessageagent_user' => $recipient,
+        ];
+
+        // The assistant holds the clone's door and the element's capability, and manages nobody's rules.
+        $this->setUser($this->assistant);
+        $this->assertTrue(has_capability('local/notificationsagent:viewcourserule', $contexta));
+        $this->assertTrue(has_capability('local/notificationsagent:createrule', $contexta));
+        $this->assertFalse(has_capability('local/notificationsagent:managecourserule', $contexta));
+        $this->assertTrue(has_capability('notificationsaction/usermessageagent:usermessageagent', $contexta));
+        $before = $DB->count_records('notificationsagent_rule');
+        $clone = rule::require_editor_allowed($contexta, rule::RULE_CLONE, $ruleid, rule::RULE_TYPE);
+        $data = $this->editor_post($clone, (array) $post($clone, (int) $this->student->id));
+        try {
+            $clone->save_form($data);
+            $this->fail('The assistant was allowed to name another user as the recipient.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('invalidruleelement', $e->errorcode);
+        }
+        $this->assertSame($before, $DB->count_records('notificationsagent_rule'));
+
+        // Control: the editing teacher, who manages the course's rules, clones their own rule with the same recipient.
+        $this->setUser($this->teacher);
+        $clone = rule::require_editor_allowed($contexta, rule::RULE_CLONE, $ruleid, rule::RULE_TYPE);
+        $clone->save_form($this->editor_post($clone, (array) $post($clone, (int) $this->student->id)));
+        $this->assertSame($before + 1, $DB->count_records('notificationsagent_rule'));
+        $this->assertTrue($DB->record_exists('notificationsagent_action', [
+            'ruleid' => $clone->get_id(),
+            'pluginname' => 'usermessageagent',
+        ]));
     }
 
     /**
@@ -2128,6 +2299,32 @@ final class rule_access_test extends \advanced_testcase {
         $this->assertSame('', $read((int) $other->id));
 
         $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $other->id]);
+        $this->assertSame($email, $read((int) $other->id));
+    }
+
+    /**
+     * An address shown to course members only is shown to a reader who shares a course with its owner, as core
+     * decides: a reader enrolled in the rule's course while the address owner's enrolment is suspended shares none
+     * and reads nothing; with the owner's enrolment active again they read it.
+     */
+    public function test_identity_placeholders_course_members_address_needs_a_shared_course(): void {
+        global $DB;
+
+        set_config('showuseridentity', '');
+        $DB->set_field('user', 'maildisplay', \core_user::MAILDISPLAY_COURSE_MEMBERS_ONLY, ['id' => $this->student->id]);
+        $other = $this->getDataGenerator()->create_and_enrol($this->coursea, 'student');
+        $read = $this->student_email_reader();
+        $email = \core_user::get_user($this->student->id)->email;
+        $contexta = context_course::instance($this->coursea->id);
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_SUSPENDED, ['userid' => $this->student->id]);
+        $this->assertFalse(has_capability('moodle/course:useremail', $contexta, $other));
+        $this->assertTrue(is_enrolled($contexta, $other, '', true));
+        $this->assertFalse(enrol_sharing_course($this->student->id, $other->id));
+        $this->assertSame('', $read((int) $other->id));
+
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $this->student->id]);
+        $this->assertTrue(enrol_sharing_course($this->student->id, $other->id));
         $this->assertSame($email, $read((int) $other->id));
     }
 }

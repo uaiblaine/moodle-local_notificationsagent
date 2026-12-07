@@ -152,11 +152,8 @@ class usergroupadd extends notificationconditionplugin {
 
         $this->get_ui_title($mform, $type);
 
-        // Every group only for somebody who may see them all; otherwise the editor's own groups.
-        $coursecontext = \context_course::instance($courseid);
-        $seeall = has_capability('moodle/site:accessallgroups', $coursecontext)
-            || has_capability('local/notificationsagent:managecourserule', $coursecontext);
-        $groups = groups_get_all_groups($courseid, $seeall ? null : $USER->id, null, 'g.id, g.name');
+        // A save asks the same list for its writer ({@see self::actor_may_choose()}).
+        $groups = self::groups_offered_to((int) $courseid, (int) $USER->id);
         $listgroups = [];
 
         if ($this->rule->template == rule::TEMPLATE_TYPE) {
@@ -202,6 +199,17 @@ class usergroupadd extends notificationconditionplugin {
     }
 
     /**
+     * Whether the group this condition names is one the picker offers the user writing it.
+     *
+     * @param int $courseid The rule's course.
+     * @param int $userid The user writing the condition.
+     * @return bool
+     */
+    public function actor_may_choose(int $courseid, int $userid): bool {
+        return $this->chosen_group_offered_to($courseid, $userid);
+    }
+
+    /**
      * Convert parameters for the notification plugin.
      *
      * This method should take an identifier and parameters for a notification
@@ -233,9 +241,11 @@ class usergroupadd extends notificationconditionplugin {
      */
     public function process_markups(&$content, $courseid, $options = null) {
         $jsonparams = json_decode($this->get_parameters());
-        !empty(groups_get_group_name($jsonparams->{self::UI_ACTIVITY})) ?
-                $group = groups_get_group_name($jsonparams->{self::UI_ACTIVITY}) :
-                $group = self::get_elements()[0];
+        $name = groups_get_group_name($jsonparams->{self::UI_ACTIVITY});
+        // Plain text for the card's template, which escapes it; the filters still apply (multilang).
+        $group = !empty($name)
+            ? format_string($name, true, ['context' => \context_course::instance($courseid), 'escape' => false])
+            : self::get_elements()[0];
         $groupstring = str_replace($this->get_elements(), $group, $this->get_title());
         $content[] = $groupstring;
     }

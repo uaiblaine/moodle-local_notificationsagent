@@ -118,8 +118,14 @@ class rules extends system_report {
             return false;
         }
 
-        return has_capability('local/notificationsagent:viewassistantreport', $this->get_context())
-            && \local_notificationsagent\rule::use_allowed($this->get_context());
+        $context = $this->get_context();
+        // The download script of core calls this after a login that does not name the course.
+        if ($level == CONTEXT_COURSE && !\local_notificationsagent\rule::viewer_may_enter($context)) {
+            return false;
+        }
+
+        return has_capability('local/notificationsagent:viewassistantreport', $context)
+            && \local_notificationsagent\rule::use_allowed($context);
     }
 
     /**

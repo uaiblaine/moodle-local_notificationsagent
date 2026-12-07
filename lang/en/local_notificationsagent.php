@@ -133,6 +133,7 @@ $string['import_desc'] = 'Select a JSON file to import the rules';
 $string['import_error'] = 'Cannot import rule, check your JSON file';
 $string['import_success'] = 'Rule imported successfuly';
 $string['import_title'] = 'Import rules';
+$string['import_toolarge'] = 'File is too large to import (limit 1 MB)';
 $string['importrulemissingcapability'] = 'Capability to import rules';
 $string['invalidruleelement'] = 'The rule contains a condition, exception or action that cannot be saved here.';
 $string['isnotrule'] = 'The given rule id is not a rule.';

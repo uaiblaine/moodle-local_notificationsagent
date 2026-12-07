@@ -338,8 +338,7 @@ Behaviour changes an administrator would notice:
 
 ## Open
 
-- **The engine never reads a subplugin's enabled flag at run time.** The save, the editor, the restore and the resume now ask it (SEC-10.1, SEC-11.3),
-  but the elements of a subplugin the administrator disables keep being evaluated and executed in existing rules.
+- ~~The engine never reads a subplugin's enabled flag at run time.~~ Fixed in round 2 (N4).
 - **The condition `check_capability()` takes no user.** `notificationconditionplugin::check_capability($context)` asks the session's user;
   `restore_verdict()` passes the restorer's id, which only the action subplugins read. For conditions the restore relies on the session switch below.
 - **The restore's `set_user` switch is unproven in a real request.** `decide_restored_rules()` switches the session to the restore's user so that
@@ -399,7 +398,7 @@ right comes only from the course role.
 The restore decides a template's flags with `managesiterule`, while `require_create_allowed()` allows a template in the site course only. Admin-only in
 practice.
 
-### F5 (info, not fixed) A clone's `usermessageagent` validation judges the source owner
+### F5 (info, fixed in round 2 as N2) A clone's `usermessageagent` validation judges the source owner
 
 The clone's validation of the recipient reads the source rule's owner, while the run-time gate (`owner_may_execute()`) refuses by the clone's owner. The clone
 can be accepted and then refused at run time.
@@ -418,3 +417,126 @@ rows) and the actions by a parameter match of any active rule, then paused each 
   naming it and a rule of the course whose parameters name something else stay active and mail nobody. The two earlier tests of the observer still hold.
 - **Gates.** `SEC_F1_cm_deleted_drops_condition_candidates`, `SEC_F1_cm_deleted_actions_ignore_course`, `SEC_F1_cm_deleted_ac_ignores_course`; the F1 gates
   `SEC_F1_conditions_naming_ignores_course_scope` and `SEC_F1_conditions_naming_ignores_parameters` redden this test too.
+
+## Round 2: re-audit of the fix (2026-12-07)
+
+A second external audit of `MOODLE_503_STABLE` at 93c0648 (the merge of the fix above), received the same day: five findings, RE-01 to RE-05, each a
+residue of a first-round item, and six informative notes, N1 to N6. Each was verified against the source by its own verifier, then fixed on the branch
+`fix/external-audit-2-2026-12-07`. Gates are in `mutations/gates.conf` under "Round 2" (tags `RE0x_*`, `N*_*`, `R2F*_*`).
+
+| Id | Finding | Auditor | Verdict | Status |
+|---|---|---|---|---|
+| RE-01 | Stored DOM XSS in the body of the five rule dialogs, through `{{#str}}` and `JSON.parse()` | high | confirmed (`=` must also be `\u003d`) | fixed |
+| RE-02 | The import sanitiser returns at the root when it carries `text` and `format` | medium | confirmed; low (every sink cleans) | fixed |
+| RE-03 | The rule report downloads for a lapsed enrolment or a hidden course through `reportbuilder/download.php` | medium | confirmed; the web services were already safe | fixed |
+| RE-04 | `usergroupadd` saves any group of the course; its name reaches the card | medium | confirmed; low-medium, no XSS | fixed |
+| RE-05 | Calendar conditions list hidden course events | low | refuted as a leak (core never hides a course event); hygiene | fixed, choice only |
+| N1 | `custominfo::validation()` reads `$child->id` of an "any group" node | info | confirmed, a warning | fixed |
+| N2 | A clone's elements are judged as the source owner's (round 1's F5) | info | partly: a non-editing teacher, not a student | fixed |
+| N3 | `itemgraded` saves a grade item its picker hides | info | confirmed, no disclosure | fixed |
+| N4 | The engine runs elements of a disabled subplugin (round 1's Open item) | info | confirmed | fixed |
+| N5 | "Course members only" e-mail checks the reader alone | info | confirmed; core's rule is `enrol_sharing_course()` | fixed |
+| N6 | No size bound on an imported file | info | confirmed | fixed |
+
+### RE-01 (high) The dialogs' question was markup
+
+The delete, share, share-all, unshare-all and status dialogs rendered `{{#str}}key, local_notificationsagent, {"title": "{{rule.title}}"}{{/str}}`. Mustache
+escapes `& < > " ' / ` and `=` but not the backslash, so a title such as `\u003cimg src\u003dx onerror\u003dalert(1)\u003e` passes PARAM_TEXT and every
+escape; core's string helper (`lib/amd/src/local/templates/renderer.js` and `mustache_string_helper` alike) `JSON.parse()`s the argument, and a
+`{{#str}}` result is inserted as HTML. A teacher's shared rule ran script in the administrator's session when they approved or rejected it. `delete` also
+carried `{{rule.type}}`, which holds the course short name and the owner's name. A lone backslash in a title broke the dialog's text.
+
+- **Fix.** Each module builds the question with `getString()` (`amd/src/rule/{delete,share,shareall,unshareall,update_status}.js`) and the template prints
+  `{{ rule.body }}`; no template hands a variable to a string helper.
+- **Tests.** `tests/output/modal_templates_test.php`: `test_no_string_helper_takes_a_variable` reads every template of the plugin and its subplugins by
+  glob; `test_modal_prints_question_as_text` renders each dialog with a title holding markup and JSON escapes, the question present and escaped (control)
+  and no element made of it.
+- **Gates.** `RE01_*_body_unescaped` (a triple stash, one per dialog), `RE01_shareall_str_with_variable` (the old shape).
+
+### RE-02 (medium, low in effect) The import's root could pass for an editor value
+
+`sanitise_import_data()` treated any array with `text` and `format` as an editor value, cleaned those two keys and returned, and it was first called on the
+file's root: a root with `"text": "", "format": 1` skipped the title's PARAM_TEXT, the runtime's PARAM_INT and every nested editor's `clean_text()`. The
+title is printed through `format_text()` and editor text is cleaned again where it is sent, so no script ran; the stored data broke the round's rule
+"cleaned once, at write time".
+
+- **Fix.** An editor value is one below the root whose keys are among `text`, `format`, `itemid`; `import_rule()` cleans the title and the runtime itself,
+  where it stores them, a second layer with no gate of its own (it reddens nothing while the sanitiser holds).
+- **Test.** `rule_access_test::test_import_cleans_a_root_that_looks_like_an_editor_value`, through `import_rule()`, with the same file without the extra keys
+  as its control.
+- **Gate.** `RE02_root_taken_for_editor`.
+
+### RE-03 (medium) The report's download page logs in without the course
+
+Core's `reportbuilder/download.php` calls `require_login()` without a course and then the system report's `can_view()`, which asked only the capability and
+the "disable user use" switch. A role assignment outlives a suspended or ended enrolment and `has_capability()` ignores course visibility, so a teacher
+whose enrolment lapsed downloaded every student's notification history, and a student of a hidden course their own rows. `report.php` and the report's web
+services (`validate_context()`) were already safe.
+
+- **Fix.** `rule::viewer_may_enter()`: a hidden course needs `moodle/course:viewhiddencourses`, then `is_viewing()` or an active enrolment (the fleet pattern
+  "an active way in as staff", never `can_access_course()`); the site course admits every user, as core's `is_enrolled()` does. `rules::can_view()` asks it
+  in a course context, and the import form asks the same predicate (diff read F3).
+- **Tests.** `rules_test::test_report_refuses_a_teacher_with_a_suspended_enrolment`, `..._a_student_of_a_hidden_course`,
+  `..._a_role_without_enrolment_and_admits_the_administrator` (guest access enabled without a password: `can_access_course()` says yes, the report says
+  no), each with its control; `import_form_test::test_check_access_refuses_a_suspended_teacher`.
+- **Gates.** `RE03_can_view_skips_way_in`, `RE03_hidden_course_entered`, `RE03_lapsed_role_enters`, `B_import_form_skips_enrolment`.
+
+### RE-04 and N3 (medium, low in effect) A save accepted what the picker hides
+
+`usergroupadd`'s picker lists the user's own groups (all of them with `accessallgroups` or `managecourserule`), filtered by core's group visibility; its
+validation accepted any group of the course, and the rule card printed the group's name. The add and remove group actions had the same gap, and
+`itemgraded` saved a grade item its picker hides. Validation also runs from the cron and the observers with no user, so the check for the writer cannot
+live there.
+
+- **Fix.** A seam beside the validated activity: `notificationplugin::actor_may_choose($courseid, $userid)` (true by default), overridden by the three group
+  plugins and `itemgraded`, each sharing one helper with its picker (`groups_offered_to()`, a mirror of `groups_get_all_groups()`' visibility rule for a
+  given user; `itemgraded::activities_offered_to()`). `rule::element_valid()` asks it for the writer, so a save, clone, import, resume or restore (as the
+  restorer) refuses a choice the picker would not offer. Group names on the card go through `format_string()`. The group actions also ask the owner's group
+  scope when they run (diff read F4).
+- **Tests.** `element_choice_access_test` (a separate-groups course with groups of visibility all and none, the student's own and another; a hidden grade
+  item; a restore decided for a user other than the session's), `test_group_names_on_the_card_go_through_format_string`, and
+  `test_execute_action_asks_the_owner_group_scope` in both actions.
+- **Gates.** `RE04_*`, `N3_*`, `R2F4_*`; the round-1 picker gates `SEC10_picker_*_all_groups` now point at the shared helper.
+
+### RE-05 (low, refuted as a leak) Hidden course events
+
+The calendar conditions listed and accepted course events with `visible = 0`. Core never writes such an event (only module events are hidden, with their
+module), so nothing leaked; the pickers now follow the calendar. The filter applies to choosing an event (the picker and the save's check), not to
+evaluating a saved one: there it would make an exception that names a since-hidden event read false and let the rule fire (diff read F1).
+
+- **Tests.** `test_hidden_course_event_is_not_offered` and `test_hidden_saved_event_still_evaluates` in both conditions.
+- **Gates.** `RE05_*`, `R2F1_*`.
+
+### Notes N1, N2, N4, N5, N6
+
+- **N1.** `custominfo::validation()` reads `$child->id ?? 0` for group and grouping nodes. Test `ac_test::test_validation_accepts_a_group_node_without_an_id`;
+  gate `N1_group_node_without_id_warns`.
+- **N2.** A student clones only their own rules (the clone needs `allows(EFFECT_VIEW)`), but a non-editing teacher could clone an editing teacher's rule and
+  save a recipient judged as the editing teacher's. `require_manage_allowed()` makes the clone the cloner's once its access check has passed. Test
+  `rule_access_test::test_clone_judges_elements_against_the_cloner`; gate `N2_clone_judged_against_source_owner`.
+- **N4.** `rule::uses_disabled_subplugin()` reads the rule's stored condition and action rows (and the availability types inside an `ac` tree, diff read
+  F2) against the enabled and the installed plugins; the engine skips such a rule whole. Dropping only the element would widen the rule. Triggers that fall
+  due while it is disabled are not replayed. Tests in `tests/engine/notificationsagent_engine_test.php`; gates `N4_*`, `R2F2_availability_types_ignored`.
+- **N5.** `identity_value()` shows a "course members only" address when `enrol_sharing_course($person, $reader)` holds, as core's profile does. Test
+  `rule_access_test::test_identity_placeholders_course_members_address_needs_a_shared_course`; gate `N5_course_members_reader_only`, and the round-1 gate
+  `SEC14_identity_course_members_only_open` re-anchored.
+- **N6.** `import_form::read_import_file()` refuses a file over `import_form::MAX_BYTES` (1 MB) before reading it, for the modal form and `importrule.php`;
+  the file picker carries the same `maxbytes`. Test `rule_access_test::test_import_refuses_a_file_over_the_size_cap`; gate `N6_import_size_uncapped`.
+
+### Diff read of round 2
+
+A `security-diff-read` of the round's diff found no blocking defect. F1 (the hidden-event filter reached evaluation), F2 (N4 missed availability types),
+F3 (the import form kept its own "may enter" predicate; core's dynamic form already validates the context, so consistency only) and F4 (the group actions
+asked the scope at save time only) are fixed as above; a temporary import file that could not be saved is refused and the file is removed after reading.
+Not changed: the availability tree's group nodes are not limited to the picker of core's availability editor (the `ac` condition is for holders of
+`managecourserule` only, a decision of round 1); `uses_disabled_subplugin()` costs two indexed queries per rule per cron run; `Notification.addNotification()`
+receives only web service warnings without rule text.
+`uses_disabled_availability_type()` reads an `ac` tree that does not decode as naming no disabled type; such a tree already fails closed when the
+condition is evaluated (round 1, SEC-06), and no test of this round holds that path.
+
+### Still open after round 2
+
+- The condition `check_capability()` takes no user, the restore's `set_user` switch is unproven in a real request, and the assignment lock is unproven under
+  real contention (round 1, above).
+- RE-03 is tested through `can_view()`, the hook core's download page runs; the download itself has not been run in a browser or on the mini cluster.
+- Re-enabling a subplugin queues no trigger rebuild, so a rule whose only trigger fell due while it was disabled waits for its next event.

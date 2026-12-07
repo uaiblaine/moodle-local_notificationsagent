@@ -24,6 +24,7 @@
 
 namespace notificationsaction_addusergroup;
 
+use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\helper\test\phpunitutil;
 use local_notificationsagent\notificationplugin;
@@ -126,5 +127,48 @@ final class addusergroup_security_test extends \advanced_testcase {
         }
 
         return $options;
+    }
+
+    /**
+     * At run time the owner must still be offered the group by the picker's rule: an owner who holds the action's
+     * capability and managegroups but neither accessallgroups nor managecourserule is refused once they have
+     * left the group (the control is the same call while they are in it).
+     */
+    public function test_execute_action_asks_the_owner_group_scope(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $owner = $generator->create_and_enrol($course, 'editingteacher');
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $coursecontext = \context_course::instance($course->id);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/site:accessallgroups', CAP_PROHIBIT, $roleid, $coursecontext->id);
+        assign_capability('local/notificationsagent:managecourserule', CAP_PROHIBIT, $roleid, $coursecontext->id);
+
+        $rule = new rule();
+        $rule->set_createdby((int) $owner->id);
+        $evalcontext = new evaluationcontext();
+        $evalcontext->set_userid((int) $owner->id);
+        $evalcontext->set_courseid((int) $course->id);
+        $evalcontext->set_rule($rule);
+        $subplugin = new addusergroup($rule->to_record());
+        $params = json_encode([notificationplugin::UI_ACTIVITY => $group->id]);
+
+        // Convenient facts: the owner holds both capabilities of the action and neither of the wide ones.
+        $this->assertTrue($subplugin->check_capability($coursecontext, (int) $owner->id));
+        $this->assertFalse(has_capability('moodle/site:accessallgroups', $coursecontext, $owner));
+        $this->assertFalse(has_capability('local/notificationsagent:managecourserule', $coursecontext, $owner));
+
+        // Control: while a member of the group, the action runs.
+        $generator->create_group_member(['groupid' => $group->id, 'userid' => $owner->id]);
+        $this->assertTrue($subplugin->execute_action($evalcontext, $params));
+        $this->assertTrue(groups_is_member($group->id, $owner->id));
+
+        // Removed from the group, the same action no longer runs and adds nobody.
+        groups_remove_member($group->id, $owner->id);
+        $this->assertFalse($subplugin->execute_action($evalcontext, $params));
+        $this->assertFalse(groups_is_member($group->id, $owner->id));
     }
 }

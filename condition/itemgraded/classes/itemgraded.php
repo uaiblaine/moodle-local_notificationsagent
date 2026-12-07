@@ -164,6 +164,8 @@ class itemgraded extends notificationconditionplugin {
      * @param string $type The type of the notification plugin.
      */
     public function get_ui($mform, $courseid, $type) {
+        global $USER;
+
         $this->get_ui_title($mform, $type);
 
         $gradegroup[] = $mform->createElement(
@@ -197,27 +199,8 @@ class itemgraded extends notificationconditionplugin {
             'required'
         );
 
-        $listactivities = [];
-        $items = \grade_item::fetch_all(['courseid' => $courseid, 'itemtype' => 'mod']);
-        $items = $items ? $items : [];
-        $modinfo = get_fast_modinfo($courseid);
-        $canviewhidden = has_capability('moodle/grade:viewhidden', \context_course::instance($courseid));
-        foreach ($items as $i => $item) {
-            // A hidden item is listed only to somebody who may see hidden grades.
-            if (!$canviewhidden && $item->is_hidden()) {
-                continue;
-            }
-            $cm = get_coursemodule_from_instance(
-                $item->itemmodule,
-                $item->iteminstance,
-                $courseid
-            );
-            // A grade item can outlive its module (a deletion in progress, a broken course): nothing to pick.
-            if (!$cm || !isset($modinfo->cms[$cm->id]) || !$modinfo->cms[$cm->id]->uservisible) {
-                continue;
-            }
-            $listactivities[$cm->id] = format_string($item->get_name(true));
-        }
+        // A save asks the same list for its writer ({@see self::actor_may_choose()}).
+        $listactivities = self::activities_offered_to((int) $courseid, (int) $USER->id);
 
         if ($this->rule->template == rule::TEMPLATE_TYPE) {
             $listactivities['0'] = 'AAAA';
@@ -253,6 +236,57 @@ class itemgraded extends notificationconditionplugin {
      */
     public function check_capability($context) {
         return has_capability('notificationscondition/itemgraded:itemgraded', $context);
+    }
+
+    /**
+     * The graded activities of a course the picker offers a user, names keyed by course module id.
+     *
+     * An activity the user does not see is not offered, nor one whose grade item the gradebook hides unless the user
+     * holds moodle/grade:viewhidden. The picker lists these for the session's user, {@see self::actor_may_choose()}
+     * for the user writing the condition.
+     *
+     * @param int $courseid Course id.
+     * @param int $userid The user the picker is for.
+     * @return string[] Activity names keyed by course module id.
+     */
+    private static function activities_offered_to(int $courseid, int $userid): array {
+        $offered = [];
+        $items = \grade_item::fetch_all(['courseid' => $courseid, 'itemtype' => 'mod']);
+        $items = $items ? $items : [];
+        $modinfo = get_fast_modinfo($courseid, $userid);
+        $canviewhidden = has_capability('moodle/grade:viewhidden', \context_course::instance($courseid), $userid);
+        foreach ($items as $item) {
+            // A hidden item is listed only to somebody who may see hidden grades.
+            if (!$canviewhidden && $item->is_hidden()) {
+                continue;
+            }
+            $cm = get_coursemodule_from_instance(
+                $item->itemmodule,
+                $item->iteminstance,
+                $courseid
+            );
+            // A grade item can outlive its module (a deletion in progress, a broken course): nothing to pick.
+            if (!$cm || !isset($modinfo->cms[$cm->id]) || !$modinfo->cms[$cm->id]->uservisible) {
+                continue;
+            }
+            $offered[$cm->id] = format_string($item->get_name(true));
+        }
+
+        return $offered;
+    }
+
+    /**
+     * Whether the activity this condition names is one the picker offers the user writing it.
+     *
+     * @param int $courseid The rule's course.
+     * @param int $userid The user writing the condition.
+     * @return bool
+     */
+    public function actor_may_choose(int $courseid, int $userid): bool {
+        $parameters = json_decode($this->get_parameters() ?? '', true);
+        $cmid = is_array($parameters) ? (int) ($parameters[self::UI_ACTIVITY] ?? 0) : 0;
+
+        return isset(self::activities_offered_to($courseid, $userid)[$cmid]);
     }
 
     /**
