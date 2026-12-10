@@ -24,7 +24,15 @@ named `<upstream release>+uai.<N>`.
 ### Changed
 
 - The late-enrolment scheduling of upstream's 5.3 sync applies to active participants only: a
-  student role on a suspended, ended or not yet started enrolment schedules nothing.
+  student role on a suspended, ended or not yet started enrolment schedules nothing, and neither
+  does a suspended account.
+- A late student is scheduled from what they were sent, read from the report: a second student
+  role, a re-enrolment or a second enrolment method of a student the generic notification already
+  reached schedules nothing, and a student is scheduled only for generic notifications that went
+  out without them. A student's own trigger of a generic rule stops once the rule reached them
+  as many times as it fires, generic notifications included. The nine conditions share one
+  scheduler that keeps one late trigger per rule and student, and the trigger cron evaluates a
+  rule once per course and user in a run.
 - `itemgraded` keeps the hidden-grade rule and the picker's scope with grade items: a stored grade
   item must belong to the course and to the activity the condition names, and must be one the
   picker offers its writer.

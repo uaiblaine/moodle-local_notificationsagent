@@ -133,53 +133,16 @@ class notificationscondition_coursestart_observer {
 
             $isgeneric = $subplugin->is_generic() && rule::is_rule_generic($subplugin->rule->id);
             if ($isgeneric) {
-                self::schedule_late_user($subplugin, $context);
+                notificationsagent::schedule_late_user_trigger(
+                    $subplugin,
+                    $courseid,
+                    $userid,
+                    fn() => notificationsagent::now()
+                );
                 continue;
             }
 
             notificationsagent::generate_cache_triggers($subplugin, $context);
         }
-    }
-
-    /**
-     * Insert one trigger when the generic notification has already gone out.
-     *
-     * Until that launched row exists, the pending generic trigger still expands
-     * to whoever holds a student-archetype role. A clock check in that gap writes a second row.
-     *
-     * @param coursestart $subplugin Condition instance
-     * @param evaluationcontext $context Context with the enrolled user
-     * @return void
-     */
-    private static function schedule_late_user(coursestart $subplugin, evaluationcontext $context): void {
-        global $DB;
-
-        $userid = $context->get_userid();
-        $courseid = $context->get_courseid();
-        $rule = $subplugin->rule;
-        $fired = $DB->record_exists('notificationsagent_launched', [
-            'ruleid' => $rule->id,
-            'courseid' => $courseid,
-            'userid' => notificationsagent::GENERIC_USERID,
-        ]);
-        if (!$fired) {
-            return;
-        }
-
-        $limit = rule::get_limit_reached_by_users($courseid, $rule->id, $rule->timesfired, [$userid]);
-        if (!empty($limit[$userid]) || notificationsagent::is_ruleoff($rule->id, $userid, $courseid)) {
-            return;
-        }
-
-        $params = [$userid, $courseid, $subplugin->get_id()];
-        $delete = ["(userid = ? AND courseid = ? AND conditionid = ?)"];
-        $row = [
-            'userid' => $userid,
-            'courseid' => $courseid,
-            'startdate' => notificationsagent::now(),
-            'conditionid' => $subplugin->get_id(),
-            'ruleid' => $rule->id,
-        ];
-        notificationsagent::set_time_trigger($delete, [$row], $params);
     }
 }

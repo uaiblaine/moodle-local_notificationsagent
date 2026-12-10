@@ -677,6 +677,86 @@ class notificationsagent {
     }
 
     /**
+     * Schedule a student who joined a course after a generic rule's notification went out there.
+     *
+     * A generic rule fires for {@see self::GENERIC_USERID} and reaches whoever {@see self::get_usersbycourse()} returns
+     * at that moment; a notification still due reaches a newcomer with everybody. A role assignment also comes from a
+     * second student role, a re-enrolment or a second enrolment method of somebody a notification already reached, so
+     * the decision reads what this student was sent ({@see rule::get_times_sent()}): they are scheduled while they have
+     * fewer sends than the generic notifications that already went out. Every condition observing the assignment
+     * calls this, and the rule keeps one trigger per student, due when its latest condition is.
+     *
+     * @param notificationconditionplugin $subplugin The condition whose observer saw the assignment
+     * @param int $courseid Course id
+     * @param int $userid The student
+     * @param \Closure $startdate Returns when the trigger is due, or null or false for no trigger; called only for a
+     *                            student who qualifies, so it may write what the trigger needs
+     * @return bool Whether a trigger was written
+     */
+    public static function schedule_late_user_trigger(
+        notificationconditionplugin $subplugin,
+        int $courseid,
+        int $userid,
+        \Closure $startdate
+    ): bool {
+        global $DB;
+
+        $ruleid = (int) $subplugin->rule->id;
+        // The accounts get_usersbycourse() lets a generic notification reach.
+        if (!$DB->record_exists('user', ['id' => $userid, 'deleted' => 0, 'suspended' => 0])) {
+            return false;
+        }
+
+        $sentout = $DB->get_field('notificationsagent_launched', 'timesfired', [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'userid' => self::GENERIC_USERID,
+        ]);
+        if ($sentout === false) {
+            return false;
+        }
+        $owed = min((int) $sentout, (int) $subplugin->rule->timesfired);
+        if (rule::get_times_sent($ruleid, $courseid, $userid) >= $owed || self::is_ruleoff($ruleid, $userid, $courseid)) {
+            return false;
+        }
+
+        $due = $startdate();
+        if ($due === null || $due === false) {
+            return false;
+        }
+        $due = (int) $due;
+        $conditionid = (int) $subplugin->get_id();
+        $pending = $DB->get_records_sql(
+            'SELECT id, startdate, conditionid
+               FROM {notificationsagent_triggers}
+              WHERE ruleid = :ruleid AND courseid = :courseid AND userid = :userid
+           ORDER BY startdate DESC, conditionid DESC',
+            ['ruleid' => $ruleid, 'courseid' => $courseid, 'userid' => $userid],
+            0,
+            1
+        );
+        $pending = reset($pending);
+        if ($pending && (int) $pending->startdate > $due) {
+            $due = (int) $pending->startdate;
+            $conditionid = (int) $pending->conditionid;
+        }
+
+        self::set_time_trigger(
+            ['(userid = ? AND courseid = ? AND ruleid = ?)'],
+            [[
+                'userid' => $userid,
+                'courseid' => $courseid,
+                'startdate' => $due,
+                'conditionid' => $conditionid,
+                'ruleid' => $ruleid,
+            ]],
+            [$userid, $courseid, $ruleid]
+        );
+
+        return true;
+    }
+
+    /**
      *  Generate cache and triggers function.
      *
      * @param object $subplugin

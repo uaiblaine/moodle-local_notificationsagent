@@ -68,12 +68,22 @@ class notificationsagent_trigger_cron extends scheduled_task {
 
         // Rules contained earlier in this run: the batch was read before, so their later rows are still in it.
         $contained = [];
+        // Rule, course and user already evaluated in this run. A rule is evaluated whole whichever condition's trigger
+        // is due and at this run's time, so a second row can only fire it again: the first one's success deletes its
+        // siblings from the table, not from this batch.
+        $evaluated = [];
         // Evalutate rules.
         foreach ($triggers as $trigger) {
+            $key = $trigger->ruleid . '/' . $trigger->courseid . '/' . $trigger->userid;
             if (isset($contained[$trigger->ruleid]) || isset($contained[$trigger->ruleid . '/' . $trigger->courseid])) {
                 $cronlastrun = $trigger->startdate;
                 continue;
             }
+            if (isset($evaluated[$key])) {
+                $cronlastrun = $trigger->startdate;
+                continue;
+            }
+            $evaluated[$key] = true;
             try {
                 notificationsagent_engine::notificationsagent_engine_evaluate_rule(
                     [$trigger->ruleid],

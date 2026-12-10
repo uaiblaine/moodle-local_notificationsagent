@@ -285,14 +285,17 @@ class evaluationcontext {
      * @return bool $isevaluate Is the context evaluable?
      */
     public function is_evaluate($rule) {
-        $isevaluate = false;
-
         $record = $rule->get_launched($this);
-        if (empty($record) || ($record->timesfired < $rule->get_timesfired())) {
-            $isevaluate = true;
+        $timesfired = empty($record) ? 0 : (int) $record->timesfired;
+        // A generic rule's notification reaches a student without writing a launched row of theirs.
+        if ($rule->get_isgeneric() && $this->get_userid() > 0) {
+            $timesfired = max(
+                $timesfired,
+                rule::get_times_sent((int) $rule->get_id(), (int) $this->get_courseid(), (int) $this->get_userid())
+            );
         }
 
-        return $isevaluate;
+        return $timesfired < (int) $rule->get_timesfired();
     }
 
     /**

@@ -2693,6 +2693,36 @@ class rule {
     }
 
     /**
+     * How many times the rule reached a user in a course.
+     *
+     * A generic rule's notification writes a report row per action for each student it reaches and a launched row for
+     * {@see notificationsagent::GENERIC_USERID} only, so the report is the record of what the student was sent; the
+     * busiest action counts the firings. The user's own launched row counts too. Both go together on every deletion
+     * path ({@see \local_notificationsagent\local\rule_eraser}, the privacy provider), so a count that drops to 0 is
+     * a history somebody erased.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course id
+     * @param int $userid User id
+     * @return int
+     */
+    public static function get_times_sent(int $ruleid, int $courseid, int $userid): int {
+        global $DB;
+
+        $params = ['ruleid' => $ruleid, 'courseid' => $courseid, 'userid' => $userid];
+        $peraction = $DB->get_records_sql_menu(
+            'SELECT actionid, COUNT(1)
+               FROM {notificationsagent_report}
+              WHERE ruleid = :ruleid AND courseid = :courseid AND userid = :userid
+           GROUP BY actionid',
+            $params
+        );
+        $launched = (int) $DB->get_field('notificationsagent_launched', 'timesfired', $params);
+
+        return max($launched, 0, ...array_map('intval', array_values($peraction)));
+    }
+
+    /**
      * Rejects the request to share a rule to all
      *
      * @param int $id Rule ID
