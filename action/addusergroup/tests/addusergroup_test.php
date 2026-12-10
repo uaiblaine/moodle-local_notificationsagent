@@ -254,8 +254,8 @@ final class addusergroup_test extends \advanced_testcase {
      * Data provider for get ui.
      */
     public static function dataprovidergetui(): Generator {
-        yield ['creategroup' => false];
-        yield ['creategroup' => true];
+        yield 'without course group' => ['creategroup' => false];
+        yield 'with course group' => ['creategroup' => true];
     }
 
     /**

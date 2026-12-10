@@ -53,6 +53,13 @@ class itemgraded extends notificationconditionplugin {
     public const NAME = 'itemgraded';
 
     /**
+     * Grade item id stored next to the course-module id.
+     *
+     * The cmid key stays a course module id: restore and the parent observer look it up that way.
+     */
+    public const UI_GRADEITEM = 'gradeitemid';
+
+    /**
      * Subplugin title
      *
      * @return \lang_string|string
@@ -83,23 +90,11 @@ class itemgraded extends notificationconditionplugin {
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
         $params = json_decode($context->get_params());
-
-        try {
-            $cm = get_coursemodule_from_id('', $params->{self::UI_ACTIVITY}, 0, false, MUST_EXIST);
-
-            $usergrade = grade_get_grades($courseid, 'mod', $cm->modname, $cm->instance, $userid);
-        } catch (\coding_exception $e) {
-            debugging($e->getMessage(), DEBUG_DEVELOPER);
-            return false;
-        }
-
-        if (
-            isset($usergrade->items[0]->grades[$userid]->grade)
-            && self::is_grade_visible_to($usergrade->items[0], $usergrade->items[0]->grades[$userid], $courseid, $userid)
-        ) {
+        $uservalue = $this->user_grade_value($params, $courseid, $userid);
+        if ($uservalue !== null) {
             $gradeisachieved = notificationsagent::evaluate_expression(
                 $params->{self::UI_OP},
-                $usergrade->items[0]->grades[$userid]->grade,
+                $uservalue,
                 $params->{self::UI_GRADE}
             );
         }
@@ -118,13 +113,13 @@ class itemgraded extends notificationconditionplugin {
      * unless that person holds moodle/grade:viewhidden, as in core's user report. The rule's actions can
      * message that person whoever wrote the rule, so a rule must not reveal what the gradebook hides from them.
      *
-     * @param \stdClass $item Item entry of grade_get_grades()
-     * @param \stdClass $grade The user's entry of that item
+     * @param object $item Item entry of grade_get_grades(), or the grade_item
+     * @param object $grade The user's entry of that item, or their grade_grade
      * @param int $courseid Course id
      * @param int $userid User the grade is about
      * @return bool
      */
-    private static function is_grade_visible_to(\stdClass $item, \stdClass $grade, int $courseid, int $userid): bool {
+    private static function is_grade_visible_to(object $item, object $grade, int $courseid, int $userid): bool {
         // Core folds the item's hidden state into the grade's (grade_grade::is_hidden()), so the item test is a floor.
         if (empty($item->hidden) && empty($grade->hidden)) {
             return true;
@@ -200,7 +195,7 @@ class itemgraded extends notificationconditionplugin {
         );
 
         // A save asks the same list for its writer ({@see self::actor_may_choose()}).
-        $listactivities = self::activities_offered_to((int) $courseid, (int) $USER->id);
+        $listactivities = array_column($this->activities_offered_to((int) $courseid, (int) $USER->id), 'name', 'gradeitemid');
 
         if ($this->rule->template == rule::TEMPLATE_TYPE) {
             $listactivities['0'] = 'AAAA';
@@ -239,44 +234,44 @@ class itemgraded extends notificationconditionplugin {
     }
 
     /**
-     * The graded activities of a course the picker offers a user, names keyed by course module id.
+     * The grade items of a course the picker offers a user, keyed by grade item id.
      *
-     * An activity the user does not see is not offered, nor one whose grade item the gradebook hides unless the user
+     * An item whose activity the user does not see is not offered, nor one the gradebook hides unless the user
      * holds moodle/grade:viewhidden. The picker lists these for the session's user, {@see self::actor_may_choose()}
      * for the user writing the condition.
      *
      * @param int $courseid Course id.
      * @param int $userid The user the picker is for.
-     * @return string[] Activity names keyed by course module id.
+     * @return array Entries keyed by grade item id, each with gradeitemid, cmid and name (format_string() applied).
      */
-    private static function activities_offered_to(int $courseid, int $userid): array {
+    private function activities_offered_to(int $courseid, int $userid): array {
         $offered = [];
-        $items = \grade_item::fetch_all(['courseid' => $courseid, 'itemtype' => 'mod']);
-        $items = $items ? $items : [];
         $modinfo = get_fast_modinfo($courseid, $userid);
         $canviewhidden = has_capability('moodle/grade:viewhidden', \context_course::instance($courseid), $userid);
-        foreach ($items as $item) {
+        foreach ($this->mod_grade_items($courseid) as $item) {
             // A hidden item is listed only to somebody who may see hidden grades.
             if (!$canviewhidden && $item->is_hidden()) {
                 continue;
             }
-            $cm = get_coursemodule_from_instance(
-                $item->itemmodule,
-                $item->iteminstance,
-                $courseid
-            );
-            // A grade item can outlive its module (a deletion in progress, a broken course): nothing to pick.
-            if (!$cm || !isset($modinfo->cms[$cm->id]) || !$modinfo->cms[$cm->id]->uservisible) {
+            $cm = $modinfo->instances[$item->itemmodule][$item->iteminstance] ?? null;
+            if (!$cm || !$cm->uservisible) {
                 continue;
             }
-            $offered[$cm->id] = format_string($item->get_name(true));
+            $offered[(int) $item->id] = [
+                'gradeitemid' => (int) $item->id,
+                'cmid' => (int) $cm->id,
+                'name' => format_string($item->get_name(true)),
+            ];
         }
 
         return $offered;
     }
 
     /**
-     * Whether the activity this condition names is one the picker offers the user writing it.
+     * Whether the grade item this condition names is one the picker offers the user writing it.
+     *
+     * A condition stored before the grade item was recorded names its activity only: one of that activity's
+     * offered items must exist. That the item belongs to the activity is {@see self::validation()}'s rule.
      *
      * @param int $courseid The rule's course.
      * @param int $userid The user writing the condition.
@@ -284,9 +279,16 @@ class itemgraded extends notificationconditionplugin {
      */
     public function actor_may_choose(int $courseid, int $userid): bool {
         $parameters = json_decode($this->get_parameters() ?? '', true);
-        $cmid = is_array($parameters) ? (int) ($parameters[self::UI_ACTIVITY] ?? 0) : 0;
+        if (!is_array($parameters)) {
+            return false;
+        }
+        $offered = $this->activities_offered_to($courseid, $userid);
+        $gradeitemid = (int) ($parameters[self::UI_GRADEITEM] ?? 0);
+        if ($gradeitemid) {
+            return isset($offered[$gradeitemid]);
+        }
 
-        return isset(self::activities_offered_to($courseid, $userid)[$cmid]);
+        return in_array((int) ($parameters[self::UI_ACTIVITY] ?? 0), array_column($offered, 'cmid'), true);
     }
 
     /**
@@ -301,15 +303,26 @@ class itemgraded extends notificationconditionplugin {
      */
     public function convert_parameters($params) {
         $params = (array) $params;
-        $activity = $params[$this->get_name_ui(self::UI_ACTIVITY)] ?? 0;
+        $gradeitemid = (int) ($params[$this->get_name_ui(self::UI_ACTIVITY)] ?? 0);
         $op = self::OPERATORS[$params[$this->get_name_ui(self::UI_OP)]] ?? '';
         $grade = $params[$this->get_name_ui(self::UI_GRADE)] ?? 0;
+
+        $cmid = 0;
+        $item = $gradeitemid ? \grade_item::fetch(['id' => $gradeitemid, 'itemtype' => 'mod']) : false;
+        if ($item) {
+            $cm = get_coursemodule_from_instance($item->itemmodule, $item->iteminstance, $item->courseid);
+            if ($cm) {
+                $cmid = (int) $cm->id;
+            }
+        }
+
         $this->set_parameters(json_encode([
-                self::UI_ACTIVITY => (int) $activity,
+                self::UI_ACTIVITY => $cmid,
+                self::UI_GRADEITEM => $gradeitemid,
                 self::UI_OP => (string) $op,
                 self::UI_GRADE => (float) $grade,
         ]));
-        $this->set_cmid((int) $activity);
+        $this->set_cmid($cmid);
         return $this->get_parameters();
     }
 
@@ -329,9 +342,16 @@ class itemgraded extends notificationconditionplugin {
         $jsonparams = json_decode($this->get_parameters());
 
         $activityname = '[AAAA]';
-        $cmid = $jsonparams->{self::UI_ACTIVITY};
-        $fastmodinfo = get_fast_modinfo($courseid);
-        $activityname = isset($fastmodinfo->cms[$cmid]) ? $fastmodinfo->cms[$cmid]->name : $activityname;
+        if (!empty($jsonparams->{self::UI_GRADEITEM})) {
+            $item = \grade_item::fetch(['id' => (int) $jsonparams->{self::UI_GRADEITEM}, 'courseid' => $courseid]);
+            if ($item) {
+                $activityname = $item->get_name(true);
+            }
+        } else if (!empty($jsonparams->{self::UI_ACTIVITY})) {
+            $fastmodinfo = get_fast_modinfo($courseid);
+            $cmid = $jsonparams->{self::UI_ACTIVITY};
+            $activityname = isset($fastmodinfo->cms[$cmid]) ? $fastmodinfo->cms[$cmid]->name : $activityname;
+        }
 
         $paramstoreplace = [$jsonparams->{self::UI_OP}, $jsonparams->{self::UI_GRADE}, $activityname];
         $humanvalue = str_replace($this->get_elements(), $paramstoreplace, $this->get_title());
@@ -346,5 +366,208 @@ class itemgraded extends notificationconditionplugin {
      */
     public function is_generic() {
         return false;
+    }
+
+    /**
+     * Validate the stored grade item as well as the course module.
+     *
+     * @param int $courseid Course id
+     * @param array|null $array Form errors, or null outside the form
+     * @param bool $onlyverifysiteid Only check the site id
+     * @return bool|string
+     */
+    public function validation($courseid, &$array = null, $onlyverifysiteid = false) {
+        $validation = parent::validation($courseid, $array, $onlyverifysiteid);
+        if ($validation === 'break' || $onlyverifysiteid) {
+            return $validation === 'break' ? true : $validation;
+        }
+        if (is_null($array) && !$validation) {
+            return $validation;
+        }
+
+        $data = json_decode($this->get_parameters() ?? '', true);
+        $gradeitemid = $data[self::UI_GRADEITEM] ?? 0;
+        if (empty($gradeitemid)) {
+            return $validation;
+        }
+
+        // A restored value reaches the query below: it must read as an id.
+        $isid = is_int($gradeitemid) || (is_string($gradeitemid) && ctype_digit($gradeitemid));
+        $item = $isid ? \grade_item::fetch(['id' => (int) $gradeitemid, 'courseid' => $courseid, 'itemtype' => 'mod']) : false;
+        // The grade item must be one of the activity the condition names: the observers find it by that activity.
+        if (!$item || empty($data[self::UI_ACTIVITY]) || self::item_cmid($item) !== (int) $data[self::UI_ACTIVITY]) {
+            if (is_array($array)) {
+                $array[$this->get_name_ui(self::UI_ACTIVITY)] = get_string(
+                    'validation_gradeitem',
+                    'notificationscondition_itemgraded'
+                );
+            }
+            return false;
+        }
+
+        return $validation;
+    }
+
+    /**
+     * Select the grade item in the form. Legacy rows only stored the course module id.
+     *
+     * @return array
+     */
+    public function load_dataform() {
+        $data = parent::load_dataform();
+        $params = json_decode($this->get_parameters() ?? '');
+        if (empty($params)) {
+            return $data;
+        }
+
+        $gradeitemid = $params->{self::UI_GRADEITEM} ?? 0;
+        if (empty($gradeitemid) && !empty($params->{self::UI_ACTIVITY})) {
+            $gradeitemid = $this->first_grade_item_id((int) $params->{self::UI_ACTIVITY});
+        }
+        if (!empty($gradeitemid)) {
+            $data[$this->get_name_ui(self::UI_ACTIVITY)] = $gradeitemid;
+        }
+        return $data;
+    }
+
+    /**
+     * Remap the grade item id after the parent has remapped the course module.
+     *
+     * @param string $restoreid Restore identifier
+     * @param int $courseid Course identifier
+     * @param \base_logger $logger Logger
+     * @return bool|void
+     */
+    public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
+        global $DB;
+
+        $params = json_decode($this->get_parameters());
+        $oldgradeitemid = (int) ($params->{self::UI_GRADEITEM} ?? 0);
+        $result = parent::update_after_restore($restoreid, $courseid, $logger);
+        if (empty($oldgradeitemid)) {
+            return $result;
+        }
+
+        $rec = \restore_dbops::get_backup_ids_record($restoreid, 'grade_item', $oldgradeitemid);
+        if (!$rec || !$rec->newitemid || (int) $rec->newitemid === (int) $oldgradeitemid) {
+            return $result;
+        }
+
+        $record = $DB->get_record('notificationsagent_condition', ['id' => $this->get_id()], '*', MUST_EXIST);
+        $newparameters = json_decode($record->parameters);
+        $newparameters->{self::UI_GRADEITEM} = (int) $rec->newitemid;
+        $record->parameters = json_encode($newparameters);
+        $DB->update_record('notificationsagent_condition', $record);
+        notificationsagent::invalidate_conditions_cache();
+        return $result;
+    }
+
+    /**
+     * Grade value used by the condition.
+     *
+     * A stored grade item id selects that item. Older rows only have a course module id
+     * and keep the previous behaviour: the first grade item of the module.
+     *
+     * @param \stdClass $params Condition parameters
+     * @param int $courseid Course id
+     * @param int $userid User id
+     * @return float|null
+     */
+    private function user_grade_value($params, $courseid, $userid): ?float {
+        if (!empty($params->{self::UI_GRADEITEM})) {
+            $item = \grade_item::fetch([
+                'id' => (int) $params->{self::UI_GRADEITEM},
+                'courseid' => $courseid,
+                'itemtype' => 'mod',
+            ]);
+            if (!$item) {
+                return null;
+            }
+            $grade = $item->get_grade($userid, false);
+            if (!$grade || $grade->finalgrade === null || !self::is_grade_visible_to($item, $grade, $courseid, $userid)) {
+                return null;
+            }
+            return (float) $grade->finalgrade;
+        }
+
+        try {
+            $cm = get_coursemodule_from_id('', $params->{self::UI_ACTIVITY}, 0, false, MUST_EXIST);
+            $usergrade = grade_get_grades($courseid, 'mod', $cm->modname, $cm->instance, $userid);
+        } catch (\coding_exception $e) {
+            debugging($e->getMessage(), DEBUG_DEVELOPER);
+            return null;
+        }
+
+        if (
+            !isset($usergrade->items[0]->grades[$userid]->grade)
+            || !self::is_grade_visible_to($usergrade->items[0], $usergrade->items[0]->grades[$userid], $courseid, $userid)
+        ) {
+            return null;
+        }
+        return (float) $usergrade->items[0]->grades[$userid]->grade;
+    }
+
+    /**
+     * Module grade items of a course that still have a course module.
+     *
+     * @param int $courseid Course id
+     * @return \grade_item[]
+     */
+    private function mod_grade_items($courseid): array {
+        $items = \grade_item::fetch_all(['courseid' => $courseid, 'itemtype' => 'mod']);
+        if (!$items) {
+            return [];
+        }
+
+        $available = [];
+        foreach ($items as $item) {
+            if (!empty($item->outcomeid)) {
+                continue;
+            }
+            $cm = get_coursemodule_from_instance($item->itemmodule, $item->iteminstance, $courseid);
+            if ($cm) {
+                $available[] = $item;
+            }
+        }
+        return $available;
+    }
+
+    /**
+     * The course module a module grade item belongs to.
+     *
+     * @param \grade_item $item Grade item of type mod
+     * @return int Course module id, 0 when the module is gone
+     */
+    private static function item_cmid(\grade_item $item): int {
+        $cm = get_coursemodule_from_instance($item->itemmodule, $item->iteminstance, $item->courseid);
+        return $cm ? (int) $cm->id : 0;
+    }
+
+    /**
+     * First grade item of a course module, matching the legacy evaluation.
+     *
+     * @param int $cmid Course module id
+     * @return int
+     */
+    private function first_grade_item_id(int $cmid): int {
+        $cm = get_coursemodule_from_id('', $cmid);
+        if (!$cm) {
+            return 0;
+        }
+        $items = \grade_item::fetch_all([
+            'courseid' => $cm->course,
+            'itemtype' => 'mod',
+            'itemmodule' => $cm->modname,
+            'iteminstance' => $cm->instance,
+        ]);
+        if (!$items) {
+            return 0;
+        }
+        foreach ($items as $item) {
+            if (empty($item->outcomeid)) {
+                return (int) $item->id;
+            }
+        }
+        return 0;
     }
 }

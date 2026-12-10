@@ -34,6 +34,6 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2026120700;
+$plugin->version = 2026121000;
 $plugin->requires = 2020061500;
 $plugin->component = 'notificationsaction_messageagent';

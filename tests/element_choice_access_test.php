@@ -260,8 +260,9 @@ final class element_choice_access_test extends \advanced_testcase {
         ]);
         $this->assertNotFalse($item);
         $item->set_hidden(1);
+        // The picker's value is the grade item, the activity is derived from it.
         $payload = $this->payload(notificationplugin::TYPE_CONDITION, 'itemgraded', [
-            notificationplugin::UI_ACTIVITY => (string) $assign->cmid,
+            notificationplugin::UI_ACTIVITY => (string) $item->id,
             notificationplugin::UI_OP => '0',
             notificationplugin::UI_GRADE => '5',
         ]);
@@ -304,7 +305,7 @@ final class element_choice_access_test extends \advanced_testcase {
         $elements = [
             'usergroupadd' => [notificationplugin::UI_ACTIVITY => (string) $this->groupb->id],
             'itemgraded' => [
-                notificationplugin::UI_ACTIVITY => (string) $assign->cmid,
+                notificationplugin::UI_ACTIVITY => (string) $item->id,
                 notificationplugin::UI_OP => '0',
                 notificationplugin::UI_GRADE => '5',
             ],
@@ -327,6 +328,46 @@ final class element_choice_access_test extends \advanced_testcase {
             );
             $this->setUser($this->teacher);
         }
+    }
+
+    /**
+     * A graded-item condition stored before its grade item was recorded names the activity only: the restore decides
+     * it by the items the picker offers that activity's writer, so the hidden item is unresolved for the student and
+     * accepted for the teacher.
+     */
+    public function test_restore_verdict_asks_the_picker_for_an_activity_only_condition(): void {
+        global $DB;
+
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $this->course->id]);
+        $item = \grade_item::fetch([
+            'courseid' => $this->course->id,
+            'itemtype' => 'mod',
+            'itemmodule' => 'assign',
+            'iteminstance' => $assign->id,
+        ]);
+        $item->set_hidden(1);
+
+        $this->setUser($this->teacher);
+        $this->assertNull($this->import_error($this->payload(notificationplugin::TYPE_CONDITION, 'itemgraded', [
+            notificationplugin::UI_ACTIVITY => (string) $item->id,
+            notificationplugin::UI_OP => '0',
+            notificationplugin::UI_GRADE => '5',
+        ])));
+        $ruleid = $this->last_rule_id();
+        $row = $DB->get_record(
+            'notificationsagent_condition',
+            ['ruleid' => $ruleid, 'pluginname' => 'itemgraded'],
+            '*',
+            MUST_EXIST
+        );
+        $row->parameters = json_encode(['cmid' => (int) $assign->cmid, 'op' => '>', 'grade' => 5.0]);
+        $DB->update_record('notificationsagent_condition', $row);
+        $rule = new rule($ruleid);
+
+        $this->setAdminUser();
+        $this->assertSame(rule::RESTORE_UNRESOLVED, $rule->restore_verdict((int) $this->course->id, (int) $this->student->id));
+        // Control: the same rule, decided as the teacher.
+        $this->assertSame(rule::RESTORE_ACCEPTED, $rule->restore_verdict((int) $this->course->id, (int) $this->teacher->id));
     }
 
     /**

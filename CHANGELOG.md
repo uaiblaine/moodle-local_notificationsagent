@@ -10,6 +10,11 @@ named `<upstream release>+uai.<N>`.
 
 ### Added
 
+- Upstream's "5.3 compatibility" (2026-12-10): a student assigned to a course after a generic rule
+  fired is scheduled by the conditions activityend, activitymodified, activitynewcontent,
+  activityopen, calendareventto, calendarstart, courseend, coursestart and ondates; `itemgraded`
+  names a grade item, not only an activity; the action tab of the rule form adds actions like the
+  other tabs; every role with the student archetype counts as a student.
 - Moodle 5.3 only: `$plugin->supported = [503, 503]` and `$plugin->requires = 2026100500`.
 - GitHub CI through the moodle-an-hochschulen reusable workflow, one job for Moodle 5.3.
 - Brazilian Portuguese language packs for the plugin and its 30 subplugins.
@@ -18,6 +23,11 @@ named `<upstream release>+uai.<N>`.
 
 ### Changed
 
+- The late-enrolment scheduling of upstream's 5.3 sync applies to active participants only: a
+  student role on a suspended, ended or not yet started enrolment schedules nothing.
+- `itemgraded` keeps the hidden-grade rule and the picker's scope with grade items: a stored grade
+  item must belong to the course and to the activity the condition names, and must be one the
+  picker offers its writer.
 - An action now runs only while the rule's owner holds that action's capability in the course,
   so an existing rule whose owner left the course or never held it (a student's rule with a
   forum or message action) records a failed action instead of sending. Review such rules after

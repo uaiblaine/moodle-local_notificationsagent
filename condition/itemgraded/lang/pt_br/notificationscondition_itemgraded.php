@@ -33,11 +33,12 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['conditiontext'] = 'O usuário obteve a nota [OOOP] [GGGG] na atividade [AAAA].';
-$string['editrule_condition_activity'] = 'Atividade {$a->typeelement}:';
+$string['conditiontext'] = 'O usuário obteve a nota [OOOP] [GGGG] no item de nota [AAAA].';
+$string['editrule_condition_activity'] = 'Item de nota {$a->typeelement}:';
 $string['editrule_condition_grade'] = 'Nota {$a->typeelement}:';
 $string['itemgraded:itemgraded'] = 'Capacidade necessária para usar a condição de item de nota';
 $string['modname'] = 'itemgraded';
 $string['pluginname'] = 'Condição relacionada à obtenção de uma nota em um item de nota.';
 $string['privacy:metadata'] = 'O plugin itemgraded não armazena nenhum dado pessoal.';
 $string['subtype'] = 'itemgraded';
+$string['validation_gradeitem'] = 'O item de nota selecionado não está disponível neste curso.';

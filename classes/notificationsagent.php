@@ -54,6 +54,9 @@ class notificationsagent {
     /** @var array Cache of is_course_visible_for_rules() results keyed by course id. */
     private static $coursevisibleforrulescache = [];
 
+    /** @var int[]|null Role ids with the student archetype. Null until the first lookup. */
+    private static $studentroleids = null;
+
     /**
      * Current Unix timestamp via the Moodle Clock API (testable; replaces time() in plugin code).
      *
@@ -453,21 +456,55 @@ class notificationsagent {
     }
 
     /**
-     * Retrieves users by course from the database.
+     * Role ids whose archetype is student.
      *
-     * @param mixed $context
+     * The default student role is not always id 5. A site can remove it and
+     * create another role with the same archetype. Several roles may share it.
      *
-     * @return array
+     * @return int[]
      */
-    public static function get_usersbycourse($context): array {
-        $roleids = array_keys(get_archetype_roles('student'));
-        if (empty($roleids)) {
-            return [];
+    public static function get_student_role_ids(): array {
+        if (self::$studentroleids === null) {
+            $roles = get_archetype_roles('student');
+            self::$studentroleids = array_map('intval', array_keys($roles));
         }
 
+        return self::$studentroleids;
+    }
+
+    /**
+     * Whether a role id belongs to the student archetype.
+     *
+     * @param int $roleid Role identifier
+     * @return bool
+     */
+    public static function is_student_role(int $roleid): bool {
+        return in_array($roleid, self::get_student_role_ids(), true);
+    }
+
+    /**
+     * Clear the cached student-archetype role ids.
+     *
+     * @return void
+     */
+    public static function reset_student_role_ids_cache(): void {
+        self::$studentroleids = null;
+    }
+
+    /**
+     * Students enrolled in a course context.
+     *
+     * One call per student-archetype role. Passing every id to get_role_users()
+     * at once emits a debugging when the field list does not start with ra.id.
+     * A user who holds two of those roles is returned once.
+     *
+     * @param \context $context Course context
+     * @return array Users keyed by id
+     */
+    public static function get_usersbycourse($context): array {
         // One call per role: core wants a role assignment id as the key when several roles are asked at once.
         $holders = [];
-        foreach ($roleids as $roleid) {
+        foreach (self::get_student_role_ids() as $roleid) {
             $holders += get_role_users(
                 $roleid,
                 $context,

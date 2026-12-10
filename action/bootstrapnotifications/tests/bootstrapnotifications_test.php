@@ -118,6 +118,7 @@ final class bootstrapnotifications_test extends \advanced_testcase {
         );
         self::$coursecontext = \context_course::instance(self::$coursetest->id);
         self::$user = self::getDataGenerator()->create_user();
+        self::getDataGenerator()->enrol_user(self::$user->id, self::$coursetest->id);
         self::$context = new evaluationcontext();
         self::$context->set_userid(self::$user->id);
         self::$context->set_courseid(self::$coursetest->id);
@@ -148,15 +149,17 @@ final class bootstrapnotifications_test extends \advanced_testcase {
             ['userid' => self::$context->get_userid(), 'courseid' => self::$context->get_courseid()]
         );
 
+        $this->assertNotEmpty($messages);
+        $stored = reset($messages);
+
         $params = self::$context->get_params();
         $test = json_decode($params, false);
 
         // Persistent::get_records() keys its result by record id.
         $this->assertCount(1, $messages);
-        $message = reset($messages);
-        $this->assertStringContainsString($test->message, $message->get('message'));
-        $this->assertEquals(self::$context->get_userid(), $message->get('userid'));
-        $this->assertEquals(self::$context->get_courseid(), $message->get('courseid'));
+        $this->assertStringContainsString($test->message, $stored->get('message'));
+        $this->assertEquals(self::$context->get_userid(), $stored->get('userid'));
+        $this->assertEquals(self::$context->get_courseid(), $stored->get('courseid'));
     }
 
     /**
@@ -164,8 +167,8 @@ final class bootstrapnotifications_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                ['{"message":"TEST"}'],
-                ['{"message":"Message content"}'],
+                'short message' => ['{"message":"TEST"}'],
+                'longer message' => ['{"message":"Message content"}'],
         ];
     }
 

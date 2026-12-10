@@ -90,6 +90,7 @@ final class activityend_observer_test extends \advanced_testcase {
     public function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
+        notificationsagent::reset_student_role_ids_cache();
         $rule = new rule();
         self::$rule = $rule;
 
@@ -99,13 +100,6 @@ final class activityend_observer_test extends \advanced_testcase {
                         'enddate' => self::COURSE_DATEEND,
                 ])
         );
-
-        $role = 'student';
-        $arguments = $this->providedData();
-        foreach ($arguments as $key => $value) {
-            $$key = $value;
-        }
-        self::$user = self::getDataGenerator()->create_and_enrol(self::$course, $role);
     }
 
     /**
@@ -118,6 +112,8 @@ final class activityend_observer_test extends \advanced_testcase {
     #[DataProvider('dataprovidercoursemoduleupdated')]
     public function test_course_module_updated($role): void {
         global $DB, $USER;
+
+        self::$user = self::getDataGenerator()->create_and_enrol(self::$course, $role);
 
         $frozen = self::COURSE_DATEEND - 120;
         $this->mock_clock_with_frozen($frozen);
@@ -178,6 +174,202 @@ final class activityend_observer_test extends \advanced_testcase {
         $this->assertEquals(self::$course->id, $trigger->courseid);
         $this->assertEquals(self::$rule->get_id(), $trigger->ruleid);
         $this->assertEquals($expected, $trigger->userid);
+    }
+
+    /**
+     * Late enrolment inside the activity end window schedules a user trigger.
+     */
+    public function test_role_assigned_schedules_inside_window(): void {
+        global $DB, $USER;
+
+        $offset = DAYSECS;
+        $timeclose = self::CM_DATEEND;
+        $inwindow = $timeclose - $offset + HOURSECS;
+        $this->mock_clock_with_frozen($inwindow);
+
+        $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
+        $cmgen = $quizgenerator->create_instance([
+            'course' => self::$course->id,
+            'timeclose' => $timeclose,
+        ]);
+
+        $this->setAdminUser();
+        $dataform = new \stdClass();
+        $dataform->title = 'Activity end late enrolment';
+        $dataform->type = rule::RULE_TYPE;
+        $dataform->courseid = self::$course->id;
+        $dataform->timesfired = 1;
+        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0];
+        $USER->id = get_admin()->id;
+        $ruleid = self::$rule->create($dataform);
+        self::$rule->set_id($ruleid);
+
+        $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'type' => 'condition',
+            'pluginname' => activityend::NAME,
+            'parameters' => '{"cmid":' . $cmgen->cmid . ',"time":"' . $offset . '"}',
+            'cmid' => $cmgen->cmid,
+        ]);
+        self::$rule::create_instance($ruleid);
+        notificationsagent::invalidate_conditions_cache();
+
+        $now = notificationsagent::now();
+        $DB->insert_record('notificationsagent_launched', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'userid' => notificationsagent::GENERIC_USERID,
+            'timesfired' => 1,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ]);
+
+        $lateuser = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($lateuser->id, self::$course->id);
+
+        $trigger = $DB->get_record('notificationsagent_triggers', [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'conditionid' => $conditionid,
+            'userid' => $lateuser->id,
+        ]);
+        $this->assertNotFalse($trigger);
+    }
+
+    /**
+     * A student role on an enrolment that is not active now schedules nothing: suspended, or starting later.
+     *
+     * The rule fired its generic notification and the clock is inside the window, so the same enrolment, active,
+     * gets its trigger (the control, last).
+     */
+    public function test_role_assigned_skips_an_enrolment_that_is_not_active(): void {
+        global $DB, $USER;
+
+        $offset = DAYSECS;
+        $timeclose = self::CM_DATEEND;
+        $this->mock_clock_with_frozen($timeclose - $offset + HOURSECS);
+
+        $cmgen = self::getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+            'course' => self::$course->id,
+            'timeclose' => $timeclose,
+        ]);
+
+        $this->setAdminUser();
+        $dataform = new \stdClass();
+        $dataform->title = 'Activity end late enrolment';
+        $dataform->type = rule::RULE_TYPE;
+        $dataform->courseid = self::$course->id;
+        $dataform->timesfired = 1;
+        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0];
+        $USER->id = get_admin()->id;
+        $ruleid = self::$rule->create($dataform);
+        self::$rule->set_id($ruleid);
+        $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'type' => 'condition',
+            'pluginname' => activityend::NAME,
+            'parameters' => '{"cmid":' . $cmgen->cmid . ',"time":"' . $offset . '"}',
+            'cmid' => $cmgen->cmid,
+        ]);
+        self::$rule::create_instance($ruleid);
+        notificationsagent::invalidate_conditions_cache();
+        $now = notificationsagent::now();
+        $DB->insert_record('notificationsagent_launched', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'userid' => notificationsagent::GENERIC_USERID,
+            'timesfired' => 1,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ]);
+        $triggerof = fn(\stdClass $user) => $DB->get_record('notificationsagent_triggers', [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'conditionid' => $conditionid,
+            'userid' => $user->id,
+        ]);
+        $context = \context_course::instance(self::$course->id);
+        $studentrole = (int) $DB->get_field('role', 'id', ['shortname' => 'student']);
+
+        $suspended = self::getDataGenerator()->create_user();
+        self::getDataGenerator()->enrol_user($suspended->id, self::$course->id, 'student', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $later = self::getDataGenerator()->create_user();
+        // Core's is_enrolled() reads the real clock, not the frozen one, so the start is a week after the real now.
+        self::getDataGenerator()->enrol_user($later->id, self::$course->id, 'student', 'manual', time() + WEEKSECS);
+        // Premise: both hold the student role in the course, and neither is a participant now.
+        foreach ([$suspended, $later] as $user) {
+            $this->assertTrue(user_has_role_assignment($user->id, $studentrole, $context->id));
+            $this->assertFalse(is_enrolled($context, $user, '', true));
+            $this->assertFalse($triggerof($user));
+        }
+
+        // Control: an active enrolment of the same course and rule is scheduled.
+        $active = self::getDataGenerator()->create_user();
+        self::getDataGenerator()->enrol_user($active->id, self::$course->id, 'student');
+        $this->assertNotFalse($triggerof($active));
+    }
+
+    /**
+     * Late enrolment after the activity end window does not schedule a trigger.
+     */
+    public function test_role_assigned_skips_after_window(): void {
+        global $DB, $USER;
+
+        $offset = DAYSECS;
+        $timeclose = self::CM_DATEEND;
+        $afterwindow = $timeclose + HOURSECS;
+        $this->mock_clock_with_frozen($afterwindow);
+
+        $quizgenerator = self::getDataGenerator()->get_plugin_generator('mod_quiz');
+        $cmgen = $quizgenerator->create_instance([
+            'course' => self::$course->id,
+            'timeclose' => $timeclose,
+        ]);
+
+        $this->setAdminUser();
+        $dataform = new \stdClass();
+        $dataform->title = 'Activity end closed window';
+        $dataform->type = rule::RULE_TYPE;
+        $dataform->courseid = self::$course->id;
+        $dataform->timesfired = 1;
+        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0];
+        $USER->id = get_admin()->id;
+        $ruleid = self::$rule->create($dataform);
+        self::$rule->set_id($ruleid);
+
+        $conditionid = $DB->insert_record('notificationsagent_condition', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'type' => 'condition',
+            'pluginname' => activityend::NAME,
+            'parameters' => '{"cmid":' . $cmgen->cmid . ',"time":"' . $offset . '"}',
+            'cmid' => $cmgen->cmid,
+        ]);
+        self::$rule::create_instance($ruleid);
+        notificationsagent::invalidate_conditions_cache();
+
+        $now = notificationsagent::now();
+        $DB->insert_record('notificationsagent_launched', (object) [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'userid' => notificationsagent::GENERIC_USERID,
+            'timesfired' => 1,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ]);
+
+        $lateuser = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($lateuser->id, self::$course->id);
+
+        $trigger = $DB->get_record('notificationsagent_triggers', [
+            'ruleid' => $ruleid,
+            'courseid' => self::$course->id,
+            'conditionid' => $conditionid,
+            'userid' => $lateuser->id,
+        ]);
+        $this->assertFalse($trigger);
     }
 
     /**
