@@ -456,7 +456,7 @@ final class itemgraded_test extends \advanced_testcase {
 
     /**
      * The activity picker skips a grade item whose module is gone and still lists the course's other activities:
-     * every listed value is a course module of the course, and the orphan item is not listed under any value.
+     * every listed value is a grade item of a course module of the course, and the orphan item is not listed.
      */
     public function test_getui_skips_a_grade_item_without_its_module(): void {
         global $DB;
@@ -488,10 +488,17 @@ final class itemgraded_test extends \advanced_testcase {
         $method = phpunitutil::get_method(self::$subplugin, 'get_name_ui');
         $options = $mform->getElement($method->invoke(self::$subplugin, self::$subplugin::UI_ACTIVITY))->_options;
         $listed = array_map(static fn(array $option): int => (int) $option['attr']['value'], $options);
-        $this->assertContains((int) $kept->cmid, $listed);
-        $this->assertNotContains((int) $orphan->cmid, $listed);
+        $keptitem = \grade_item::fetch(['courseid' => $courseid, 'iteminstance' => $kept->id, 'itemtype' => 'mod']);
+        $this->assertContains((int) $keptitem->id, $listed);
         $this->assertNotContains(0, $listed);
-        $this->assertSame([], array_values(array_diff($listed, array_keys(get_fast_modinfo($courseid)->cms))));
+        $modinfo = get_fast_modinfo($courseid);
+        foreach ($listed as $itemid) {
+            $item = \grade_item::fetch(['id' => $itemid, 'courseid' => $courseid]);
+            $this->assertNotEmpty($modinfo->instances[$item->itemmodule][$item->iteminstance] ?? null, (string) $itemid);
+        }
+        foreach (\grade_item::fetch_all($orphanitem) as $item) {
+            $this->assertNotContains((int) $item->id, $listed);
+        }
         $this->assertNotContains(format_string($orphan->name), array_column($options, 'text'));
     }
 
@@ -499,16 +506,138 @@ final class itemgraded_test extends \advanced_testcase {
      * Test convert parameters.
      */
     public function test_convertparameters(): void {
+        $quiz = self::getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+            'course' => self::$coursetest->id,
+        ]);
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id, self::$coursetest->id);
+        $item = \grade_item::fetch([
+            'courseid' => self::$coursetest->id,
+            'itemtype' => 'mod',
+            'itemmodule' => 'quiz',
+            'iteminstance' => $quiz->id,
+            'itemnumber' => 0,
+        ]);
         $id = self::$subplugin->get_id();
         $params = [
-                $id . "_itemgraded_cmid" => "5",
-                $id . "_itemgraded_op" => 0,
-                $id . "_itemgraded_grade" => "50",
+            $id . "_itemgraded_cmid" => (string) $item->id,
+            $id . "_itemgraded_op" => 0,
+            $id . "_itemgraded_grade" => "50",
         ];
-        $expected = '{"cmid":5,"op":">","grade":50}';
-        $method = phpunitutil::get_method(self::$subplugin, 'convert_parameters');
-        $result = $method->invoke(self::$subplugin, $params);
-        $this->assertSame($expected, $result);
+        $result = json_decode(self::$subplugin->convert_parameters($params));
+
+        $this->assertEquals($cm->id, $result->cmid);
+        $this->assertEquals($item->id, $result->gradeitemid);
+        $this->assertEquals('>', $result->op);
+        $this->assertEquals(50, $result->grade);
+        $this->assertEquals($cm->id, self::$subplugin->get_cmid());
+    }
+
+    /**
+     * A condition follows the selected grade item, not the first item of the module.
+     */
+    public function test_evaluate_selected_gradeitem(): void {
+        $quiz = self::getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+            'course' => self::$coursetest->id,
+            'grade' => 100,
+        ]);
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id, self::$coursetest->id);
+        $quizitem = \grade_item::fetch([
+            'courseid' => self::$coursetest->id,
+            'itemtype' => 'mod',
+            'itemmodule' => 'quiz',
+            'iteminstance' => $quiz->id,
+            'itemnumber' => 0,
+        ]);
+        $second = new \grade_item();
+        $second->courseid = self::$coursetest->id;
+        $second->itemtype = 'mod';
+        $second->itemmodule = 'quiz';
+        $second->iteminstance = $quiz->id;
+        $second->itemnumber = 1;
+        $second->itemname = 'Assessment';
+        $second->gradetype = GRADE_TYPE_VALUE;
+        $second->grademax = 100;
+        $second->grademin = 0;
+        $second->insert();
+
+        grade_update('mod/quiz', self::$coursetest->id, 'mod', 'quiz', $quiz->id, 0, [
+            'userid' => self::$user->id,
+            'rawgrade' => 80,
+        ]);
+
+        self::$context->set_params(json_encode([
+            'cmid' => $cm->id,
+            'gradeitemid' => $quizitem->id,
+            'op' => '>=',
+            'grade' => 50,
+        ]));
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+
+        self::$context->set_params(json_encode([
+            'cmid' => $cm->id,
+            'gradeitemid' => $second->id,
+            'op' => '>=',
+            'grade' => 50,
+        ]));
+        $this->assertFalse(self::$subplugin->evaluate(self::$context));
+
+        self::$context->set_params(json_encode([
+            'cmid' => $cm->id,
+            'op' => '>=',
+            'grade' => 50,
+        ]));
+        $this->assertTrue(self::$subplugin->evaluate(self::$context));
+    }
+
+    /**
+     * The activity selector lists grade items and skips a module that no longer exists.
+     */
+    public function test_getui_lists_gradeitems(): void {
+        // The selector offers what the writer may see, so a writer is needed.
+        $this->setAdminUser();
+        $quiz = self::getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+            'course' => self::$coursetest->id,
+        ]);
+        $item = \grade_item::fetch([
+            'courseid' => self::$coursetest->id,
+            'itemtype' => 'mod',
+            'itemmodule' => 'quiz',
+            'iteminstance' => $quiz->id,
+            'itemnumber' => 0,
+        ]);
+        $orphan = new \grade_item();
+        $orphan->courseid = self::$coursetest->id;
+        $orphan->itemtype = 'mod';
+        $orphan->itemmodule = 'quiz';
+        $orphan->iteminstance = 999999;
+        $orphan->itemnumber = 0;
+        $orphan->itemname = 'Missing activity';
+        $orphan->gradetype = GRADE_TYPE_VALUE;
+        $orphan->grademax = 100;
+        $orphan->grademin = 0;
+        $orphan->insert();
+
+        $customdata = [
+            'rule' => self::$rule->to_record(),
+            'timesfired' => rule::MINIMUM_EXECUTION,
+            'courseid' => self::$coursetest->id,
+            'getaction' => 'add',
+        ];
+        $form = new editrule_form(new \moodle_url('/'), $customdata);
+        $form->definition();
+        $form->definition_after_data();
+        $mform = phpunitutil::get_property($form, '_form');
+        self::$subplugin->get_ui($mform, self::$coursetest->id, notificationplugin::TYPE_CONDITION);
+
+        $method = phpunitutil::get_method(self::$subplugin, 'get_name_ui');
+        $uiactivity = $method->invoke(self::$subplugin, self::$subplugin::UI_ACTIVITY);
+        $values = [];
+        foreach ($mform->getElement($uiactivity)->_options as $option) {
+            $values[] = (string) $option['attr']['value'];
+        }
+
+        $this->assertContains((string) $item->id, $values);
+        $this->assertNotContains((string) $orphan->id, $values);
     }
 
     /**
@@ -557,14 +686,9 @@ final class itemgraded_test extends \advanced_testcase {
         $item->update_final_grade($student->id, 80);
         $item->update_final_grade($teacher->id, 80);
 
-        $evaluate = function (int $userid) use ($assign): bool {
-            $context = new evaluationcontext();
-            $context->set_userid($userid);
-            $context->set_courseid(self::$coursetest->id);
-            $context->set_complementary(notificationplugin::COMPLEMENTARY_CONDITION);
-            $context->set_params(json_encode(['op' => '>', 'grade' => 50, 'cmid' => $assign->cmid]));
-            return self::$subplugin->evaluate($context);
-        };
+        // A condition stored with its grade item and one stored before it was recorded (the activity only)
+        // answer alike: {@see self::evaluate_both()}.
+        $evaluate = fn(int $userid): bool => $this->evaluate_both($userid, (int) $assign->cmid, (int) $item->id);
 
         $this->assertTrue($evaluate((int) $student->id));
 
@@ -580,5 +704,58 @@ final class itemgraded_test extends \advanced_testcase {
         $grade = \grade_grade::fetch(['itemid' => $item->id, 'userid' => $student->id]);
         $grade->set_hidden(1);
         $this->assertFalse($evaluate((int) $student->id));
+    }
+
+    /**
+     * Evaluates "grade > 50" for a user through both shapes of a stored condition, and requires them to agree.
+     *
+     * @param int $userid The user the grade is about.
+     * @param int $cmid The activity.
+     * @param int $gradeitemid Its grade item.
+     * @return bool
+     */
+    private function evaluate_both(int $userid, int $cmid, int $gradeitemid): bool {
+        $answers = [];
+        foreach ([['cmid' => $cmid], ['cmid' => $cmid, 'gradeitemid' => $gradeitemid]] as $stored) {
+            $context = new evaluationcontext();
+            $context->set_userid($userid);
+            $context->set_courseid(self::$coursetest->id);
+            $context->set_complementary(notificationplugin::COMPLEMENTARY_CONDITION);
+            $context->set_params(json_encode(['op' => '>', 'grade' => 50] + $stored));
+            $answers[] = self::$subplugin->evaluate($context);
+        }
+        $this->assertSame($answers[0], $answers[1], 'The activity-only and the grade item conditions disagree');
+
+        return $answers[0];
+    }
+
+    /**
+     * A stored grade item must be one of the course and of the activity the condition names, and read as an id:
+     * the observers find the condition by its activity, and a restored value reaches a query.
+     */
+    public function test_validation_refuses_a_grade_item_outside_its_activity(): void {
+        $generator = self::getDataGenerator();
+        $quiz = $generator->get_plugin_generator('mod_quiz')->create_instance(['course' => self::$coursetest->id]);
+        $assign = $generator->create_module('assign', ['course' => self::$coursetest->id]);
+        $othercourse = $generator->create_course();
+        $elsewhere = $generator->create_module('assign', ['course' => $othercourse->id]);
+        $itemof = fn(string $modname, \stdClass $module): int => (int) \grade_item::fetch([
+            'itemtype' => 'mod',
+            'itemmodule' => $modname,
+            'iteminstance' => $module->id,
+        ])->id;
+        $validates = function ($gradeitemid) use ($quiz): bool {
+            self::$subplugin->set_parameters(json_encode(['cmid' => (int) $quiz->cmid, 'gradeitemid' => $gradeitemid]));
+            $errors = [];
+            $result = self::$subplugin->validation(self::$coursetest->id, $errors);
+            return $result !== false && empty($errors);
+        };
+
+        $this->assertFalse($validates($itemof('assign', $assign)), 'another activity of the course');
+        $this->assertFalse($validates($itemof('assign', $elsewhere)), 'an activity of another course');
+        $this->assertFalse($validates($itemof('quiz', $quiz) . ' OR 1=1'), 'not an id');
+
+        // Control: the activity's own grade item.
+        $this->assertTrue($validates($itemof('quiz', $quiz)));
     }
 }

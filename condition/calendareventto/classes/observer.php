@@ -100,4 +100,65 @@ class notificationscondition_calendareventto_observer {
             }
         }
     }
+
+    /**
+     * Schedule a calendareventto trigger for a student assigned after the generic wave.
+     *
+     * @param \core\event\role_assigned $event Role assignment in a course
+     * @return void
+     */
+    public static function role_assigned(\core\event\role_assigned $event): void {
+        $pluginname = calendareventto::NAME;
+        if (!local_notificationsagent\plugininfo\notificationscondition::is_plugin_enabled($pluginname)) {
+            return;
+        }
+        if ($event->contextlevel != CONTEXT_COURSE || !notificationsagent::is_student_role((int) $event->objectid)) {
+            return;
+        }
+        $userid = (int) $event->relateduserid;
+        $courseid = (int) $event->courseid;
+        if ($userid <= 0 || $courseid <= SITEID) {
+            return;
+        }
+
+        $conditions = notificationsagent::get_conditions_by_course($pluginname, $courseid);
+        // A role outlives a suspended, ended or not yet started enrolment: only a participant now is scheduled.
+        if (empty($conditions) || !is_enrolled(\context_course::instance($courseid), $userid, '', true)) {
+            return;
+        }
+        foreach ($conditions as $condition) {
+            $subplugin = new calendareventto($condition->ruleid, $condition->id);
+            if ($subplugin->get_iscomplementary()) {
+                continue;
+            }
+            $context = new evaluationcontext();
+            $context->set_params($subplugin->get_parameters());
+            $context->set_complementary($subplugin->get_iscomplementary());
+            $context->set_timeaccess(notificationsagent::now());
+            $context->set_courseid($courseid);
+            $context->set_userid($userid);
+
+            $coursecontext = \context_course::instance($courseid);
+            $createdby = (int) $subplugin->rule->createdby;
+            if (
+                $userid !== $createdby
+                && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $createdby)
+            ) {
+                continue;
+            }
+
+            $isgeneric = $subplugin->is_generic() && rule::is_rule_generic($subplugin->rule->id);
+            if ($isgeneric) {
+                notificationsagent::schedule_late_user_trigger(
+                    $subplugin,
+                    $courseid,
+                    $userid,
+                    fn() => $subplugin->validation($courseid) ? $subplugin->estimate_next_time($context) : null
+                );
+                continue;
+            }
+
+            notificationsagent::generate_cache_triggers($subplugin, $context);
+        }
+    }
 }

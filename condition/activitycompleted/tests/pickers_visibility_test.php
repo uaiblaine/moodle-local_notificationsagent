@@ -121,17 +121,22 @@ final class pickers_visibility_test extends \advanced_testcase {
         $teacher = self::getDataGenerator()->create_and_enrol($course, 'editingteacher');
         $student = self::getDataGenerator()->create_and_enrol($course, 'student');
 
+        // The picker's values are grade item ids.
+        $itemid = fn(\stdClass $module): int => (int) \grade_item::fetch(
+            ['itemmodule' => 'assign', 'iteminstance' => $module->id, 'courseid' => $course->id]
+        )->id;
+
         self::setUser($student);
         $seen = $this->offered($class, $course);
-        $this->assertContains((int) $visible->cmid, $seen);
-        $this->assertNotContains((int) $hiddenitem->cmid, $seen);
-        $this->assertNotContains((int) $hiddencm->cmid, $seen);
+        $this->assertContains($itemid($visible), $seen);
+        $this->assertNotContains($itemid($hiddenitem), $seen);
+        $this->assertNotContains($itemid($hiddencm), $seen);
 
         self::setUser($teacher);
         $seen = $this->offered($class, $course);
-        $this->assertContains((int) $visible->cmid, $seen);
-        $this->assertContains((int) $hiddenitem->cmid, $seen);
-        $this->assertContains((int) $hiddencm->cmid, $seen);
+        $this->assertContains($itemid($visible), $seen);
+        $this->assertContains($itemid($hiddenitem), $seen);
+        $this->assertContains($itemid($hiddencm), $seen);
     }
 
     /**

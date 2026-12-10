@@ -34,6 +34,7 @@
 
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationsagent;
+use local_notificationsagent\rule;
 use notificationscondition_activitymodified\activitymodified;
 
 /**
@@ -64,5 +65,111 @@ class notificationscondition_activitymodified_observer {
                 notificationsagent::generate_cache_triggers($subplugin, $context);
             }
         }
+    }
+
+    /**
+     * Schedule a trigger when a student is enrolled after the generic modified-content wave.
+     *
+     * @param \core\event\role_assigned $event Role assignment in a course
+     * @return void
+     */
+    public static function role_assigned(\core\event\role_assigned $event): void {
+        $pluginname = activitymodified::NAME;
+        if (!local_notificationsagent\plugininfo\notificationscondition::is_plugin_enabled($pluginname)) {
+            return;
+        }
+        if ($event->contextlevel != CONTEXT_COURSE || !notificationsagent::is_student_role((int) $event->objectid)) {
+            return;
+        }
+        $userid = (int) $event->relateduserid;
+        $courseid = (int) $event->courseid;
+        if ($userid <= 0 || $courseid <= SITEID) {
+            return;
+        }
+
+        $conditions = notificationsagent::get_conditions_by_course($pluginname, $courseid);
+        // A role outlives a suspended, ended or not yet started enrolment: only a participant now is scheduled.
+        if (empty($conditions) || !is_enrolled(\context_course::instance($courseid), $userid, '', true)) {
+            return;
+        }
+        foreach ($conditions as $condition) {
+            $subplugin = new activitymodified($condition->ruleid, $condition->id);
+            if ($subplugin->get_iscomplementary()) {
+                continue;
+            }
+            $context = new evaluationcontext();
+            $context->set_params($subplugin->get_parameters());
+            $context->set_complementary($subplugin->get_iscomplementary());
+            $context->set_timeaccess(notificationsagent::now());
+            $context->set_courseid($courseid);
+            $context->set_userid($userid);
+
+            $coursecontext = \context_course::instance($courseid);
+            $createdby = (int) $subplugin->rule->createdby;
+            if (
+                $userid !== $createdby
+                && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $createdby)
+            ) {
+                continue;
+            }
+
+            $isgeneric = $subplugin->is_generic() && rule::is_rule_generic($subplugin->rule->id);
+            if ($isgeneric) {
+                notificationsagent::schedule_late_user_trigger(
+                    $subplugin,
+                    $courseid,
+                    $userid,
+                    fn() => self::copy_generic_cache($subplugin, $courseid, $userid, $pluginname) ? notificationsagent::now() : null
+                );
+                continue;
+            }
+
+            notificationsagent::generate_cache_triggers($subplugin, $context);
+        }
+    }
+
+    /**
+     * Copy the generic cache row for this condition to the enrolled user.
+     *
+     * @param activitymodified $subplugin Condition instance
+     * @param int $courseid Course id
+     * @param int $userid User id
+     * @param string $pluginname Subplugin name
+     * @return bool
+     */
+    private static function copy_generic_cache(
+        activitymodified $subplugin,
+        int $courseid,
+        int $userid,
+        string $pluginname
+    ): bool {
+        global $DB;
+
+        $conditionid = $subplugin->get_id();
+        $generic = $DB->get_record('notificationsagent_cache', [
+            'conditionid' => $conditionid,
+            'courseid' => $courseid,
+            'userid' => notificationsagent::GENERIC_USERID,
+            'pluginname' => $pluginname,
+        ]);
+        if (!$generic) {
+            return false;
+        }
+        $exists = $DB->record_exists('notificationsagent_cache', [
+            'conditionid' => $conditionid,
+            'courseid' => $courseid,
+            'userid' => $userid,
+            'pluginname' => $pluginname,
+        ]);
+        if ($exists) {
+            return true;
+        }
+
+        $row = (array) $generic;
+        unset($row['id']);
+        $row['userid'] = $userid;
+        $DB->insert_record('notificationsagent_cache', (object) $row);
+
+        return true;
     }
 }

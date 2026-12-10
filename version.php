@@ -36,7 +36,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_notificationsagent';
 $plugin->release = '0.6.5+uai.1';
-$plugin->version = 2026120701;
+$plugin->version = 2026121000;
 $plugin->requires = 2026100500;
 $plugin->supported = [503, 503];
 $plugin->maturity = MATURITY_BETA;
