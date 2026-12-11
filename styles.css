@@ -344,3 +344,9 @@ body.path-local-notificationsagent .hide-div {
 body.path-local-notificationsagent .show-div {
     display: block;
 }
+
+/* The blanks of a subplugin title read as words of the sentence: in its case, at a size near the heading's. */
+body.path-local-notificationsagent h5 .badge[data-region="title-blank"] {
+    font-size: 0.8em;
+    text-transform: none;
+}

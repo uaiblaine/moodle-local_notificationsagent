@@ -123,6 +123,7 @@ $PAGE->navbar->add(
 );
 $PAGE->requires->js_call_amd('core/copy_to_clipboard');
 $PAGE->requires->js_call_amd('local_notificationsagent/notification_tabs', 'initTabTarget');
+$PAGE->requires->js_call_amd('local_notificationsagent/title_preview', 'init');
 $PAGE->requires->js_call_amd(
     'local_notificationsagent/notification_tabs',
     'init',

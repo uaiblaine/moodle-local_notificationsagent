@@ -125,8 +125,8 @@ final class title_markers_test extends \advanced_testcase {
             }
         }
 
-        $this->assertStringContainsString('fw-normal">Title</span>', $titles);
-        $this->assertStringContainsString('fw-normal">Message</span>', $titles);
+        $this->assertStringContainsString('data-label="Title">Title</span>', $titles);
+        $this->assertStringContainsString('data-label="Message">Message</span>', $titles);
         $this->assertDoesNotMatchRegularExpression(notificationplugin::TITLE_MARKER_PATTERN, $titles);
         $this->assertContains('Title:', $labels);
         $this->assertContains('Message', $labels);
@@ -134,6 +134,39 @@ final class title_markers_test extends \advanced_testcase {
             $this->assertDoesNotMatchRegularExpression(notificationplugin::TITLE_MARKER_PATTERN, (string) $label);
         }
         $this->assertSame('Other [AAAA]:', $mform->getElement('other_label')->getLabel());
+        // The page shows the title's value in its blank; the message is an editor, whose text it cannot read.
+        $this->assertStringContainsString('data-fields="new1_messageagent_title" data-label="Title"', $titles);
+        $this->assertStringContainsString('data-fields="" data-label="Message"', $titles);
+    }
+
+    /**
+     * A blank filled by a group of inputs, the days, hours and minutes of a time, names each of them.
+     */
+    public function test_time_blank_names_its_inputs(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        [$rulerecord, $mform] = $this->build_form($course);
+
+        $this->assertTrue(content::get_plugin_ui(
+            'new2',
+            $rulerecord,
+            $mform,
+            $course->id,
+            'sessionstart',
+            notificationplugin::TYPE_CONDITION
+        ));
+
+        $titles = '';
+        foreach ($mform->_elements as $element) {
+            if ($element->getType() === 'html' && strpos($element->toHtml(), 'remove-condition-span') !== false) {
+                $titles .= $element->toHtml();
+            }
+        }
+        $this->assertStringContainsString(
+            'data-fields="new2_sessionstart_days new2_sessionstart_hours new2_sessionstart_minutes" data-label="Time"',
+            $titles
+        );
     }
 
     /**
