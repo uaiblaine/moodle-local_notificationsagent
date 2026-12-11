@@ -36,7 +36,8 @@
     * remove-{type}-span is used by the rule edition form to remove the subplugin.
 
     Data attributes required for JS:
-    * none
+    * data-region="title-blank", data-fields and data-label: local_notificationsagent/title_preview shows the values
+      of the named inputs in the blank, or the label while they are empty.
 
     Context variables required for this template:
     * id - Subplugin id
@@ -45,17 +46,18 @@
       * text - Text of the title
       * blank - Whether this part is a blank
       * label - Name of the blank's field
+      * fields - Space-separated names of the inputs whose values the page shows in the blank
 
     Example context (json):
     {
         "id": 7,
         "type": "condition",
         "parts": [
-            {"blank": true, "label": "Time"},
+            {"blank": true, "label": "Time", "fields": "new1_activityopen_days new1_activityopen_hours new1_activityopen_minutes"},
             {"text": " has passed since the beginning of the activity "},
-            {"blank": true, "label": "Activity"},
+            {"blank": true, "label": "Activity", "fields": "new1_activityopen_cmid"},
             {"text": "."}
         ]
     }
 }}
-<h5>{{#parts}}{{#blank}}<span class="badge bg-secondary text-dark fw-normal">{{label}}</span>{{/blank}}{{^blank}}{{text}}{{/blank}}{{/parts}}<span class="btn icon fa fa-trash align-top remove-{{type}}-span" id="{{id}}"></span></h5>
+<h5>{{#parts}}{{#blank}}<span class="badge bg-secondary text-dark fw-normal" data-region="title-blank" data-fields="{{fields}}" data-label="{{label}}">{{label}}</span>{{/blank}}{{^blank}}{{text}}{{/blank}}{{/parts}}<span class="btn icon fa fa-trash align-top remove-{{type}}-span" id="{{id}}"></span></h5>

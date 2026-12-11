@@ -311,10 +311,11 @@ abstract class notificationplugin {
      * Render the title of the subplugin in the rule form, each marker shown as a blank named after its field.
      *
      * @param string $type The type of the notification plugin, used to build the class attribute.
-     * @param array $labels The name of each marker's field, keyed by marker; a marker without one shows a plain blank.
+     * @param array $blanks Keyed by marker: 'label', the name of the field that fills it, and 'fields', the names of
+     *     the inputs whose values the page shows in the blank. A marker without an entry shows a plain blank.
      * @return string HTML
      */
-    private function render_ui_title(string $type, array $labels): string {
+    private function render_ui_title(string $type, array $blanks): string {
         global $OUTPUT;
 
         $parts = [];
@@ -329,7 +330,8 @@ abstract class notificationplugin {
                 $marker = $markers[0][$index];
                 $parts[] = [
                     'blank' => true,
-                    'label' => $labels[$marker] ?? get_string('editrule_blank', 'local_notificationsagent'),
+                    'label' => $blanks[$marker]['label'] ?? get_string('editrule_blank', 'local_notificationsagent'),
+                    'fields' => implode(' ', $blanks[$marker]['fields'] ?? []),
                 ];
             }
         }
@@ -347,13 +349,14 @@ abstract class notificationplugin {
      * A field tells which blank it fills by carrying the blank's marker in its label ("Activity [AAAA]:"). That
      * label is the only place that knows the pairing, and the same marker means different things in different
      * subplugins ([TTTT] is a time in a condition and a title in an action), so the pairing is read here, after
-     * {@see self::get_ui()} built the fields, rather than kept in a list beside the strings.
+     * {@see self::get_ui()} built the fields, rather than kept in a list beside the strings. Each blank also carries
+     * the names of its inputs, for the page to show the chosen values in it (local_notificationsagent/title_preview).
      *
      * @param \MoodleQuickForm $mform The form get_ui() filled.
      */
     public function finish_ui(\MoodleQuickForm $mform): void {
         $prefix = $this->get_name_ui('');
-        $labels = [];
+        $blanks = [];
         foreach ($mform->_elements as $element) {
             $name = (string) $element->getName();
             $label = $element->getLabel();
@@ -366,14 +369,34 @@ abstract class notificationplugin {
             $clean = self::strip_title_markers($label);
             $element->setLabel($clean);
             $blankname = rtrim($clean, ' :');
-            if ($blankname !== '' && !isset($labels[$match[0]])) {
-                $labels[$match[0]] = $blankname;
+            if ($blankname !== '' && !isset($blanks[$match[0]])) {
+                $blanks[$match[0]] = ['label' => $blankname, 'fields' => self::preview_field_names($element)];
             }
         }
 
         if ($this->uititle !== null) {
-            $this->uititle->setText($this->render_ui_title($this->uititletype, $labels));
+            $this->uititle->setText($this->render_ui_title($this->uititletype, $blanks));
         }
+    }
+
+    /**
+     * The names of the inputs whose values a blank of the title can show.
+     *
+     * An editor is left out: its text lives in the editor's own frame until the form is posted, and a message does
+     * not fit in a heading.
+     *
+     * @param \HTML_QuickForm_element $element The field a blank names, or a group of them.
+     * @return string[] Input names.
+     */
+    private static function preview_field_names(\HTML_QuickForm_element $element): array {
+        $members = $element->getType() === 'group' ? $element->getElements() : [$element];
+        $names = [];
+        foreach ($members as $member) {
+            if (in_array($member->getType(), ['select', 'autocomplete', 'text', 'float'], true)) {
+                $names[] = (string) $member->getName();
+            }
+        }
+        return $names;
     }
 
     /**

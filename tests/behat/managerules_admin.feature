@@ -34,6 +34,7 @@ Feature: Testing rules management for admin in notifications agent plugin
     And I press the left key
     And I press the delete key
     And I type "3"
+    And I should see "3 days" in the "#nav-conditions h5" "css_element"
     And I click on "Actions" "link"
     And I select "Send notification to user … with title … and message …" from the "id_newaction_select" singleselect
     And I click on "newaction_button" "button"

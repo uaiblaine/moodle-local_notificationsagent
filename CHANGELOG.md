@@ -28,6 +28,9 @@ named `<upstream release>+uai.<N>`.
   field labels lose their marker, and the lists conditions and actions are added from show "…"
   in place of each marker. The "number of times" field of `numberoftimes` is labelled "Number of
   times".
+- The badges show the values chosen as the fields are filled ("3 days 1 hour", the activity's
+  name), and the field's name again while it is empty; a message, written in an editor, keeps its
+  field's name. The badges keep the sentence's case on themes that capitalise badges.
 - The late-enrolment scheduling of upstream's 5.3 sync applies to active participants only: a
   student role on a suspended, ended or not yet started enrolment schedules nothing, and neither
   does a suspended account.
