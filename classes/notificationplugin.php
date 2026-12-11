@@ -206,6 +206,25 @@ abstract class notificationplugin {
     private $validatedcmid = null;
 
     /**
+     * The title element {@see self::get_ui_title()} put in the rule form, rewritten by {@see self::finish_ui()}.
+     *
+     * @var \HTML_QuickForm_html|null
+     */
+    private $uititle = null;
+
+    /**
+     * The type {@see self::get_ui_title()} rendered the title for: condition, exception or action.
+     *
+     * @var string
+     */
+    private $uititletype = '';
+
+    /**
+     * A blank of a subplugin title, such as [AAAA] or [TTTT]: the key process_markups() replaces with a value.
+     */
+    public const TITLE_MARKER_PATTERN = '/\[[A-Z]{1,8}\]/';
+
+    /**
      * Constructor for the class.
      *
      * @param int|\stdClass $ruleorid object from DB table 'notificationsagent_rule' or just a rule id
@@ -283,15 +302,100 @@ abstract class notificationplugin {
      * @param string $type The type of the notification plugin, used to build the class attribute.
      */
     protected function get_ui_title($mform, $type) {
+        $this->uititle = $mform->createElement('html', $this->render_ui_title($type, []));
+        $this->uititletype = $type;
+        $mform->insertElementBefore($this->uititle, 'new' . $type . '_group');
+    }
+
+    /**
+     * Render the title of the subplugin in the rule form, each marker shown as a blank named after its field.
+     *
+     * @param string $type The type of the notification plugin, used to build the class attribute.
+     * @param array $labels The name of each marker's field, keyed by marker; a marker without one shows a plain blank.
+     * @return string HTML
+     */
+    private function render_ui_title(string $type, array $labels): string {
         global $OUTPUT;
 
-        $title = $OUTPUT->render_from_template('local_notificationsagent/editrule/subplugin_title', [
+        $parts = [];
+        // The text before each marker, then the text after the last one.
+        $pieces = preg_split(self::TITLE_MARKER_PATTERN, $this->get_title());
+        preg_match_all(self::TITLE_MARKER_PATTERN, $this->get_title(), $markers);
+        foreach ($pieces as $index => $text) {
+            if ($text !== '') {
+                $parts[] = ['text' => $text];
+            }
+            if (isset($markers[0][$index])) {
+                $marker = $markers[0][$index];
+                $parts[] = [
+                    'blank' => true,
+                    'label' => $labels[$marker] ?? get_string('editrule_blank', 'local_notificationsagent'),
+                ];
+            }
+        }
+
+        return $OUTPUT->render_from_template('local_notificationsagent/editrule/subplugin_title', [
             'id' => $this->get_id(),
             'type' => $type,
-            'title' => $this->get_title(),
+            'parts' => $parts,
         ]);
-        $titleelement = $mform->createElement('html', $title);
-        $mform->insertElementBefore($titleelement, 'new' . $type . '_group');
+    }
+
+    /**
+     * Name the blanks of the title after the fields that fill them, and take the markers out of the field labels.
+     *
+     * A field tells which blank it fills by carrying the blank's marker in its label ("Activity [AAAA]:"). That
+     * label is the only place that knows the pairing, and the same marker means different things in different
+     * subplugins ([TTTT] is a time in a condition and a title in an action), so the pairing is read here, after
+     * {@see self::get_ui()} built the fields, rather than kept in a list beside the strings.
+     *
+     * @param \MoodleQuickForm $mform The form get_ui() filled.
+     */
+    public function finish_ui(\MoodleQuickForm $mform): void {
+        $prefix = $this->get_name_ui('');
+        $labels = [];
+        foreach ($mform->_elements as $element) {
+            $name = (string) $element->getName();
+            $label = $element->getLabel();
+            if (strpos($name, $prefix) !== 0 || !is_string($label)) {
+                continue;
+            }
+            if (!preg_match(self::TITLE_MARKER_PATTERN, $label, $match)) {
+                continue;
+            }
+            $clean = self::strip_title_markers($label);
+            $element->setLabel($clean);
+            $blankname = rtrim($clean, ' :');
+            if ($blankname !== '' && !isset($labels[$match[0]])) {
+                $labels[$match[0]] = $blankname;
+            }
+        }
+
+        if ($this->uititle !== null) {
+            $this->uititle->setText($this->render_ui_title($this->uititletype, $labels));
+        }
+    }
+
+    /**
+     * Take the markers out of a field label.
+     *
+     * @param string $label Label such as "Activity [AAAA]:".
+     * @return string The label without them, such as "Activity:".
+     */
+    public static function strip_title_markers(string $label): string {
+        $label = preg_replace(self::TITLE_MARKER_PATTERN, '', $label);
+        $label = preg_replace('/\s+(?=[:.,]|$)/u', '', $label);
+        return trim(preg_replace('/\s{2,}/u', ' ', $label));
+    }
+
+    /**
+     * Show the markers of a title as blanks, for the list a subplugin is picked from.
+     *
+     * @param string $title Title such as "[TTTT] has passed since the beginning of the activity [AAAA]."
+     * @return string The title with a blank for each marker.
+     */
+    public static function blank_title_markers(string $title): string {
+        return trim(preg_replace(self::TITLE_MARKER_PATTERN, get_string('editrule_blank', 'local_notificationsagent'), $title));
     }
 
     /**

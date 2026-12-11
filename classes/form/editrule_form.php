@@ -590,7 +590,7 @@ class editrule_form extends \moodleform {
         );
         $listoptions = [];
         foreach ($list as $key => $value) {
-            $listoptions[$value['name']] = $value['title'];
+            $listoptions[$value['name']] = notificationplugin::blank_title_markers($value['title']);
         }
         $newgroup = [];
 

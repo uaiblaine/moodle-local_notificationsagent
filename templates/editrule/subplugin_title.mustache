@@ -41,13 +41,21 @@
     Context variables required for this template:
     * id - Subplugin id
     * type - Subplugin type
-    * title - Subplugin title
+    * parts - The subplugin title in order: a piece of text, or a blank named after the field that fills it
+      * text - Text of the title
+      * blank - Whether this part is a blank
+      * label - Name of the blank's field
 
     Example context (json):
     {
         "id": 7,
-        "type": "exception",
-        "title": "It is weekend"
+        "type": "condition",
+        "parts": [
+            {"blank": true, "label": "Time"},
+            {"text": " has passed since the beginning of the activity "},
+            {"blank": true, "label": "Activity"},
+            {"text": "."}
+        ]
     }
 }}
-<h5>{{{title}}}<span class="btn icon fa fa-trash align-top remove-{{type}}-span" id="{{id}}"></span></h5>
+<h5>{{#parts}}{{#blank}}<span class="badge bg-secondary text-dark fw-normal">{{label}}</span>{{/blank}}{{^blank}}{{text}}{{/blank}}{{/parts}}<span class="btn icon fa fa-trash align-top remove-{{type}}-span" id="{{id}}"></span></h5>

@@ -43,7 +43,6 @@ final class page_hardening_test extends \advanced_testcase {
         'assign.mustache' => ['name'],
         'index.mustache' => ['name', 'output_categoriescourses'],
         'editrule/placeholders.mustache' => ['name'],
-        'editrule/subplugin_title.mustache' => ['title'],
         'editrule/tabnav.mustache' => ['label'],
         'assign/category_item.mustache' => ['name'],
     ];
