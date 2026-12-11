@@ -65,7 +65,15 @@ require_login($course, false);
 $courseid = $COURSE->id;
 $context = context_course::instance($courseid);
 
-$url = new moodle_url('/local/notificationsagent/editrule.php');
+$ruleid = optional_param('ruleid', null, PARAM_INT);
+$ruleid = empty($ruleid) ? null : $ruleid;
+
+// The page URL carries every parameter the page requires: the language menu and other links rebuild the page from it.
+$urlparams = ['courseid' => $courseid, 'action' => $typeaction, 'type' => $ruletype];
+if ($ruleid) {
+    $urlparams['ruleid'] = $ruleid;
+}
+$url = new moodle_url('/local/notificationsagent/editrule.php', $urlparams);
 $PAGE->set_url($url);
 $PAGE->set_pagelayout('admin');
 $heading = rule::RULE_TYPE === $ruletype
@@ -147,8 +155,6 @@ $PAGE->requires->js_call_amd(
 );
 
 // LOAD RULE.
-$ruleid = optional_param('ruleid', null, PARAM_INT);
-$ruleid = empty($ruleid) ? null : $ruleid;
 $rule = rule::require_editor_allowed($context, $typeaction, $ruleid, $ruletype);
 
 $customdata = [

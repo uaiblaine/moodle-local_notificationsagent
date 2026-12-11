@@ -86,7 +86,15 @@ if (!has_capability('local/notificationsagent:viewassistantreport', $context)) {
 
 $PAGE->set_context($context);
 
-$url = new moodle_url('/local/notificationsagent/report.php');
+// Keep the course and rule in the page URL, or the language menu reopens the report in the system context.
+$urlparams = [];
+if ($courseid) {
+    $urlparams['courseid'] = $courseid;
+}
+if ($ruleid) {
+    $urlparams['ruleid'] = $ruleid;
+}
+$url = new moodle_url('/local/notificationsagent/report.php', $urlparams);
 
 $PAGE->set_url($url);
 $PAGE->set_pagelayout('report');
