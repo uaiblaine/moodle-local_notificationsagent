@@ -32,7 +32,7 @@
  */
 
 $string['condition_number'] = 'Vezes';
-$string['condition_number_times'] = '{$a->typeelement} vezes:';
+$string['condition_number_times'] = 'Número de vezes {$a->typeelement}:';
 $string['conditiontext'] = 'A regra foi iniciada menos de [N] vezes e pelo menos há [TTTT].';
 $string['editrule_condition_element_time'] = 'Tempo {$a->typeelement}:';
 $string['modname'] = 'numberoftimes';

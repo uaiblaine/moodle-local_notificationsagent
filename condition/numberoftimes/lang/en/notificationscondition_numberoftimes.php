@@ -33,7 +33,7 @@
  */
 
 $string['condition_number'] = 'Times';
-$string['condition_number_times'] = '{$a->typeelement} Times :';
+$string['condition_number_times'] = 'Number of times {$a->typeelement}:';
 $string['conditiontext'] = 'The rule has been initiated fewer than [N] times and at least [TTTT] ago.';
 $string['editrule_condition_element_time'] = 'Time {$a->typeelement}:';
 $string['modname'] = 'numberoftimes';

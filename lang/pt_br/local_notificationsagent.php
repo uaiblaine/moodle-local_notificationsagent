@@ -86,6 +86,7 @@ $string['disable_user_use'] = 'Desabilitar o uso por estudantes';
 $string['disable_user_use_desc'] = 'Desabilita o uso do agente de notificações por estudantes, ou seja, por usuários que não têm a capacidade "local/notificationsagent:managecourserule".';
 $string['editrule_action_error'] = 'Você deve adicionar pelo menos uma ação';
 $string['editrule_activaterule'] = 'Ativar';
+$string['editrule_blank'] = '…';
 $string['editrule_clonerule'] = 'Adicionar regra';
 $string['editrule_condition_error'] = 'Você deve adicionar pelo menos uma condição';
 $string['editrule_deleterule'] = 'Excluir';

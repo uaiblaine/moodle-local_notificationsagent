@@ -23,6 +23,11 @@ named `<upstream release>+uai.<N>`.
 
 ### Changed
 
+- The rule editor shows each blank of a condition, exception or action title as a badge named
+  after the field that fills it ("Time", "Activity") instead of a marker such as `[TTTT]`; the
+  field labels lose their marker, and the lists conditions and actions are added from show "…"
+  in place of each marker. The "number of times" field of `numberoftimes` is labelled "Number of
+  times".
 - The late-enrolment scheduling of upstream's 5.3 sync applies to active participants only: a
   student role on a suspended, ended or not yet started enrolment schedules nothing, and neither
   does a suspended account.
@@ -61,6 +66,10 @@ named `<upstream release>+uai.<N>`.
 - Upstream's GitHub workflows (Moodle directory release, issue auto-assignment).
 
 ### Fixed
+
+- Switching the language on the rule editor no longer fails with "A required parameter (action)
+  was missing", and switching it on the report keeps the course and rule: both pages now keep
+  their parameters in the page URL the language menu reloads.
 
 Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.md`, D1-D13):
 

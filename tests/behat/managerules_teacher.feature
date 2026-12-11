@@ -30,18 +30,18 @@ Feature: Testing rules management for teachers in notifications agent plugin
     And I click on "New rule" "link"
     And I set the following fields to these values:
       | Title | Testing rule1 |
-    And I select "[TTTT] has passed since the user last session in the course." from the "id_newcondition_select" singleselect
+    And I select "… has passed since the user last session in the course." from the "id_newcondition_select" singleselect
     And I click on "newcondition_button" "button"
     And I click on the input element with placeholder "Days" inside div with id "nav-conditions"
     And I press the left key
     And I press the delete key
     And I type "3"
     And I click on "Actions" "link"
-    And I select "Send notification to user [UUUU] with title [TTTT] and message [BBBB]" from the "id_newaction_select" singleselect
+    And I select "Send notification to user … with title … and message …" from the "id_newaction_select" singleselect
     And I click on "newaction_button" "button"
     And I set the following fields to these values:
-      | Title [TTTT]:  | New notification |
-      | Message [BBBB] | Hi {User_Username}, your last session in the course was 3 days ago. |
+      | Title:         | New notification |
+      | Message        | Hi {User_Username}, your last session in the course was 3 days ago. |
     When I click on "Save changes" "button"
     And I wait "1" seconds
     Then I should see "Rule saved"
@@ -59,18 +59,18 @@ Feature: Testing rules management for teachers in notifications agent plugin
     And I click on "New rule" "link"
     And I set the following fields to these values:
       | Title | Testing rule1 |
-    And I select "[TTTT] has passed since the user last session in the course." from the "id_newcondition_select" singleselect
+    And I select "… has passed since the user last session in the course." from the "id_newcondition_select" singleselect
     And I click on "newcondition_button" "button"
     And I click on the input element with placeholder "Days" inside div with id "nav-conditions"
     And I press the left key
     And I press the delete key
     And I type "3"
     And I click on "Actions" "link"
-    And I select "Send notification to user [UUUU] with title [TTTT] and message [BBBB]" from the "id_newaction_select" singleselect
+    And I select "Send notification to user … with title … and message …" from the "id_newaction_select" singleselect
     And I click on "newaction_button" "button"
     And I set the following fields to these values:
-      | Title [TTTT]:  | New notification |
-      | Message [BBBB] | Hi {User_Username}, your last session in the course was 3 days ago. |
+      | Title:         | New notification |
+      | Message        | Hi {User_Username}, your last session in the course was 3 days ago. |
     And I click on "Save changes" "button"
     And I wait "1" seconds
     And I should see "Rule saved"
@@ -98,18 +98,18 @@ Feature: Testing rules management for teachers in notifications agent plugin
     And I click on "New rule" "link"
     And I set the following fields to these values:
       | Title | Testing rule1 |
-    And I select "[TTTT] has passed since the user last session in the course." from the "id_newcondition_select" singleselect
+    And I select "… has passed since the user last session in the course." from the "id_newcondition_select" singleselect
     And I click on "newcondition_button" "button"
     And I click on the input element with placeholder "Days" inside div with id "nav-conditions"
     And I press the left key
     And I press the delete key
     And I type "3"
     And I click on "Actions" "link"
-    And I select "Send notification to user [UUUU] with title [TTTT] and message [BBBB]" from the "id_newaction_select" singleselect
+    And I select "Send notification to user … with title … and message …" from the "id_newaction_select" singleselect
     And I click on "newaction_button" "button"
     And I set the following fields to these values:
-      | Title [TTTT]:  | New notification |
-      | Message [BBBB] | Hi {User_Username}, if you don't log in to the course, you're going to be suspended. |
+      | Title:         | New notification |
+      | Message        | Hi {User_Username}, if you don't log in to the course, you're going to be suspended. |
     And I click on "Save changes" "button"
     And I wait "1" seconds
     And I should see "Rule saved"
@@ -137,18 +137,18 @@ Feature: Testing rules management for teachers in notifications agent plugin
     And I click on "New rule" "link"
     And I set the following fields to these values:
       | Title | Testing rule1 |
-    And I select "[TTTT] has passed since the user last session in the course." from the "id_newcondition_select" singleselect
+    And I select "… has passed since the user last session in the course." from the "id_newcondition_select" singleselect
     And I click on "newcondition_button" "button"
     And I click on the input element with placeholder "Days" inside div with id "nav-conditions"
     And I press the left key
     And I press the delete key
     And I type "3"
     And I click on "Actions" "link"
-    And I select "Send notification to user [UUUU] with title [TTTT] and message [BBBB]" from the "id_newaction_select" singleselect
+    And I select "Send notification to user … with title … and message …" from the "id_newaction_select" singleselect
     And I click on "newaction_button" "button"
     And I set the following fields to these values:
-      | Title [TTTT]:  | New notification |
-      | Message [BBBB] | Hi {User_Username}, your last session in the course was 3 days ago. |
+      | Title:         | New notification |
+      | Message        | Hi {User_Username}, your last session in the course was 3 days ago. |
     And I click on "Save changes" "button"
     And I wait "1" seconds
     And I should see "Rule saved"
@@ -180,18 +180,18 @@ Feature: Testing rules management for teachers in notifications agent plugin
     And I click on "New rule" "link"
     And I set the following fields to these values:
       | Title | Testing rule1 |
-    And I select "[TTTT] has passed since the user last session in the course." from the "id_newcondition_select" singleselect
+    And I select "… has passed since the user last session in the course." from the "id_newcondition_select" singleselect
     And I click on "newcondition_button" "button"
     And I click on the input element with placeholder "Days" inside div with id "nav-conditions"
     And I press the left key
     And I press the delete key
     And I type "3"
     And I click on "Actions" "link"
-    And I select "Send notification to user [UUUU] with title [TTTT] and message [BBBB]" from the "id_newaction_select" singleselect
+    And I select "Send notification to user … with title … and message …" from the "id_newaction_select" singleselect
     And I click on "newaction_button" "button"
     And I set the following fields to these values:
-      | Title [TTTT]:  | New notification |
-      | Message [BBBB] | Hi {User_Username}, your last session in the course was 3 days ago. |
+      | Title:         | New notification |
+      | Message        | Hi {User_Username}, your last session in the course was 3 days ago. |
     And I click on "Save changes" "button"
     And I wait "1" seconds
     And I should see "Rule saved"

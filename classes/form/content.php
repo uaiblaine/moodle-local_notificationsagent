@@ -74,6 +74,7 @@ class content {
             return false;
         }
         $subplugin->get_ui($mform, $idcourse, $subtype);
+        $subplugin->finish_ui($mform);
 
         return true;
     }
