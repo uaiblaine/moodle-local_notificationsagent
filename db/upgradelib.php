@@ -23,6 +23,7 @@
  */
 
 use local_notificationsagent\evaluationcontext;
+use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 
 /**
@@ -197,7 +198,7 @@ function local_notificationsagent_upgrade_restricted_rules(): void {
 }
 
 /**
- * Whether the dates a rule announces in a course were long past when the last trigger was handled.
+ * Whether the dates a rule announces in a course are long past.
  *
  * As a catch-up judges them, by the latest one and with a week's grace, but for a date with a deadline, which is news
  * until then. A rule about content is not asked: what it tells is settled by itself. A rule that cannot be read, of a
@@ -205,10 +206,9 @@ function local_notificationsagent_upgrade_restricted_rules(): void {
  *
  * @param int $ruleid Rule id, of a rule whose conditions are about dates or the course
  * @param int $courseid Course id
- * @param int $lastread Date of the last trigger handled
  * @return bool
  */
-function local_notificationsagent_upgrade_is_long_past(int $ruleid, int $courseid, int $lastread): bool {
+function local_notificationsagent_upgrade_is_long_past(int $ruleid, int $courseid): bool {
     $moments = [];
     try {
         $rule = new rule($ruleid);
@@ -227,7 +227,7 @@ function local_notificationsagent_upgrade_is_long_past(int $ruleid, int $coursei
     }
     $moments = array_filter($moments);
 
-    return $moments && max($moments) < $lastread - WEEKSECS;
+    return $moments && max($moments) < notificationsagent::now() - WEEKSECS;
 }
 
 /**
@@ -240,12 +240,23 @@ function local_notificationsagent_upgrade_is_long_past(int $ruleid, int $coursei
  * of their own, which stays. It runs before {@see local_notificationsagent_upgrade_restricted_rules()} gives that one to
  * the course.
  *
+ * Where the trigger task had stopped, by itself or by an administrator, every rule was held: a trigger it could have read
+ * and had not in a week tells. The date of the last one it handled does not, for a quiet site has an old one too.
+ *
  * @param int $lastread Date of the last trigger handled
  * @return void
  */
 function local_notificationsagent_upgrade_held_dates(int $lastread): void {
     global $DB;
 
+    $stopped = $DB->record_exists_sql(
+        'SELECT 1
+           FROM {notificationsagent_triggers} t
+           JOIN {notificationsagent_rule} r ON r.id = t.ruleid AND r.status = 0
+           JOIN {course} c ON c.id = t.courseid AND c.visible = 1
+          WHERE t.startdate > ? AND t.startdate < ?',
+        [$lastread, notificationsagent::now() - WEEKSECS]
+    );
     $triggers = $DB->get_recordset_sql(
         "SELECT t.id, t.ruleid, t.courseid
            FROM {notificationsagent_triggers} t
@@ -255,7 +266,7 @@ function local_notificationsagent_upgrade_held_dates(int $lastread): void {
                       FROM {notificationsagent_launched} l
                      WHERE l.ruleid = t.ruleid AND l.courseid = t.courseid
                            AND (l.userid = t.userid OR l.userid = -1 OR t.userid = -1))
-                AND ((t.userid = -1 AND EXISTS (
+                AND (1 = :stopped OR (t.userid = -1 AND EXISTS (
                     SELECT 1
                       FROM {notificationsagent_condition} ac
                      WHERE ac.ruleid = t.ruleid AND ac.pluginname = 'ac'))
@@ -268,14 +279,14 @@ function local_notificationsagent_upgrade_held_dates(int $lastread): void {
                                                 'activitystudentend', 'forumnoreply', 'sessionend', 'sessionstart',
                                                 'usergroupadd')
                            AND c.courseid = t.courseid AND c.userid = t.userid AND c.startdate <= t.startdate))",
-        ['lastread' => $lastread]
+        ['lastread' => $lastread, 'stopped' => (int) $stopped]
     );
     $asked = [];
     $old = [];
     foreach ($triggers as $trigger) {
         $asked[$trigger->ruleid][$trigger->courseid] ??=
             local_notificationsagent_upgrade_is_date_rule((int) $trigger->ruleid, false)
-            && local_notificationsagent_upgrade_is_long_past((int) $trigger->ruleid, (int) $trigger->courseid, $lastread);
+            && local_notificationsagent_upgrade_is_long_past((int) $trigger->ruleid, (int) $trigger->courseid);
         if ($asked[$trigger->ruleid][$trigger->courseid]) {
             $old[] = $trigger->id;
         }
@@ -338,10 +349,10 @@ function local_notificationsagent_upgrade_last_day(int $ruleid, int $courseid, i
  * exception recorded stays, for it holds its rule back. So does what a rule with a condition about each student keeps,
  * which was asked of each before too.
  *
- * @param int $lastread Date of the last trigger handled
+ * @param int $until Date of the latest content that is settled
  * @return void
  */
-function local_notificationsagent_upgrade_settle_news(int $lastread): void {
+function local_notificationsagent_upgrade_settle_news(int $until): void {
     global $DB;
 
     $conditions = $DB->get_records_select_menu(
@@ -360,12 +371,12 @@ function local_notificationsagent_upgrade_settle_news(int $lastread): void {
                FROM {notificationsagent_cache}
               WHERE conditionid = ? AND startdate <= ?
            GROUP BY courseid',
-            [$conditionid, $lastread]
+            [$conditionid, $until]
         );
         foreach ($courses as $courseid => $oldest) {
             // The days of a rule come round in a year at most: one that had none in the last year has not had its day.
-            $from = max((int) $oldest, $lastread - YEARSECS);
-            $lastday = local_notificationsagent_upgrade_last_day((int) $ruleid, (int) $courseid, $from, $lastread);
+            $from = max((int) $oldest, $until - YEARSECS);
+            $lastday = local_notificationsagent_upgrade_last_day((int) $ruleid, (int) $courseid, $from, $until);
             $DB->delete_records_select(
                 'notificationsagent_cache',
                 'conditionid = ? AND courseid = ? AND startdate <= ?',
@@ -384,13 +395,17 @@ function local_notificationsagent_upgrade_settle_news(int $lastread): void {
  * its mark, so a rule that had stopped for somebody stays stopped until it is saved again. The content those rules
  * were about goes with them ({@see local_notificationsagent_upgrade_settle_news()}).
  *
+ * The last trigger handled may be months old, where the task had stopped: what was due more than a week ago is as old
+ * then as what was passed by. A repetition is not news but goes on, so its row is asked about the last trigger alone.
+ *
  * @param int $lastread Date of the last trigger handled
  * @return void
  */
 function local_notificationsagent_upgrade_settle_triggers(int $lastread): void {
     global $DB;
 
-    $DB->delete_records_select('notificationsagent_triggers', 'startdate < ? AND ruleoff IS NULL', [$lastread]);
+    $news = max($lastread, notificationsagent::now() - WEEKSECS);
+    $DB->delete_records_select('notificationsagent_triggers', 'startdate < ? AND ruleoff IS NULL', [$news]);
     $DB->set_field_select(
         'notificationsagent_triggers',
         'startdate',
@@ -399,5 +414,5 @@ function local_notificationsagent_upgrade_settle_triggers(int $lastread): void {
         [$lastread]
     );
 
-    local_notificationsagent_upgrade_settle_news($lastread);
+    local_notificationsagent_upgrade_settle_news($news);
 }

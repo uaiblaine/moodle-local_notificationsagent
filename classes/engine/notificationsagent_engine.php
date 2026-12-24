@@ -70,6 +70,12 @@ class notificationsagent_engine {
         $coursecontext = \context_course::instance($courseid);
         foreach ($ruleids as $ruleid) {
             $rule = rule::create_instance($ruleid);
+            // Whoever wrote the trigger, and however long ago: a template, or a rule taken off the course, runs nothing here
+            // and leaves nothing scheduled.
+            if (!$rule->runs_in_course((int) $courseid)) {
+                $rule->forget_course((int) $courseid);
+                continue;
+            }
             // Asked once per rule, before any user is evaluated: the rule is skipped whole, writing no trigger,
             // never run without the element.
             if ($rule->uses_disabled_subplugin()) {
