@@ -87,8 +87,9 @@ named `<upstream release>+uai.<N>`.
 - **Upgrade.** No rule sends old messages. Triggers the scheduled task had already passed by are deleted, a repetition that
   had stopped stays stopped until the rule is saved again, and the nightly tasks announce no date from before the upgrade.
   The firings a course-wide rule had counted for the person it writes to, or student by student because of its availability
-  restriction, are counted for the course. Content added or changed before the upgrade that such a rule had told nobody of
-  is forgotten, unless it was still waiting for its day.
+  restriction, are counted for the course. Content added or changed before the upgrade that a rule of dates had told nobody
+  of, for its restriction or for an exception about each student, is forgotten, unless none of the rule's days had come
+  since. A date more than a week old that such a rule had not announced for the same reasons is not announced either.
 - A rule that an assignment, a resume or a nightly task would schedule is judged by all its dates: when the latest one is long
   past, neither an exception, one about each student included, nor a condition about days of the week sends it to courses
   that began long ago.

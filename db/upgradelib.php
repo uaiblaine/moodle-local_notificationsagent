@@ -22,13 +22,17 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use local_notificationsagent\evaluationcontext;
+use local_notificationsagent\rule;
+
 /**
  * Whether a rule fires for the whole course: every condition and exception beside its restriction is about a date.
  *
  * @param int $ruleid Rule id
+ * @param bool $exceptions Whether the exceptions are asked too; without them, whether a date or the course is its news
  * @return bool
  */
-function local_notificationsagent_upgrade_is_date_rule(int $ruleid): bool {
+function local_notificationsagent_upgrade_is_date_rule(int $ruleid, bool $exceptions = true): bool {
     global $DB;
 
     // The conditions about a date or the course, not about each student, when this step was written.
@@ -39,7 +43,7 @@ function local_notificationsagent_upgrade_is_date_rule(int $ruleid): bool {
     $conditions = $DB->get_fieldset_select(
         'notificationsagent_condition',
         'pluginname',
-        "ruleid = ? AND pluginname <> 'ac'",
+        "ruleid = ? AND pluginname <> 'ac'" . ($exceptions ? '' : ' AND complementary = 0'),
         [$ruleid]
     );
 
@@ -193,12 +197,146 @@ function local_notificationsagent_upgrade_restricted_rules(): void {
 }
 
 /**
+ * Whether the dates a rule announces in a course were long past when the last trigger was handled.
+ *
+ * As a catch-up judges them, by the latest one and with a week's grace, but for a date with a deadline, which is news
+ * until then. A rule about content is not asked: what it tells is settled by itself. A rule that cannot be read, of a
+ * course that is gone for one, announces nothing, and does not stop the upgrade.
+ *
+ * @param int $ruleid Rule id, of a rule whose conditions are about dates or the course
+ * @param int $courseid Course id
+ * @param int $lastread Date of the last trigger handled
+ * @return bool
+ */
+function local_notificationsagent_upgrade_is_long_past(int $ruleid, int $courseid, int $lastread): bool {
+    $moments = [];
+    try {
+        $rule = new rule($ruleid);
+        $context = new evaluationcontext();
+        $context->set_rule($rule);
+        $context->set_courseid($courseid);
+        foreach ($rule->get_conditions() as $condition) {
+            if ($condition->has_deadline() || in_array($condition::NAME, ['activitymodified', 'activitynewcontent'])) {
+                return false;
+            }
+            $context->set_params($condition->get_parameters());
+            $moments[] = $condition->get_moment($context);
+        }
+    } catch (\Throwable $e) {
+        return true;
+    }
+    $moments = array_filter($moments);
+
+    return $moments && max($moments) < $lastread - WEEKSECS;
+}
+
+/**
+ * Drop what was scheduled for old dates that the old engine never let go out.
+ *
+ * It asked a restriction of nobody in particular, and took an exception about a student for true from the first date it
+ * recorded on; both are now read live. The nightly tasks went on scheduling such rules for the next of their days, so what
+ * is still to come does not tell that the rule was waiting: left there, 'two days after the course start, on Mondays' would
+ * go out in courses that began years ago. A student whom the restriction let through when the rule was saved has a trigger
+ * of their own, which stays. It runs before {@see local_notificationsagent_upgrade_restricted_rules()} gives that one to
+ * the course.
+ *
+ * @param int $lastread Date of the last trigger handled
+ * @return void
+ */
+function local_notificationsagent_upgrade_held_dates(int $lastread): void {
+    global $DB;
+
+    $triggers = $DB->get_recordset_sql(
+        "SELECT t.id, t.ruleid, t.courseid
+           FROM {notificationsagent_triggers} t
+          WHERE t.startdate >= :lastread
+                AND NOT EXISTS (
+                    SELECT 1
+                      FROM {notificationsagent_launched} l
+                     WHERE l.ruleid = t.ruleid AND l.courseid = t.courseid
+                           AND (l.userid = t.userid OR l.userid = -1 OR t.userid = -1))
+                AND ((t.userid = -1 AND EXISTS (
+                    SELECT 1
+                      FROM {notificationsagent_condition} ac
+                     WHERE ac.ruleid = t.ruleid AND ac.pluginname = 'ac'))
+                 OR EXISTS (
+                    SELECT 1
+                      FROM {notificationsagent_condition} e
+                      JOIN {notificationsagent_cache} c ON c.conditionid = e.id
+                     WHERE e.ruleid = t.ruleid AND e.complementary = 1
+                           AND e.pluginname IN ('activitycompleted', 'activitylastsend', 'activitysinceend',
+                                                'activitystudentend', 'forumnoreply', 'sessionend', 'sessionstart',
+                                                'usergroupadd')
+                           AND c.courseid = t.courseid AND c.userid = t.userid AND c.startdate <= t.startdate))",
+        ['lastread' => $lastread]
+    );
+    $asked = [];
+    $old = [];
+    foreach ($triggers as $trigger) {
+        $asked[$trigger->ruleid][$trigger->courseid] ??=
+            local_notificationsagent_upgrade_is_date_rule((int) $trigger->ruleid, false)
+            && local_notificationsagent_upgrade_is_long_past((int) $trigger->ruleid, (int) $trigger->courseid, $lastread);
+        if ($asked[$trigger->ruleid][$trigger->courseid]) {
+            $old[] = $trigger->id;
+        }
+    }
+    $triggers->close();
+
+    foreach (array_chunk($old, 1000) as $ids) {
+        $DB->delete_records_list('notificationsagent_triggers', 'id', $ids);
+    }
+}
+
+/**
+ * The last moment up to a date when the dates of a rule would have let it go out in a course.
+ *
+ * Each day is asked at its end, from the last one back. The content of the rule, its restriction and its exceptions about
+ * each student are not asked: they choose what is told and to whom, not when. A rule that cannot be read, of a course that
+ * is gone for one, has nothing left to wait for, and does not stop the upgrade.
+ *
+ * @param int $ruleid Rule id, of a rule whose conditions are about dates or the course
+ * @param int $courseid Course id
+ * @param int $from The first moment that matters
+ * @param int $until The last one
+ * @return int|null
+ */
+function local_notificationsagent_upgrade_last_day(int $ruleid, int $courseid, int $from, int $until): ?int {
+    try {
+        $rule = new rule($ruleid);
+        $context = new evaluationcontext();
+        $context->set_rule($rule);
+        $context->set_courseid($courseid);
+        $dates = array_filter(
+            [...$rule->get_conditions(), ...$rule->get_exceptions()],
+            fn($element) => $element->is_generic() && !in_array($element::NAME, ['activitymodified', 'activitynewcontent'])
+        );
+        for ($time = $until; $time >= $from; $time = strtotime('today', $time) - 1) {
+            $context->set_timeaccess($time);
+            foreach ($dates as $date) {
+                $context->set_params($date->get_parameters());
+                $context->set_complementary($date->get_iscomplementary());
+                if ($date->evaluate($context) === (bool) $date->get_iscomplementary()) {
+                    continue 2;
+                }
+            }
+            return $time;
+        }
+    } catch (\Throwable $e) {
+        return $until;
+    }
+
+    return null;
+}
+
+/**
  * Forget the content that date rules had been asked about and told nobody.
  *
- * What was added or changed is kept until the rule tells it. A restriction was asked of nobody in particular, so such a
- * rule was false and kept the news of years; it is now asked of each student, and the next daily task would tell them.
- * What still waits for its day has a trigger with a date, and stays. So does what an exception recorded, which holds
- * its rule back, and what a rule about each student keeps, which was asked of each before too.
+ * What was added or changed is kept until the rule tells it. A restriction was asked of nobody in particular, and an
+ * exception about a student was true for good once it had been, so such a rule was false and kept the news of years; both
+ * are now read live, and the next daily task would tell them. What goes is what had its day: a trigger with a date does
+ * not tell, since the nightly tasks wrote one for the next of the rule's days whatever the age of the news. What an
+ * exception recorded stays, for it holds its rule back. So does what a rule with a condition about each student keeps,
+ * which was asked of each before too.
  *
  * @param int $lastread Date of the last trigger handled
  * @return void
@@ -214,19 +352,26 @@ function local_notificationsagent_upgrade_settle_news(int $lastread): void {
         'id, ruleid'
     );
     foreach ($conditions as $conditionid => $ruleid) {
-        if (!local_notificationsagent_upgrade_is_date_rule((int) $ruleid)) {
+        if (!local_notificationsagent_upgrade_is_date_rule((int) $ruleid, false)) {
             continue;
         }
-        $DB->delete_records_select(
-            'notificationsagent_cache',
-            'conditionid = :conditionid AND startdate <= :lastread AND NOT EXISTS (
-                SELECT 1
-                  FROM {notificationsagent_triggers} t
-                 WHERE t.ruleid = :ruleid AND t.startdate IS NOT NULL
-                       AND t.courseid = {notificationsagent_cache}.courseid
-                       AND t.userid = {notificationsagent_cache}.userid)',
-            ['conditionid' => $conditionid, 'lastread' => $lastread, 'ruleid' => $ruleid]
+        $courses = $DB->get_records_sql_menu(
+            'SELECT courseid, MIN(startdate)
+               FROM {notificationsagent_cache}
+              WHERE conditionid = ? AND startdate <= ?
+           GROUP BY courseid',
+            [$conditionid, $lastread]
         );
+        foreach ($courses as $courseid => $oldest) {
+            // The days of a rule come round in a year at most: one that had none in the last year has not had its day.
+            $from = max((int) $oldest, $lastread - YEARSECS);
+            $lastday = local_notificationsagent_upgrade_last_day((int) $ruleid, (int) $courseid, $from, $lastread);
+            $DB->delete_records_select(
+                'notificationsagent_cache',
+                'conditionid = ? AND courseid = ? AND startdate <= ?',
+                [$conditionid, $courseid, $lastday ?? 0]
+            );
+        }
     }
 }
 

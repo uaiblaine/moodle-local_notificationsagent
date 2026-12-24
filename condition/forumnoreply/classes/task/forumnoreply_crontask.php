@@ -83,6 +83,7 @@ class forumnoreply_crontask extends scheduled_task {
                         $context->set_params($subplugin->get_parameters());
                         $context->set_complementary($subplugin->get_iscomplementary());
                         $context->set_timeaccess($this->get_timestarted());
+                        $context->set_catchup(true);
                         $context->set_courseid($courseid);
                         $context->set_userid($thread->userid);
 

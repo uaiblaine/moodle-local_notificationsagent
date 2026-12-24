@@ -140,8 +140,10 @@ yui/src/form/                          the rule form's YUI module (upstream code
   of the row (report, export) asks `recipient::sql_is_another()`; a new action that names a person stores it under `UI_USER`.
 - **A trigger is a wake-up call, never a verdict.** `notificationsagent_cache` and `notificationsagent_triggers` say when to
   look; `evaluate()` of each condition reads the live fact, since a cached answer outlived it (a student who came back was
-  told every day they had been away). Only `activitynewcontent` and `activitymodified` decide from their cache row, the one
-  record of the event, and only while it is newer than the last firing (`is_untold()`).
+  told every day they had been away). Nor is one still to come proof that something waits: the nightly tasks date it again
+  for the next of the rule's days, so the upgrade asks the rule's own dates (`db/upgradelib.php`). Only
+  `activitynewcontent` and `activitymodified` decide from their cache row, the one record of the event, and only while it
+  is newer than the last firing (`is_untold()`).
 - **The trigger's user is the subject of the whole run**: evaluated, counted and re-scheduled under that id
   (`GENERIC_USERID` for a rule of dates). Whom an action writes to is decided per action in the engine's `recipients()` and
   never moves the count.
