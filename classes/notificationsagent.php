@@ -785,18 +785,76 @@ class notificationsagent {
             if (
                 !$elements || $rule->is_about_each_student() || !$rule->runs_in_course($courseid)
                 || (!$ownermanages && $userid !== (int) $rule->get_createdby())
-                || ($ownermanages && $rule->is_broadcast()
-                    && (!$rule->owes($courseid, $userid) || !$rule->has_action_for($userid)))
+                || ($ownermanages && $rule->is_broadcast() && !self::is_left_out($rule, $courseid, $userid))
             ) {
                 continue;
             }
-            $owner = ['userid' => $userid, 'courseid' => $courseid, 'ruleid' => $ruleid];
-            self::set_time_trigger(
-                ['(userid = ? AND courseid = ? AND ruleid = ?)'],
-                [$owner + ['startdate' => self::now(), 'conditionid' => (int) reset($elements)->get_id()]],
-                array_values($owner)
-            );
+            self::ask_about($ruleid, $courseid, $userid, (int) reset($elements)->get_id());
         }
+    }
+
+    /**
+     * Have the next cron ask a rule for the whole course about each student it went out without.
+     *
+     * For a save in the course, which drops what waits there and may bring the rule to whom it left out: its own turn may be
+     * over, and reaches nobody then. The engine asks everything else.
+     *
+     * @param rule $rule The rule, as it is saved
+     * @param int $courseid Course id
+     * @return void
+     */
+    public static function schedule_left_out(rule $rule, int $courseid): void {
+        global $DB;
+
+        $sent = $DB->get_records_select_menu(
+            'notificationsagent_launched',
+            'ruleid = ? AND courseid = ? AND timesfired > 0',
+            [$rule->get_id(), $courseid],
+            '',
+            'userid, timesfired'
+        );
+        $elements = [...$rule->get_conditions(), ...$rule->get_exceptions(), ...array_filter([$rule->get_ac()])];
+        if (!$sent || !$elements) {
+            return;
+        }
+        // An upgrade, or an edit that made it the course's, left no count of the course's.
+        $wentout = $sent[self::GENERIC_USERID] ?? 1;
+        foreach (array_keys(self::get_usersbycourse(\context_course::instance($courseid))) as $userid) {
+            // Most were written to as often as it went out.
+            if (($sent[$userid] ?? 0) < $wentout && self::is_left_out($rule, $courseid, $userid)) {
+                self::ask_about((int) $rule->get_id(), $courseid, $userid, (int) reset($elements)->get_id());
+            }
+        }
+    }
+
+    /**
+     * Whether a rule for the whole course went out without a student, and has something to do for them.
+     *
+     * @param rule $rule The rule
+     * @param int $courseid Course id
+     * @param int $userid The student
+     * @return bool
+     */
+    private static function is_left_out(rule $rule, int $courseid, int $userid): bool {
+        return $rule->owes($courseid, $userid) && $rule->has_action_for($userid);
+    }
+
+    /**
+     * Have the next cron ask a rule about one student.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course id
+     * @param int $userid The student
+     * @param int $conditionid One of the rule's elements
+     * @return void
+     */
+    private static function ask_about(int $ruleid, int $courseid, int $userid, int $conditionid): void {
+        $owner = ['userid' => $userid, 'courseid' => $courseid, 'ruleid' => $ruleid];
+        self::set_time_trigger(
+            ['(userid = ? AND courseid = ? AND ruleid = ?)'],
+            [$owner + ['startdate' => self::now(), 'conditionid' => $conditionid]],
+            array_values($owner)
+        );
     }
 
     /**
@@ -1016,6 +1074,13 @@ class notificationsagent {
             }
         }
         $cacherecords->close();
+
+        // New content has one date, the course's, and only who was there then has a row for it. The others go by it too, or
+        // whoever joined later, or whom an edit made the rule ask one by one, is forgotten once their trigger goes.
+        $undated = array_diff($userids ?? [], array_keys($consolidated));
+        if ($undated && $content = rule::create_instance($ruleid)?->get_content_date((int) $courseid)) {
+            $consolidated += array_fill_keys($undated, $content);
+        }
 
         foreach ($consolidated as $userid => $record) {
             if (

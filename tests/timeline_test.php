@@ -284,6 +284,15 @@ final class timeline_test extends \advanced_testcase {
                 ]),
                 [[1, 25, 49, 73], [1, 100]],
             ],
+            'who joins late and is held back is told of new content when that is undone' => [
+                self::spec([[-300, null]], [[-300, -290]], [
+                    'home' => 0, 'cats' => [], 'conditions' => [['news']], 'exceptions' => [['done']],
+                ], [
+                    [1, 'create', 0], [20, 'news', 0], [44, 'enrol', 0, 1], [44, 'done', 0, 1], [60, 'save', 0, 0, ['text']],
+                    [100, 'undone', 0, 1],
+                ]),
+                [[20], [100]],
+            ],
         ];
     }
 
@@ -327,7 +336,11 @@ final class timeline_test extends \advanced_testcase {
     #[DataProvider('found')]
     public function test_a_promise_once_broken_holds(array $spec, array $expected): void {
         $this->assertSame([], $this->live($spec));
-        $this->assertSame([0 => [0 => $expected]], $this->timeline->sent);
+        // Students told in one run come in the order the database gives them.
+        $sent = $this->timeline->sent[0][0] ?? [];
+        ksort($sent);
+        $this->assertSame($expected, $sent);
+        $this->assertSame([0], array_keys($this->timeline->sent[0]));
     }
 
     /**
@@ -355,7 +368,7 @@ final class timeline_test extends \advanced_testcase {
                 $this->cron($hour, $spec);
             }
             if ($hour % 6 === 5) {
-                foreach ($this->timeline->owes($hour) as [$r, $c, $s, $why]) {
+                foreach ([...$this->timeline->owes($hour), ...$this->timeline->forgets($hour)] as [$r, $c, $s, $why]) {
                     $this->timeline->broken["{$why} of rule {$r} in course {$c} to {$s}"] ??= $hour;
                 }
             }
@@ -612,13 +625,14 @@ final class timeline_test extends \advanced_testcase {
                 $this->setAdminUser();
                 break;
             case 'done':
-                $this->do(function () use ($courseid, $userid, $first): void {
+            case 'undone':
+                $this->do(function () use ($courseid, $userid, $first, $name): void {
                     global $DB;
 
                     $cmid = $this->ids['page'][$first];
                     (new \completion_info(get_course($courseid)))->update_state(
                         get_coursemodule_from_id('', $cmid),
-                        COMPLETION_COMPLETE,
+                        $name === 'done' ? COMPLETION_COMPLETE : COMPLETION_INCOMPLETE,
                         $userid
                     );
                     $DB->set_field('course_modules_completion', 'timemodified', $this->clock->time(), [
@@ -633,6 +647,14 @@ final class timeline_test extends \advanced_testcase {
                     'filename' => 'work.txt', 'itemid' => $op[0] * 10 + $op[3], 'userid' => $userid,
                     'timecreated' => $this->clock->time(), 'timemodified' => $this->clock->time(),
                 ], 'Work');
+                break;
+            case 'withdrawn':
+                $contextid = \context_module::instance($this->ids['assign'][$first])->id;
+                foreach (get_file_storage()->get_area_files($contextid, 'assignsubmission_file', 'submission_files') as $file) {
+                    if ((int) $file->get_userid() === (int) $userid) {
+                        $file->delete();
+                    }
+                }
                 break;
             case 'graded':
                 // As an assignment does when its identities are revealed: the gradebook gets the time it was marked.

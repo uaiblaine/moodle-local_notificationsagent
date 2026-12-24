@@ -70,6 +70,10 @@ final class timeline {
     public array $sent = [];
     /** @var int|null Since when the cron runs; null while it is stopped */
     public ?int $cron = self::EVER;
+    /** @var array When a rule last heard of new content, by rule and course: not before it was written, while it waits or with nobody there */
+    private array $heard = [];
+    /** @var array Since when nothing keeps a rule from somebody it never wrote to, by rule, course and student */
+    private array $free = [];
     /** @var array What was not kept, by what it is about, so each is told once */
     public array $broken = [];
 
@@ -177,7 +181,9 @@ final class timeline {
             ]);
             $exceptions = !$chance(35) ? [] : [$pick(array_merge(
                 [['weekend'], ['first', $int(0, 2)], ['away', $int(2, 7)], ['dates', $int(-1, 4), $int(5, 12)]],
-                $home === 'site' ? [] : [['grouped'], ['exam', $int(2, 16)], ['exam', $int(2, 16)]]
+                $home === 'site' ? [] : [
+                    ['grouped'], ['exam', $int(2, 16)], ['exam', $int(2, 16)], ['done'], ['submitted', $int(1, 3)],
+                ]
             ))];
             $used = array_column($conditions, 0);
             $exceptions = array_values(array_filter($exceptions, fn($element) => !in_array($element[0], $used)));
@@ -237,8 +243,8 @@ final class timeline {
                 'graded' => [[$at, 'graded', $c, $s, $chance(50) ? 0 : $int(24, 500)]],
                 // Somebody writes a trigger for no reason: for a student, or for the whole course.
                 'noise' => [[$at, 'noise', $r, $c, $chance(50) ? $s : null]],
-                'done' => [[$at, 'done', $c, $s]],
-                'submitted' => [[$at, 'submitted', $c, $s]],
+                'done' => [[$at, 'done', $c, $s], ...($chance(50) ? [[$later, 'undone', $c, $s]] : [])],
+                'submitted' => [[$at, 'submitted', $c, $s], ...($chance(30) ? [[$later, 'withdrawn', $c, $s]] : [])],
                 'law' => [[$at, 'law', $s]],
                 'group' => [[$at, 'group', $c, $s]],
                 'stop' => [[$at, 'stop'], [min($at + $int(6, 260), self::LENGTH - 5), 'start']],
@@ -256,12 +262,51 @@ final class timeline {
                 $ops[] = [$at + $int(101, 200), 'again', $c, 3];
             }
         }
+        $laws = [$chance(65), $chance(65), $chance(65), $chance(65)];
+        if ($chance(50)) {
+            // Somebody joins after the rule went out, is held back at once, and let go later: saved meanwhile, or not.
+            $r = $int(0, count($rules) - 1);
+            $c = $pick([1, 1, 2]);
+            $hold = $pick(['done', 'done', 'submitted', 'law']);
+            $rules[$r] = [
+                'home' => $c, 'cats' => [], 'courses' => [],
+                'conditions' => $pick([[['news']], [['news']], [['start', $int(0, 6)]]]),
+                'exceptions' => $hold === 'law' ? [] : [$hold === 'done' ? ['done'] : ['submitted', $int(1, 3)]],
+                'law' => $hold === 'law',
+            ] + $rules[$r];
+            // It names an activity of its course, so it is nobody else's.
+            $ops = array_values(array_filter($ops, fn(array $op): bool => $op[1] !== 'assign' || $op[2] !== $r));
+            foreach ($ops as $i => $op) {
+                if ($op[1] === 'save' && $op[2] === $r) {
+                    $ops[$i][3] = $c;
+                }
+            }
+            $people[$c][3] = ['from' => null, 'first' => null, 'visits' => [], 'grouped' => null];
+            $at = $int(200, 400);
+            $let = $at + $int(60, 150);
+            if ($hold === 'law') {
+                $laws[3] = false;
+            }
+            array_push($ops, ...match ($hold) {
+                'done' => [[$at, 'enrol', $c, 3], [$at, 'done', $c, 3], [$let, 'undone', $c, 3]],
+                // They had been there and submitted before.
+                'submitted' => [
+                    [$at - 120, 'enrol', $c, 3], [$at - 119, 'submitted', $c, 3], [$at - 110, 'leave', $c, 3],
+                    [$at, 'enrol', $c, 3], [$let, 'withdrawn', $c, 3],
+                ],
+                'law' => [[$at, 'enrol', $c, 3], [$let, 'law', 3]],
+            });
+            $ops[] = [$at - $int(1, 30), 'news', $c];
+            if ($chance(60)) {
+                $ops[] = [$int($at + 2, $let - 2), 'save', $r, $c, ['text']];
+            }
+        }
         usort($ops, fn(array $a, array $b): int => $a[0] <=> $b[0]);
 
         return [
             'seed' => $seed, 'upgrade' => $upgrade, 'stopped' => $upgrade && $chance(20) ? $int(2, 60) : 0,
             'courses' => $courses, 'people' => $people,
-            'law' => [$chance(65), $chance(65), $chance(65), $chance(65)], 'rules' => $rules, 'ops' => $ops,
+            'law' => $laws, 'rules' => $rules, 'ops' => $ops,
         ];
     }
 
@@ -293,6 +338,12 @@ final class timeline {
         if (in_array($name, ['hide', 'show', 'move', 'news'])) {
             if ($name === 'news') {
                 $course['news'][] = $at;
+                $somebody = in_array(true, array_column($this->people[$op[2]], 'active'), true);
+                foreach ($somebody ? $this->rules : [] as $r => $rule) {
+                    if (isset($rule['ready']) && $rule['active'] && $course['visible'] && $this->applies($r, $op[2])) {
+                        $this->heard[$r][$op[2]] = $at;
+                    }
+                }
                 return true;
             }
             if ($name === 'move') {
@@ -314,6 +365,8 @@ final class timeline {
             'visit' => $person['active'] && $course['visible'],
             'submitted' => $person['active'] && $course['visible'],
             'done' => $person['active'] && $course['visible'] && $person['done'] === null,
+            'undone' => $person['active'] && $course['visible'] && $person['done'] !== null,
+            'withdrawn' => $person['active'] && $course['visible'] && $person['submitted'] !== null,
             'graded' => $person['active'] && $person['graded'] === null,
             default => $person['active'],
         };
@@ -330,6 +383,10 @@ final class timeline {
             case 'graded':
                 $person[$name] = $at;
                 return true;
+            case 'undone':
+            case 'withdrawn':
+                $person[$name === 'undone' ? 'done' : 'submitted'] = null;
+                return true;
             case 'again':
                 // They were a student already.
                 return true;
@@ -344,6 +401,8 @@ final class timeline {
                 break;
             default:
                 $person['active'] = $name === 'activate';
+                // No event tells of it: what they missed waits for the rule to go out again.
+                $person['back'] = true;
         }
         $person['changed'] = $at;
         return true;
@@ -704,7 +763,9 @@ final class timeline {
             || ($due['at'] === null && $underway)
             || ($underway && $fell > self::EVER && $waited($fell))
             || ($course['start'] <= $at && (!$over || $savedafter) && $waited($saved))
-            || ($due['act'] === null && !$told && !$over && $recent($person['from']));
+            // Somebody who joins late has a week from then, or from the first of the rule's days after it.
+            || ($due['act'] === null && !$told && !$over
+                && ($recent($person['from']) || ($underway && $waited($person['from']))));
 
         return $allowed ? null : ($due['act'] === null && $due['at'] !== null ? 'R3 old' : 'R5 quiet');
     }
@@ -775,6 +836,46 @@ final class timeline {
     }
 
     /**
+     * Whom a rule has forgotten: it never wrote to them, and for more than a day nothing has kept it from them.
+     *
+     * Of a rule for the whole class, only by a save in the course since it last went out there: else who it left out is told
+     * with the class. A rule with nothing to tell since when wakes nobody, nor does one that only counts, and new content has
+     * to be some the rule heard of.
+     *
+     * @param int $at Hour, asked every few hours
+     * @return array Each: rule, course, student, the promise
+     */
+    public function forgets(int $at): array {
+        $forgotten = [];
+        foreach ($this->rules as $r => $rule) {
+            foreach (array_keys($this->courses) as $c) {
+                $sent = array_merge([], ...array_values($this->sent[$r][$c] ?? []));
+                $asked = self::is_personal($rule)
+                    ? !in_array('count', array_column($rule['conditions'], 0))
+                    : $sent && ($rule['saved'][$c] ?? self::EVER) > max($sent);
+                $asked = $asked && (!in_array('news', array_column($rule['conditions'], 0))
+                    || ($this->heard[$r][$c] ?? null) === max([self::EVER, ...$this->courses[$c]['news']]));
+                foreach ($this->people[$c] as $s => $person) {
+                    if (
+                        !$asked || !isset($rule['ready']) || $this->cron === null || !empty($this->sent[$r][$c][$s])
+                        || isset($person['back']) || $this->refuses($r, $c, $s, $at) !== null
+                        || $this->due($r, $c, $s, $at)['at'] === null
+                    ) {
+                        unset($this->free[$r][$c][$s]);
+                        continue;
+                    }
+                    $this->free[$r][$c][$s] ??= $at;
+                    if ($at - $this->free[$r][$c][$s] >= 30) {
+                        $forgotten[] = [$r, $c, $s, 'R6 forgotten'];
+                    }
+                }
+            }
+        }
+
+        return $forgotten;
+    }
+
+    /**
      * Whether a rule should have written to a student by now ({@see self::owes()}).
      *
      * @param int $r Rule
@@ -837,8 +938,9 @@ final class timeline {
             return $steady < $person['from'] && $changed <= $person['from'] && $next !== null && $in($next, $calendar ? 26 : 3)
                 && (!$calendar || $this->is_open($r, $c, $s, $next + 23)) ? 'R6 joined late' : null;
         }
-        if ($course && !self::is_personal($rule) && $person['from'] < min($course)) {
-            // It had left them out: when it next goes out for the course they are told with it.
+        $refused = $rule['law'] && $this->law[$s]['changed'] > $person['from'];
+        if ($course && !self::is_personal($rule) && ($person['from'] < min($course) || $refused)) {
+            // It had left them out, or did when they joined: when it next goes out for the course they are told with it.
             return null;
         }
         if ($due['at'] === null) {

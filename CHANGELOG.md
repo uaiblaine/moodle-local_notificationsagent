@@ -104,6 +104,8 @@ named `<upstream release>+uai.<N>`.
 - Who joins a course after a rule went out there is told once, whatever the rule asks: days of the week and restrictions
   included, and also when they joined while the rule was paused or the course hidden. One observer does it instead of nine.
 - Who an old submission holds back is asked about daily for a week, and told if it is taken back.
+- Who joined late and was held back by an exception is told when it ends, also when it is undone or the rule was saved
+  meanwhile. A save in the course reaches whom a course-wide rule had left out there.
 - A course-wide rule counts for each student it reaches, not only for the course.
 - An edited site rule reaches only whom it was waiting for. Changed conditions are asked within the hour wherever it had
   something scheduled. An edit of the text alone leaves every date as it was.

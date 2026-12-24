@@ -1374,7 +1374,8 @@ class rule {
      * two firings: left behind, either would hold the rule for this user for good. An element that names no next
      * date is waited for by its observer. The restriction, and an exception only a task sees end, have none, so they are
      * asked again a day later, for as long as it is news ({@see engine\gate}). A student who came after a rule of dates went
-     * out is not asked again: once they meet the restriction, the next firing reaches them with everybody.
+     * out is not asked again: once they meet the restriction, the next firing reaches them with everybody. After a save in
+     * the course that no firing followed, they are: it asked for them, and there may be none.
      *
      * @param notificationconditionplugin $element The condition that is false or the exception that is true
      * @param evaluationcontext $context The context, with the element's parameters set
@@ -1386,7 +1387,9 @@ class rule {
             $next = $element->estimate_next_time($context);
             $askagain = $context->is_complementary() && $element->is_seen_by_task_only();
         } else {
-            $askagain = !$this->is_broadcast() || (int) $context->get_userid() === notificationsagent::GENERIC_USERID;
+            $courseid = (int) $context->get_courseid();
+            $askagain = !$this->is_broadcast() || (int) $context->get_userid() === notificationsagent::GENERIC_USERID
+                || $this->get_time_saved($courseid) > $this->get_history($courseid, notificationsagent::GENERIC_USERID)[1];
         }
         if (empty($next) && $askagain) {
             $next = notificationsagent::now() + DAYSECS;
@@ -1903,6 +1906,9 @@ class rule {
         }
         $this->save_form_conditions_exceptions($data);
         $this->save_form_actions($data);
+        if ($data->courseid != SITEID) {
+            notificationsagent::schedule_left_out(self::create_instance($this->get_id()), (int) $data->courseid);
+        }
         $transaction->allow_commit();
 
         notificationsagent::invalidate_conditions_cache();
@@ -2777,6 +2783,36 @@ class rule {
             'ruleid = ? AND courseid = ? AND timesfired > 0',
             [$this->get_id(), $courseid]
         );
+    }
+
+    /**
+     * The date the rule's new content has in a course, for whoever has none of their own.
+     *
+     * @param int $courseid Course id
+     * @return \stdClass|null The condition that recorded the latest, and when; null for a rule about none, or while there is none
+     */
+    public function get_content_date(int $courseid): ?\stdClass {
+        global $DB;
+
+        $content = array_filter(
+            $this->get_conditions(),
+            fn($condition) => $condition->tells() === notificationconditionplugin::TELLS_CONTENT
+        );
+        if (!$content) {
+            return null;
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_map(fn($condition) => $condition->get_id(), $content));
+        $latest = $DB->get_records_select(
+            'notificationsagent_cache',
+            "conditionid {$insql} AND courseid = ?",
+            [...$params, $courseid],
+            'startdate DESC, id DESC',
+            'id, conditionid, startdate',
+            0,
+            1
+        );
+
+        return reset($latest) ?: null;
     }
 
     /**
