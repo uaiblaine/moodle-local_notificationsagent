@@ -520,7 +520,8 @@ final class rule_schedule_test extends \advanced_testcase {
     public function test_an_edit_into_a_rule_of_dates_announces_nothing_long_past(): void {
         global $DB;
 
-        $courses = [$this->course(self::NOW - YEARSECS), $this->course(self::NOW - DAYSECS)];
+        // Over, just begun, and under way since long before the rule's date was news.
+        $courses = array_map(fn(int $days) => $this->course(self::NOW - $days * DAYSECS), [365, 1, 60]);
         $class = [];
         foreach ($courses as $course) {
             $class[$course->id] = [$this->classmate($course), $this->classmate($course)];
@@ -540,6 +541,7 @@ final class rule_schedule_test extends \advanced_testcase {
         $this->cron(self::NOW + HOURSECS);
         $this->night('coursestart');
         $this->assertSame([], $this->dates($ruleid, $courses[0]->id));
+        $this->assertSame([], $this->dates($ruleid, $courses[2]->id));
         $this->assertSame([self::NOW + DAYSECS], $this->dates($ruleid, $courses[1]->id));
         $this->cron(self::NOW + DAYSECS);
         $this->assertCount(2, $sink->get_messages());
