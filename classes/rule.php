@@ -1375,8 +1375,8 @@ class rule {
      * two firings: left behind, either would hold the rule for this user for good. An element that names no next
      * date is waited for by its observer. The restriction, and an exception only a task sees end, have none, so they are
      * asked again a day later, for as long as it is news ({@see engine\gate}). A student who came after a rule of dates went
-     * out is not asked again: once they meet the restriction, the next firing reaches them with everybody. After a save in
-     * the course that no firing followed, they are: it asked for them, and there may be none.
+     * out is not asked again: once they meet the restriction, the next firing reaches them with everybody. For a week after a
+     * save in the course that no firing followed, they are: it asked for them, and there may be none.
      *
      * @param notificationconditionplugin $element The condition that is false or the exception that is true
      * @param evaluationcontext $context The context, with the element's parameters set
@@ -1389,8 +1389,12 @@ class rule {
             $askagain = $context->is_complementary() && $element->is_seen_by_task_only();
         } else {
             $courseid = (int) $context->get_courseid();
+            $since = max(
+                $this->get_history($courseid, notificationsagent::GENERIC_USERID)[1],
+                notificationsagent::now() - WEEKSECS
+            );
             $askagain = !$this->is_broadcast() || (int) $context->get_userid() === notificationsagent::GENERIC_USERID
-                || $this->get_time_saved($courseid) > $this->get_history($courseid, notificationsagent::GENERIC_USERID)[1];
+                || $this->get_time_saved($courseid) > $since;
         }
         if (empty($next) && $askagain) {
             $next = notificationsagent::now() + DAYSECS;
@@ -2760,30 +2764,58 @@ class rule {
     }
 
     /**
-     * Whether a rule for the whole course went out there without a student, and they were told nothing since.
-     *
-     * Who came late is told once of all they missed, so counting is not enough: it has to have gone out after that.
-     *
-     * With no count of the course's, an edit or an upgrade made it one: it went out if anybody was written to.
+     * Whether a rule for the whole course went out there without a student ({@see self::went_out_without()}).
      *
      * @param int $courseid Course id
      * @param int $userid The student
      * @return bool
      */
     public function owes(int $courseid, int $userid): bool {
+        return (bool) $this->went_out_without($courseid, [$userid]);
+    }
+
+    /**
+     * Of some students, those a rule for the whole course went out there without, and who were told nothing since.
+     *
+     * Who came late is told once of all they missed, so counting is not enough: it has to have gone out after that.
+     *
+     * With no count of the course's, an edit or an upgrade made it one: it went out if anybody was written to.
+     *
+     * @param int $courseid Course id
+     * @param int[] $userids Students
+     * @return int[]
+     */
+    public function went_out_without(int $courseid, array $userids): array {
         global $DB;
 
-        [$times, $last] = $this->get_history($courseid, $userid);
         [$wentout, $latest] = $this->get_history($courseid, notificationsagent::GENERIC_USERID);
-        if ($wentout || $times) {
-            return $times < $wentout && $last < $latest;
+        $rule = [$this->get_id(), $courseid];
+        $began = null;
+        $without = [];
+        foreach (array_chunk($userids, 1000) as $chunk) {
+            [$usersql, $params] = $DB->get_in_or_equal($chunk);
+            $sent = $DB->get_records_select(
+                'notificationsagent_launched',
+                "ruleid = ? AND courseid = ? AND userid {$usersql}",
+                [...$rule, ...$params],
+                '',
+                'userid, timesfired, timemodified'
+            );
+            foreach ($chunk as $userid) {
+                [$times, $last] = [(int) ($sent[$userid]->timesfired ?? 0), (int) ($sent[$userid]->timemodified ?? 0)];
+                if ($wentout || $times) {
+                    $missed = $times < $wentout && $last < $latest;
+                } else {
+                    $select = 'ruleid = ? AND courseid = ? AND timesfired > 0';
+                    $missed = $began ??= $DB->record_exists_select('notificationsagent_launched', $select, $rule);
+                }
+                if ($missed) {
+                    $without[] = (int) $userid;
+                }
+            }
         }
 
-        return $DB->record_exists_select(
-            'notificationsagent_launched',
-            'ruleid = ? AND courseid = ? AND timesfired > 0',
-            [$this->get_id(), $courseid]
-        );
+        return $without;
     }
 
     /**
