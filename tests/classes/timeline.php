@@ -647,22 +647,21 @@ final class timeline {
         }
         $recent = fn(?int $hour): bool => $hour !== null && $at - $hour <= self::WEEK;
         $underway = $this->is_under_way($c, $s, $at);
-        $opened = null;
-        foreach ($rule['conditions'] as $element) {
-            // The rule waited for these days to come.
-            $opened = $element[0] === 'dates' ? $element[1] * self::DAY : $opened;
-        }
-        foreach ($rule['exceptions'] as $element) {
-            // Or for these to be over.
-            if ($element[0] === 'dates' && $fell > self::EVER && self::is_day($element, $fell)) {
-                $opened = max($opened ?? self::EVER, ($element[2] + 1) * self::DAY);
+        // Until a week ago no day was one of the rule's: it was not late, it had to wait.
+        $waited = function (?int $from) use ($rule, $at): bool {
+            for ($hour = $from ?? $at; $hour < $at - self::WEEK; $hour += self::DAY - ((($hour % 24) + 24) % 24)) {
+                if (self::is_open($rule, $hour)) {
+                    return false;
+                }
             }
-        }
+            return $from !== null;
+        };
         $seen = $at - max([self::EVER, (int) $person['from'], ...$person['visits']]) <= self::WEEK;
         $allowed = $recent($saved) || $recent($fell > self::EVER ? $fell : null)
             || ($before && $course['start'] <= $at && ($course['end'] !== null || $seen))
             || ($due['at'] === null && $underway)
-            || ($recent($opened) && $course['start'] <= $at && ($underway || $saved !== null))
+            || ($underway && $fell > self::EVER && $waited($fell))
+            || ($course['start'] <= $at && (!$over || $savedafter) && $waited($saved))
             || ($due['act'] === null && !$told && !$over && $recent($person['from']));
 
         return $allowed ? null : ($due['act'] === null && $due['at'] !== null ? 'R3 old' : 'R5 quiet');

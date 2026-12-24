@@ -347,19 +347,4 @@ class ondates extends notificationconditionplugin {
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         return false;
     }
-
-    /**
-     * The first of the days or, for an exception, when they are over
-     *
-     * They tell nothing by themselves: they are the same in every course, and say when a rule may go out.
-     *
-     * @param evaluationcontext $context Context with the parameters set
-     *
-     * @return int|null
-     */
-    public function get_moment(evaluationcontext $context): ?int {
-        $params = json_decode($context->get_params(), true);
-
-        return $context->is_complementary() ? (int) $params[self::ENDDATE] + 1 : (int) $params[self::STARTDATE];
-    }
 }

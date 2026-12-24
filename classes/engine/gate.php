@@ -61,7 +61,6 @@ final class gate {
         $unknown = true;
         $act = 0;
         $others = 0;
-        $calendar = 0;
         foreach ($rule->get_conditions() as $condition) {
             $asked = clone $context;
             $asked->set_params($condition->get_parameters());
@@ -72,7 +71,6 @@ final class gate {
             }
             $about = $condition->tells();
             if ($about === notificationconditionplugin::TELLS_NOTHING) {
-                $calendar = max($calendar, $moment);
                 continue;
             }
             if (!$moment) {
@@ -100,22 +98,13 @@ final class gate {
             $others = max($others, $joined > $due ? $joined : 0);
             $due = max($due, $joined);
         }
-        foreach ($rule->get_exceptions() as $exception) {
-            // Days the rule was held on: it fell due when they were over.
-            if (!$unknown && $exception->tells() === notificationconditionplugin::TELLS_NOTHING) {
-                $asked = clone $context;
-                $asked->set_params($exception->get_parameters());
-                $asked->set_complementary(true);
-                $asked->set_timeaccess($due);
-                $calendar = $exception->evaluate($asked) ? max($calendar, $exception->get_moment($asked)) : $calendar;
-            }
-        }
 
         $recent = $now - WEEKSECS;
         $dates = helper::get_course_dates($courseid);
         $end = (int) $dates->enddate;
         $saved = $rule->get_time_saved($courseid);
-        if ($end && $end < $now) {
+        $over = $end && $end < $now;
+        if ($over) {
             $bystudent = $act && ($act > $end || $due <= $end);
             $bysave = $saved > $end && $others <= $saved;
             if (!$bystudent && !$bysave) {
@@ -126,23 +115,56 @@ final class gate {
             return true;
         }
 
-        // Too late, or with nothing that tells since when. The course has to be under way: by its end date or, with none, for as
-        // long as a course of the site lasts, and for whoever was there lately.
+        // Too late, or with nothing that tells since when.
         if ($dates->startdate > $now) {
             return false;
         }
-        if ($end && $end < $now) {
-            // Saved there for days that were still to come.
-            return $bysave && $calendar >= $recent;
-        }
-        $lasts = (int) get_config('moodlecourse', 'courseduration') ?: YEARSECS;
-        $underway = $end >= $now || (!$end && $dates->startdate + $lasts > $now);
-        if ($calendar >= $recent && ($underway || $saved)) {
+        if ($saved && (!$over || $bysave) && self::waited_for_its_days($rule, $context, $saved)) {
             return true;
         }
+        if ($over) {
+            return false;
+        }
 
-        return ($times && $end >= $now) || ($unknown && !$times && $underway)
-            || (($times || $unknown) && self::seen($courseid, $userid) >= $recent);
+        // The course has to be under way: by its end date or, with none, for as long as a course of the site lasts, and for
+        // whoever was there lately.
+        $lasts = (int) get_config('moodlecourse', 'courseduration') ?: YEARSECS;
+        $underway = $end || $dates->startdate + $lasts > $now;
+
+        return ($times && $end) || ($unknown && $underway)
+            || (($times || $unknown) && self::seen($courseid, $userid) >= $recent)
+            || (!$unknown && $underway && self::waited_for_its_days($rule, $context, $due));
+    }
+
+    /**
+     * Whether, from a moment until a week ago, no day was one of the rule's: it has not been late, it had to wait.
+     *
+     * @param rule $rule The rule
+     * @param evaluationcontext $context The context
+     * @param int $from The moment
+     * @return bool
+     */
+    private static function waited_for_its_days(rule $rule, evaluationcontext $context, int $from): bool {
+        $asked = clone $context;
+        $days = array_filter(
+            [...$rule->get_conditions(), ...$rule->get_exceptions()],
+            fn($element) => $element->is_generic() && $element->tells() === notificationconditionplugin::TELLS_NOTHING
+        );
+        $now = notificationsagent::now();
+        // Whatever days it asks for, they come round in a year.
+        for ($time = max($from, $now - YEARSECS); $time < $now - WEEKSECS; $time = strtotime('tomorrow', $time)) {
+            $asked->set_timeaccess($time);
+            foreach ($days as $element) {
+                $asked->set_params($element->get_parameters());
+                $asked->set_complementary((bool) $element->get_iscomplementary());
+                if ($element->evaluate($asked) === (bool) $element->get_iscomplementary()) {
+                    continue 2;
+                }
+            }
+            return false;
+        }
+
+        return true;
     }
 
     /**

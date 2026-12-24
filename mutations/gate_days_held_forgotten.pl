@@ -1,2 +1,2 @@
-# A rule held on some days longer than a week is too late when they are over.
-s~\$calendar = \$exception->evaluate\(\$asked\) \? .*?;~~;
+# The days that hold a rule back are not among those it waits for.
+s~\[\.\.\.\$rule->get_conditions\(\), \.\.\.\$rule->get_exceptions\(\)\],~\$rule->get_conditions(),~;
