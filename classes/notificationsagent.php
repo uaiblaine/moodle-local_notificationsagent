@@ -927,8 +927,11 @@ class notificationsagent {
         foreach (array_chunk($written, self::CHUNK) as $chunk) {
             self::set_timer_cache(...self::replace_rows($subplugin->get_id(), $courseid, $chunk, $insertdata));
             $free = array_diff($chunk, self::get_users_ruleoff($ruleid, $courseid, $chunk));
-            if ($free) {
-                self::set_time_trigger(...self::replace_rows($subplugin->get_id(), $courseid, $free, $insertdata));
+            // A row goes for a new date only: it may be what asks again about somebody whom nothing else wakes
+            // ({@see rule::evaluate()}), and one with nothing left to say is dropped when the engine asks.
+            $dated = array_intersect($free, array_keys($insertdata));
+            if ($dated) {
+                self::set_time_trigger(...self::replace_rows($subplugin->get_id(), $courseid, $dated, $insertdata));
             }
         }
         self::consolidate_rule_triggers($ruleid, $courseid, $written);

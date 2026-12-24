@@ -400,47 +400,56 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
-     * Who joins after new content was told, and is held back by an old submission, is told of it when the submission is taken
-     * back while the course is hidden: no task looks for a file that is gone, and only the rule itself asks about them again.
+     * Who joins after new content was told, and is held back by an old submission, is told of it once when the submission is
+     * taken back, for the rule asks about them again every day: no task looks for a file that is gone, and the one that looks at
+     * submissions every hour must not take the question away.
      *
      * @return void
      */
-    public function test_a_newcomer_held_by_a_submission_is_asked_again_once_the_course_is_shown(): void {
+    public function test_a_newcomer_held_by_a_submission_is_told_when_it_is_taken_back(): void {
         global $DB;
 
         $this->item = $this->getDataGenerator()->create_module('assign', ['course' => $this->course->id]);
         $cmid = (int) $this->item->cmid;
-        $this->make_rule([
+        $ruleid = $this->make_rule([
             ['activitynewcontent', '{"modname":"page"}'],
             ['activitylastsend', json_encode(['cmid' => $cmid, 'time' => DAYSECS]), 1, $cmid],
-        ], [['messageagent', self::MESSAGE]]);
+        ], [['messageagent', self::MESSAGE]], 2);
         $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
         $this->hours(self::START, 2);
         $told = ['Hello Ana', 'Hello Bia'];
         $this->assertEqualsCanonicalizing($told, $this->texts());
 
-        // Somebody who had left the course after submitting comes back.
+        // Two who had left the course after submitting come back.
         $this->clock->set_to(self::START + DAYSECS);
-        $caio = $this->getDataGenerator()->create_user(['firstname' => 'Caio']);
-        $this->submit_file(self::START - 5 * DAYSECS, $caio);
-        $this->getDataGenerator()->enrol_user($caio->id, $this->course->id, 'student');
-        // Core stamps the enrolment with the machine's time.
-        $DB->set_field('user_enrolments', 'timecreated', self::START + DAYSECS, ['userid' => $caio->id]);
-        $this->night(self::START + DAYSECS);
-        $this->hours(self::START + DAYSECS, 1);
+        $submitted = ['Caio' => self::START - 5 * DAYSECS, 'Davi' => self::START - 6 * DAYSECS];
+        foreach ($submitted as $name => $time) {
+            $student = $this->getDataGenerator()->create_user(['firstname' => $name]);
+            $this->submit_file($time, $student);
+            $this->getDataGenerator()->enrol_user($student->id, $this->course->id, 'student');
+            // Core stamps the enrolment with the machine's time.
+            $DB->set_field('user_enrolments', 'timecreated', self::START + DAYSECS, ['userid' => $student->id]);
+        }
+        $day = function (int $day): void {
+            foreach ([0, 9, 18] as $hour) {
+                $this->night(self::START + $day * DAYSECS + $hour * HOURSECS);
+                $this->hours(self::START + $day * DAYSECS + $hour * HOURSECS, 1);
+            }
+        };
+        $day(1);
+        $day(2);
         $this->assertEqualsCanonicalizing($told, $this->texts());
 
-        $this->clock->set_to(self::START + DAYSECS + HOURSECS);
-        course_change_visibility($this->course->id, false);
-        $this->forget_course_visibility();
-        get_file_storage()->delete_area_files(\context_module::instance($cmid)->id, 'assignsubmission_file');
-        $this->night(self::START + 2 * DAYSECS);
-        $this->hours(self::START + 2 * DAYSECS, 2);
-        $this->assertEqualsCanonicalizing($told, $this->texts(), 'a hidden course waits');
+        $area = [\context_module::instance($cmid)->id, 'assignsubmission_file', 'submission_files'];
+        get_file_storage()->delete_area_files(...[...$area, $submitted['Caio']]);
+        array_map($day, range(3, 7));
+        $this->assertEqualsCanonicalizing([...$told, 'Hello Caio'], $this->texts(), 'control: Davi is held back still');
 
-        course_change_visibility($this->course->id, true);
-        $this->runAdhocTasks(schedule_rules_task::class);
-        $this->hours(self::START + 2 * DAYSECS + 2 * HOURSECS, 1);
+        // A week after they came it is no news, and nothing goes on asking.
+        array_map($day, range(8, 9));
+        $this->assertSame([], $this->dates($ruleid));
+        get_file_storage()->delete_area_files(...[...$area, $submitted['Davi']]);
+        array_map($day, range(10, 11));
         $this->assertEqualsCanonicalizing([...$told, 'Hello Caio'], $this->texts());
     }
 
