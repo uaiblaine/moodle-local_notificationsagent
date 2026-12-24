@@ -785,6 +785,103 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * Exceptions about a date that hold a rule back for most of a year.
+     *
+     * @return array Each: the condition, its days, whether it ends, and whether the course is not over then
+     */
+    public static function long_exceptions(): array {
+        return [
+            'for good, once the activity has opened' => ['activityopen', 1, false, false],
+            'until an event' => ['calendareventto', 320, true, true],
+            'until the course ends' => ['courseend', 360, true, false],
+        ];
+    }
+
+    /**
+     * Asking whether a rule had to wait costs the same however long it has waited, for the tasks ask it of each student every
+     * hour; and the answer is the same: what waited for the end of an exception goes out then.
+     *
+     * @param string $name Condition name
+     * @param int $days How many days it is about
+     * @param bool $ends Whether it ends
+     * @param bool $told Whether the course is not over then
+     * @return void
+     */
+    #[DataProvider('long_exceptions')]
+    public function test_a_long_wait_costs_no_more_than_a_short_one(string $name, int $days, bool $ends, bool $told): void {
+        global $DB;
+
+        $DB->set_field('course', 'enddate', self::START + 360 * DAYSECS, ['id' => $this->course->id]);
+        $this->item = $this->getDataGenerator()->create_module('assign', ['course' => $this->course->id]);
+        $cmid = (int) $this->item->cmid;
+        $event = $this->getDataGenerator()->create_event([
+            'eventtype' => 'course', 'courseid' => $this->course->id, 'timestart' => self::START + 320 * DAYSECS,
+        ]);
+        $about = $name === 'calendareventto' ? (int) $event->id : $cmid;
+        $this->submit_file(self::START + 2 * DAYSECS);
+        $this->make_rule([
+            ['activitylastsend', json_encode(['cmid' => $cmid, 'time' => DAYSECS]), 0, $cmid],
+            [$name, json_encode(['cmid' => $about, 'time' => $days * DAYSECS]), 1, $about],
+        ], [['messageagent', self::MESSAGE]]);
+        $class = '\\notificationscondition_activitylastsend\\task\\activitylastsend_crontask';
+        $reads = [];
+        foreach ([20, 20, 30, 300] as $day) {
+            $this->clock->set_to(self::START + $day * DAYSECS);
+            $task = \core\task\manager::get_default_scheduled_task($class);
+            $task->set_timestarted($this->clock->time());
+            $before = $DB->perf_get_reads();
+            ob_start();
+            $task->execute();
+            ob_end_clean();
+            $reads[] = $DB->perf_get_reads() - $before;
+            $this->hours($this->clock->time(), 1);
+        }
+        $dates = $DB->count_records('notificationsagent_cache', ['userid' => $this->ana->id]);
+        $this->assertSame($ends, $dates > 0, 'who is held back for good is not scheduled');
+        // The first run fills caches.
+        $this->assertSame([$reads[1], $reads[1]], array_slice($reads, 2));
+        $this->assertSame([], $this->texts());
+
+        $this->hours(self::START + 319 * DAYSECS, 1);
+        $this->assertSame([], $this->texts());
+        foreach ([321, 322] as $day) {
+            $this->night(self::START + $day * DAYSECS);
+            $this->hours(self::START + $day * DAYSECS, 2);
+        }
+        $this->assertSame($told ? ['Hello Ana'] : [], $this->texts());
+    }
+
+    /**
+     * What an exception held back until an event waited for that, and for nothing since: it goes out in the week after it only,
+     * whatever the hour of the event.
+     *
+     * @return void
+     */
+    public function test_a_wait_that_ended_long_ago_is_no_wait(): void {
+        global $DB;
+
+        $DB->set_field('course', 'enddate', self::START + 360 * DAYSECS, ['id' => $this->course->id]);
+        $this->item = $this->getDataGenerator()->create_module('assign', ['course' => $this->course->id]);
+        $cmid = (int) $this->item->cmid;
+        $this->submit_file(self::START + 2 * DAYSECS);
+        // At nine in the morning, and at midnight. The first run of the tasks is so many days after the event.
+        foreach ([[0, 100], [-9, 100], [0, 8], [-9, 8], [0, 5], [-9, 5]] as [$hours, $days]) {
+            $asked = self::START + 200 * DAYSECS;
+            $event = $this->getDataGenerator()->create_event([
+                'eventtype' => 'course', 'courseid' => $this->course->id,
+                'timestart' => $asked - $days * DAYSECS + $hours * HOURSECS,
+            ]);
+            $ruleid = $this->make_rule([
+                ['activitylastsend', json_encode(['cmid' => $cmid, 'time' => DAYSECS]), 0, $cmid],
+                ['calendareventto', json_encode(['cmid' => (int) $event->id, 'time' => 199 * DAYSECS]), 1, (int) $event->id],
+            ], [['messageagent', self::MESSAGE]]);
+            $this->night($asked);
+            $this->hours($asked, 1);
+            $this->assertSame($days < 7 ? 1 : 0, $this->launched($ruleid, (int) $this->ana->id), "{$days} days, {$hours} hours");
+        }
+    }
+
+    /**
      * A second condition that is false when the repeat is due delays the repeat and does not end it.
      *
      * @return void
