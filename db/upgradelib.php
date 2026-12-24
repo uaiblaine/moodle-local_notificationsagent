@@ -193,12 +193,51 @@ function local_notificationsagent_upgrade_restricted_rules(): void {
 }
 
 /**
+ * Forget the content that date rules had been asked about and told nobody.
+ *
+ * What was added or changed is kept until the rule tells it. A restriction was asked of nobody in particular, so such a
+ * rule was false and kept the news of years; it is now asked of each student, and the next daily task would tell them.
+ * What still waits for its day has a trigger with a date, and stays. So does what an exception recorded, which holds
+ * its rule back, and what a rule about each student keeps, which was asked of each before too.
+ *
+ * @param int $lastread Date of the last trigger handled
+ * @return void
+ */
+function local_notificationsagent_upgrade_settle_news(int $lastread): void {
+    global $DB;
+
+    $conditions = $DB->get_records_select_menu(
+        'notificationsagent_condition',
+        "pluginname IN ('activitymodified', 'activitynewcontent') AND complementary = 0",
+        null,
+        '',
+        'id, ruleid'
+    );
+    foreach ($conditions as $conditionid => $ruleid) {
+        if (!local_notificationsagent_upgrade_is_date_rule((int) $ruleid)) {
+            continue;
+        }
+        $DB->delete_records_select(
+            'notificationsagent_cache',
+            'conditionid = :conditionid AND startdate <= :lastread AND NOT EXISTS (
+                SELECT 1
+                  FROM {notificationsagent_triggers} t
+                 WHERE t.ruleid = :ruleid AND t.startdate IS NOT NULL
+                       AND t.courseid = {notificationsagent_cache}.courseid
+                       AND t.userid = {notificationsagent_cache}.userid)',
+            ['conditionid' => $conditionid, 'lastread' => $lastread, 'ruleid' => $ruleid]
+        );
+    }
+}
+
+/**
  * Settle the triggers the trigger task had already passed by.
  *
  * It used to read only what fell due after the last trigger it had handled, so everything older was never read again.
  * It now reads everything that is due: left as they are, years of old triggers would all go out in its first run. A
  * trigger is deleted, as good as it was; the row that marks the interval between two firings loses its date and keeps
- * its mark, so a rule that had stopped for somebody stays stopped until it is saved again.
+ * its mark, so a rule that had stopped for somebody stays stopped until it is saved again. The content those rules
+ * were about goes with them ({@see local_notificationsagent_upgrade_settle_news()}).
  *
  * @param int $lastread Date of the last trigger handled
  * @return void
@@ -214,4 +253,6 @@ function local_notificationsagent_upgrade_settle_triggers(int $lastread): void {
         'startdate < ? AND ruleoff IS NOT NULL',
         [$lastread]
     );
+
+    local_notificationsagent_upgrade_settle_news($lastread);
 }
