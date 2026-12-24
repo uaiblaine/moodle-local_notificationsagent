@@ -345,6 +345,38 @@ final class late_enrolment_test extends \advanced_testcase {
     }
 
     /**
+     * A rule stored with no interval, as an import once let one be, goes out once in a run however many triggers it has there:
+     * the engine finds nothing to wait for between them.
+     *
+     * @return void
+     */
+    public function test_cron_sends_a_rule_with_no_interval_once_per_run(): void {
+        global $DB;
+
+        $fireat = self::COURSE_START + DAYSECS;
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $this->course->id, 'student');
+        $ruleid = $this->generic_rule(['coursestart' => '{"time":86400}', 'weekdays' => '{"weekdays":[0,1,2,3,4,5,6]}'], 3);
+        $DB->set_field('notificationsagent_rule', 'runtime', 0, ['id' => $ruleid]);
+        foreach ($DB->get_fieldset('notificationsagent_condition', 'id', ['ruleid' => $ruleid]) as $conditionid) {
+            $DB->insert_record('notificationsagent_triggers', (object) [
+                'ruleid' => $ruleid,
+                'courseid' => $this->course->id,
+                'userid' => notificationsagent::GENERIC_USERID,
+                'conditionid' => $conditionid,
+                'startdate' => $fireat,
+            ]);
+        }
+        $this->assertSame(2, $this->triggers($ruleid, notificationsagent::GENERIC_USERID));
+
+        $this->run_trigger_cron($fireat);
+        $this->assertSame(1, $this->reports($ruleid, (int) $student->id));
+        // Control: it goes out again in the next run.
+        $this->run_trigger_cron($fireat + HOURSECS);
+        $this->assertSame(2, $this->reports($ruleid, (int) $student->id));
+    }
+
+    /**
      * A suspended account with an active enrolment gets no late trigger; the same account unsuspended gets one.
      *
      * @param string $condition Condition name
