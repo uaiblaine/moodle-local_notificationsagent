@@ -785,11 +785,11 @@ class notificationsagent {
             if (
                 !$elements || $rule->is_about_each_student() || !$rule->runs_in_course($courseid)
                 || (!$ownermanages && $userid !== (int) $rule->get_createdby())
-                || ($ownermanages && $rule->is_broadcast() && !self::is_left_out($rule, $courseid, $userid))
+                || ($ownermanages && $rule->is_broadcast() && !self::get_left_out($rule, $courseid, [$userid]))
             ) {
                 continue;
             }
-            self::ask_about($ruleid, $courseid, $userid, (int) reset($elements)->get_id());
+            self::ask_about($ruleid, $courseid, [$userid], (int) reset($elements)->get_id());
         }
     }
 
@@ -797,64 +797,70 @@ class notificationsagent {
      * Have the next cron ask a rule for the whole course about each student it went out without.
      *
      * For a save in the course, which drops what waits there and may bring the rule to whom it left out: its own turn may be
-     * over, and reaches nobody then. The engine asks everything else.
+     * over, and reaches nobody then. The editor waits for this, so a large class is read and written at once.
      *
      * @param rule $rule The rule, as it is saved
      * @param int $courseid Course id
      * @return void
      */
     public static function schedule_left_out(rule $rule, int $courseid): void {
-        global $DB;
-
-        $sent = $DB->get_records_select_menu(
-            'notificationsagent_launched',
-            'ruleid = ? AND courseid = ? AND timesfired > 0',
-            [$rule->get_id(), $courseid],
-            '',
-            'userid, timesfired'
-        );
-        $elements = [...$rule->get_conditions(), ...$rule->get_exceptions(), ...array_filter([$rule->get_ac()])];
-        if (!$sent || !$elements) {
+        $context = \context_course::instance($courseid);
+        if (
+            !$rule->is_broadcast()
+            || !has_capability('local/notificationsagent:managecourserule', $context, $rule->get_createdby())
+        ) {
             return;
         }
-        // An upgrade, or an edit that made it the course's, left no count of the course's.
-        $wentout = $sent[self::GENERIC_USERID] ?? 1;
-        foreach (array_keys(self::get_usersbycourse(\context_course::instance($courseid))) as $userid) {
-            // Most were written to as often as it went out.
-            if (($sent[$userid] ?? 0) < $wentout && self::is_left_out($rule, $courseid, $userid)) {
-                self::ask_about((int) $rule->get_id(), $courseid, $userid, (int) reset($elements)->get_id());
-            }
-        }
+        $elements = $rule->get_conditions() ?: $rule->get_exceptions();
+        $students = array_keys(self::get_usersbycourse($context));
+        self::ask_about(
+            (int) $rule->get_id(),
+            $courseid,
+            self::get_left_out($rule, $courseid, $students),
+            (int) reset($elements)->get_id()
+        );
     }
 
     /**
-     * Whether a rule for the whole course went out without a student, and has something to do for them.
+     * Of some students, those a rule for the whole course went out without, when it has something to do for them.
      *
      * @param rule $rule The rule
      * @param int $courseid Course id
-     * @param int $userid The student
-     * @return bool
+     * @param int[] $userids Students
+     * @return int[]
      */
-    private static function is_left_out(rule $rule, int $courseid, int $userid): bool {
-        return $rule->owes($courseid, $userid) && $rule->has_action_for($userid);
+    private static function get_left_out(rule $rule, int $courseid, array $userids): array {
+        $without = $rule->went_out_without($courseid, $userids);
+
+        return array_filter($without, fn(int $userid): bool => $rule->has_action_for($userid));
     }
 
     /**
-     * Have the next cron ask a rule about one student.
+     * Have the next cron ask a rule about some students, one by one.
      *
      * @param int $ruleid Rule id
      * @param int $courseid Course id
-     * @param int $userid The student
+     * @param int[] $userids The students
      * @param int $conditionid One of the rule's elements
      * @return void
      */
-    private static function ask_about(int $ruleid, int $courseid, int $userid, int $conditionid): void {
-        $owner = ['userid' => $userid, 'courseid' => $courseid, 'ruleid' => $ruleid];
-        self::set_time_trigger(
-            ['(userid = ? AND courseid = ? AND ruleid = ?)'],
-            [$owner + ['startdate' => self::now(), 'conditionid' => $conditionid]],
-            array_values($owner)
-        );
+    private static function ask_about(int $ruleid, int $courseid, array $userids, int $conditionid): void {
+        global $DB;
+
+        foreach (array_chunk($userids, self::CHUNK) as $chunk) {
+            [$usersql, $params] = $DB->get_in_or_equal($chunk);
+            self::set_time_trigger(
+                ["(ruleid = ? AND courseid = ? AND userid {$usersql})"],
+                array_map(fn(int $userid): array => [
+                    'ruleid' => $ruleid,
+                    'courseid' => $courseid,
+                    'userid' => $userid,
+                    'conditionid' => $conditionid,
+                    'startdate' => self::now(),
+                ], $chunk),
+                [$ruleid, $courseid, ...$params]
+            );
+        }
     }
 
     /**

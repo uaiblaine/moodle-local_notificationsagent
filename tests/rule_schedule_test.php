@@ -184,7 +184,9 @@ final class rule_schedule_test extends \advanced_testcase {
         $DB->set_field('notificationsagent_rule', 'runtime', 7 * DAYSECS, ['id' => $ruleid]);
         $DB->set_field('notificationsagent_condition', 'cmid', $cmid, ['ruleid' => $ruleid, 'pluginname' => $name]);
         notificationsagent::invalidate_conditions_cache();
-        $happens = function (\stdClass $student, bool $on = true) use ($DB, $name, $group, $completion, $cm, $course, $assign): void {
+        $happens = function (\stdClass $student, bool $on = true) use ($name, $group, $completion, $cm, $course, $assign): void {
+            global $DB;
+
             if ($name === 'usergroupadd') {
                 groups_add_member($group->id, $student->id);
                 $DB->set_field('groups_members', 'timeadded', $this->clock->time(), ['userid' => $student->id]);
@@ -2082,6 +2084,103 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * Whom a rule of the whole course left out is asked about for a week after a save there, though nothing tells since when it
+     * is due: who meets its restriction in that week is told, and who does later is not.
+     *
+     * @return void
+     */
+    public function test_a_save_asks_about_whom_the_rule_left_out_for_a_week(): void {
+        global $CFG, $DB;
+
+        $CFG->enableavailability = 1;
+        $course = $this->course(self::NOW - 30 * DAYSECS);
+        $law = array_slice(self::rules_without_a_date()['restriction'], 0, 2);
+        $ruleid = $this->rule($course->id, [['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}'], $law]);
+        [$ana, $caio, $davi] = [$this->classmate($course), $this->classmate($course), $this->classmate($course)];
+        $admit = fn(\stdClass $student) => $DB->set_field('user', 'department', 'Law', ['id' => $student->id]);
+        $admit($ana);
+        $days = function (int $from, int $to): void {
+            for ($day = $from; $day <= $to; $day++) {
+                $this->clock->set_to(self::NOW + $day * DAYSECS);
+                $this->night('weekdays');
+                $this->cron(self::NOW + $day * DAYSECS);
+            }
+        };
+        $told = fn() => array_map('intval', $DB->get_fieldset_select(
+            'notificationsagent_report',
+            'userid',
+            'ruleid = ? ORDER BY id',
+            [$ruleid]
+        ));
+        $days(0, 0);
+        $this->assertSame([(int) $ana->id], $told());
+
+        $this->clock->set_to(self::NOW + DAYSECS);
+        $this->save_as_it_is($ruleid, (int) $course->id);
+        $days(1, 4);
+        $this->assertCount(2, $this->dates($ruleid, $course->id), 'two are asked about');
+        $admit($caio);
+        $days(5, 9);
+        $this->assertSame([(int) $ana->id, (int) $caio->id], $told(), 'control: within the week');
+        $this->assertSame([], $this->dates($ruleid, $course->id), 'nobody is asked about for ever');
+        $admit($davi);
+        $days(10, 12);
+        $this->assertSame([(int) $ana->id, (int) $caio->id], $told());
+    }
+
+    /**
+     * Rules by whom they are asked of.
+     *
+     * @return array Each: what the rule asks, whether a student wrote it, and whether a save asks about whom it left out
+     */
+    public static function rules_by_their_subject(): array {
+        $start = ['coursestart', '{"time":' . 2 * DAYSECS . '}'];
+
+        return [
+            'of the whole course' => [[$start], false, true],
+            'of each student' => [[$start, ['usergroupadd', '{"cmid":0}', 1]], false, false],
+            'of the student who wrote it' => [[$start], true, false],
+        ];
+    }
+
+    /**
+     * What a save in a course costs for whom the rule left out does not grow with the class: it is the editor who waits.
+     *
+     * @param array $conditions What the rule asks
+     * @param bool $students Whether a student wrote it
+     * @param bool $asks Whether it asks about whom it left out
+     * @return void
+     */
+    #[DataProvider('rules_by_their_subject')]
+    public function test_a_save_costs_the_same_in_a_large_class(array $conditions, bool $students, bool $asks): void {
+        global $DB;
+
+        $cost = [];
+        foreach ([5, 5, 40] as $size) {
+            $course = $this->course(self::NOW - 3 * DAYSECS);
+            $class = [];
+            for ($i = 0; $i < $size; $i++) {
+                $class[] = (int) $this->classmate($course)->id;
+            }
+            $ruleid = $this->rule($course->id, $conditions);
+            if ($students) {
+                $DB->set_field('notificationsagent_rule', 'createdby', $class[0], ['id' => $ruleid]);
+            }
+            foreach ([notificationsagent::GENERIC_USERID, $class[0]] as $userid) {
+                $this->launched($ruleid, $course->id, $userid, 1, self::NOW - DAYSECS);
+            }
+            $rule = rule::create_instance($ruleid);
+            $before = [$DB->perf_get_reads(), $DB->perf_get_writes()];
+            notificationsagent::schedule_left_out($rule, (int) $course->id);
+            $cost[] = [$DB->perf_get_reads() - $before[0], $DB->perf_get_writes() - $before[1]];
+            $asked = $DB->get_fieldset('notificationsagent_triggers', 'userid', ['ruleid' => $ruleid]);
+            $this->assertEqualsCanonicalizing($asks ? array_slice($class, 1) : [], $asked);
+        }
+        // The first one fills caches.
+        $this->assertSame($cost[1], $cost[2]);
+    }
+
+    /**
      * What a repeating rule asks, which says whose interval it waits out.
      *
      * @return array
@@ -2313,6 +2412,9 @@ final class rule_schedule_test extends \advanced_testcase {
             $values = json_decode($condition->parameters, true);
             $time = $values['time'] ?? 0;
             $values += ['days' => intdiv($time, DAYSECS), 'hours' => intdiv($time % DAYSECS, HOURSECS), 'minutes' => 0];
+            foreach (range(0, 6) as $weekday) {
+                $values["dayofweek{$weekday}"] = (int) in_array($weekday, $values['weekdays'] ?? []);
+            }
             foreach ($values as $field => $value) {
                 $fields["{$condition->id}_{$condition->pluginname}_{$field}"] = $value;
             }
