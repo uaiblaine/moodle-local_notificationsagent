@@ -1028,16 +1028,15 @@ class rule {
             $subplugintuples[] = [$exception, notificationplugin::COMPLEMENTARY_EXCEPTION];
         }
 
+        // One context for all, which keeps the rule {@see notificationsagent::generate_cache_triggers()} loads for the first.
+        $context = new evaluationcontext();
+        $context->set_courseid($courseid);
+        $context->set_userid(0);
         foreach ($subplugintuples as [$subplugin, $complementary]) {
             if (notificationsagent::is_rebuild_superseded((int) $this->get_id(), $courseid, $token)) {
                 return;
             }
 
-            $context = new evaluationcontext();
-            // The availability condition reads the owner from the rule and fails closed without one.
-            $context->set_rule($this);
-            $context->set_courseid($courseid);
-            $context->set_userid(0);
             $context->set_params($subplugin->get_parameters());
             $context->set_timeaccess(notificationsagent::now());
             $context->set_complementary($complementary);
