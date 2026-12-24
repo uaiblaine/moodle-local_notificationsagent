@@ -138,6 +138,101 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * What may happen to a student while their course is hidden, which nothing but an event tells of.
+     *
+     * @return array Each: the element, and whether it is an exception that ends
+     */
+    public static function facts_of_a_hidden_course(): array {
+        return [
+            'added to a group' => ['usergroupadd', false],
+            'graded' => ['itemgraded', false],
+            'completed' => ['activitycompleted', false],
+            'no longer completed' => ['activitycompleted', true],
+        ];
+    }
+
+    /**
+     * What happens to a student while the course is hidden is told once it is shown, though the rule waits there for somebody
+     * else; and who has nothing to be told of, or was told, is left alone.
+     *
+     * @param string $name Name of the condition
+     * @param bool $ends Whether it is an exception beside new content, and what happens is that it ends
+     * @return void
+     */
+    #[DataProvider('facts_of_a_hidden_course')]
+    public function test_what_happens_in_a_hidden_course_is_told_when_it_is_shown(string $name, bool $ends): void {
+        global $CFG, $DB;
+
+        require_once($CFG->libdir . '/completionlib.php');
+        require_once($CFG->libdir . '/gradelib.php');
+        set_config('enablecompletion', 1);
+        $course = $this->course(self::NOW - 3 * DAYSECS, ['enablecompletion' => 1]);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id], ['completion' => 1]);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $completion = new \completion_info(get_course($course->id));
+        $cm = get_coursemodule_from_id('assign', $assign->cmid);
+        $item = \grade_item::fetch(['itemmodule' => 'assign', 'iteminstance' => $assign->id, 'courseid' => $course->id]);
+        $cmid = (int) ($name === 'usergroupadd' ? $group->id : $assign->cmid);
+        $element = [$name, json_encode(['cmid' => $cmid, 'gradeitemid' => (int) $item->id, 'op' => '>=', 'grade' => 50])];
+        $ruleid = $this->rule(
+            $course->id,
+            $ends ? [['activitynewcontent', '{"modname":"page"}'], [...$element, 1]] : [$element],
+            [],
+            [],
+            3
+        );
+        $DB->set_field('notificationsagent_rule', 'runtime', 7 * DAYSECS, ['id' => $ruleid]);
+        $DB->set_field('notificationsagent_condition', 'cmid', $cmid, ['ruleid' => $ruleid, 'pluginname' => $name]);
+        notificationsagent::invalidate_conditions_cache();
+        $happens = function (\stdClass $student, bool $on = true) use ($DB, $name, $group, $completion, $cm, $course, $assign): void {
+            if ($name === 'usergroupadd') {
+                groups_add_member($group->id, $student->id);
+                $DB->set_field('groups_members', 'timeadded', $this->clock->time(), ['userid' => $student->id]);
+            } else if ($name === 'itemgraded') {
+                grade_update('mod/assign', $course->id, 'mod', 'assign', $assign->id, 0, [
+                    'userid' => $student->id, 'rawgrade' => 80, 'dategraded' => $this->clock->time(),
+                ]);
+            } else {
+                $completion->update_state($cm, $on ? COMPLETION_COMPLETE : COMPLETION_INCOMPLETE, $student->id);
+                $where = ['userid' => $student->id];
+                $DB->set_field('course_modules_completion', 'timemodified', $this->clock->time(), $where);
+            }
+        };
+        [$ana, $caio, $davi] = [$this->classmate($course), $this->classmate($course), $this->classmate($course)];
+        if ($ends) {
+            array_map($happens, [$caio, $davi]);
+            $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        } else {
+            $happens($ana);
+        }
+        $sink = $this->redirectMessages();
+        $told = fn() => $DB->get_fieldset_select('notificationsagent_report', 'userid', 'ruleid = ? ORDER BY id', [$ruleid]);
+        $this->cron(self::NOW);
+        $this->assertEquals([$ana->id], $told());
+        $waits = $this->dates($ruleid, $course->id);
+        $this->assertCount(1, $waits, 'the rule waits for the next time of who was told');
+
+        $this->clock->set_to(self::NOW + DAYSECS);
+        course_change_visibility($course->id, false);
+        notificationsagent::reset_course_visibility_cache();
+        $happens($caio, !$ends);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->cron(self::NOW + 2 * DAYSECS);
+        $this->assertEquals([$ana->id], $told(), 'a hidden course waits');
+
+        for ($day = 3; $day < 6; $day++) {
+            $this->clock->set_to(self::NOW + $day * DAYSECS);
+            course_change_visibility($course->id, false);
+            course_change_visibility($course->id, true);
+            $this->runAdhocTasks(schedule_rules_task::class);
+            $this->assertContains($waits[0], $this->dates($ruleid, $course->id), 'and it goes on waiting');
+            $this->cron(self::NOW + $day * DAYSECS);
+        }
+        $this->assertEquals([$ana->id, $caio->id], $told(), "control: nobody else is told, {$davi->id} among them");
+        $this->assertCount(2, $sink->get_messages());
+    }
+
+    /**
      * Showing a category schedules the rules of its courses that had to wait.
      *
      * @return void

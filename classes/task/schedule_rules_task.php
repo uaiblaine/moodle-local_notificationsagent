@@ -46,9 +46,9 @@ class schedule_rules_task extends adhoc_task {
     }
 
     /**
-     * Queue the scheduling of a rule in courses, or of every rule that has nothing scheduled there yet.
+     * Queue the scheduling of a rule in courses, or of every rule for whom it has nothing scheduled there yet.
      *
-     * @param int $ruleid The rule; 0 for every active rule that applies to each course and has nothing scheduled in it
+     * @param int $ruleid The rule; 0 for every active rule that applies to each course, for whom nothing waits in it
      * @param int[] $courseids Courses
      * @param int[] $categoryids Categories, for the courses at any depth in them
      * @return void
@@ -89,7 +89,8 @@ class schedule_rules_task extends adhoc_task {
      *
      * @param int $courseid Course id
      * @param int $ruleid Rule id, or 0 for every rule
-     * @param bool $onlynew Leave alone a rule with something scheduled in the course
+     * @param bool $onlynew Leave alone whom the rule has something scheduled for in the course, a student or everybody at
+     *                      once: what happened to the others while it was hidden scheduled nothing
      * @return void
      */
     private function schedule(int $courseid, int $ruleid, bool $onlynew): void {
@@ -100,17 +101,17 @@ class schedule_rules_task extends adhoc_task {
         }
         $applying = broken_rule::rules_applying_to_course($courseid);
         foreach (array_keys($ruleid ? array_intersect_key($applying, [$ruleid => true]) : $applying) as $id) {
-            if ($onlynew && $DB->record_exists('notificationsagent_triggers', ['ruleid' => $id, 'courseid' => $courseid])) {
-                continue;
-            }
             $rule = rule::create_instance($id);
             if (!$rule?->runs_in_course($courseid)) {
                 continue;
             }
+            $waiting = $onlynew
+                ? $DB->get_fieldset('notificationsagent_triggers', 'userid', ['ruleid' => $id, 'courseid' => $courseid]) : [];
             $rule->rebuild_triggers_for_course(
                 $courseid,
                 notificationsagent::get_rebuild_token($id, $courseid),
-                true
+                true,
+                $waiting
             );
         }
     }
