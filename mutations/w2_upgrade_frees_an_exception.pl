@@ -1,2 +1,2 @@
 # The upgrade forgets the content that holds a rule back.
-s~ AND complementary = 0~~;
+s~('activitynewcontent'\)) AND complementary = 0~$1~;
