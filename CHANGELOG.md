@@ -103,6 +103,7 @@ named `<upstream release>+uai.<N>`.
   method, second role or new enrolment; nor after an upgrade, when the rule's last firing had reached them.
 - Who joins a course after a rule went out there is told once, whatever the rule asks: days of the week and restrictions
   included, and also when they joined while the rule was paused or the course hidden. One observer does it instead of nine.
+- Who an old submission holds back is asked about daily for a week, and told if it is taken back.
 - A course-wide rule counts for each student it reaches, not only for the course.
 - An edited site rule reaches only whom it was waiting for. Changed conditions are asked within the hour wherever it had
   something scheduled. An edit of the text alone leaves every date as it was.
