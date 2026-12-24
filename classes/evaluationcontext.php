@@ -66,7 +66,7 @@ class evaluationcontext {
     /**
      * @var int The number of times fired.
      */
-    private $usertimesfired;
+    private $usertimesfired = rule::MINIMUM_EXECUTION;
 
     /**
      * @var string The trigger condition.
@@ -96,6 +96,11 @@ class evaluationcontext {
      * @var bool Set true for event triggered plugins.
      */
     private $observer = false;
+
+    /**
+     * @var array|null The students a rule of dates is for, once asked.
+     */
+    private $audience = null;
 
     /**
      * Get the user ID.
@@ -278,27 +283,6 @@ class evaluationcontext {
     }
 
     /**
-     * Check if the context can be evaluated
-     *
-     * @param object $rule Rule object
-     *
-     * @return bool $isevaluate Is the context evaluable?
-     */
-    public function is_evaluate($rule) {
-        $record = $rule->get_launched($this);
-        $timesfired = empty($record) ? 0 : (int) $record->timesfired;
-        // A generic rule's notification reaches a student without writing a launched row of theirs.
-        if ($rule->get_isgeneric() && $this->get_userid() > 0) {
-            $timesfired = max(
-                $timesfired,
-                rule::get_times_sent((int) $rule->get_id(), (int) $this->get_courseid(), (int) $this->get_userid())
-            );
-        }
-
-        return $timesfired < (int) $rule->get_timesfired();
-    }
-
-    /**
      * Get trigger setted time
      *
      * @return int
@@ -332,5 +316,23 @@ class evaluationcontext {
      */
     public function set_observer(bool $observer): void {
         $this->observer = $observer;
+    }
+
+    /**
+     * Get the students a rule of dates is for ({@see rule::get_audience()})
+     *
+     * @return array|null Users keyed by id, or null until asked
+     */
+    public function get_audience(): ?array {
+        return $this->audience;
+    }
+
+    /**
+     * Set the students a rule of dates is for
+     *
+     * @param array $audience Users keyed by id
+     */
+    public function set_audience(array $audience): void {
+        $this->audience = $audience;
     }
 }

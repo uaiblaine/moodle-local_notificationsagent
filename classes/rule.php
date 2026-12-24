@@ -167,8 +167,10 @@ class rule {
 
     /** Effect: read a rule in a course (export, report, context check, the source of a clone). */
     public const EFFECT_VIEW = 'view';
-    /** Effect: change a rule (edit, pause or resume, assign). */
+    /** Effect: change a rule (edit, pause or resume). */
     public const EFFECT_MANAGE = 'manage';
+    /** Effect: change the courses and categories a rule is assigned to; {@see helper\rule_assignment} asks each of them. */
+    public const EFFECT_ASSIGN = 'assign';
     /** Effect: delete a rule. */
     public const EFFECT_DELETE = 'delete';
     /** Effect: offer one's own rule to the site, or withdraw the offer. */
@@ -200,6 +202,8 @@ class rule {
     public const MAXIMUM_EXECUTION = 99999999999;
     /** @var int Minimum days of rule execution */
     public const MINIMUM_RUNTIME = 1;
+    /** @var int Whose count remembers when the rule was last saved in a course: nobody's */
+    public const SAVED_USERID = 0;
 
     /**
      * Constructs a Rule object and initializes its properties from a record in the database.
@@ -236,13 +240,16 @@ class rule {
             $this->set_status($rule->status);
             $this->set_createdby($rule->createdby);
             $this->set_createdat($rule->createdat);
-            $this->set_shared($rule->shared);
-            $this->set_defaultrule($rule->defaultrule);
             $this->set_template($this->ruleaction == self::RULE_CLONE ? $type : $rule->template);
-            ;
-            $this->set_forced($rule->forced);
+            if ($this->ruleaction != self::RULE_CLONE) {
+                // Offered, approved and required are what somebody made of the source: the copy is its writer's.
+                $this->set_shared($rule->shared);
+                $this->set_defaultrule($rule->defaultrule);
+                $this->set_forced($rule->forced);
+            }
             $this->set_timesfired($rule->timesfired);
             $this->set_runtime($rule->runtime);
+            $this->set_deleted((int) $rule->deleted);
         }
 
         // Set load additional rule details if ruleaction is not RULE_ONLY.
@@ -871,76 +878,94 @@ class rule {
     }
 
     /**
-     * Delete stale generic-user cache rows for a mixed rule in a course.
+     * Make what waits for the rule due now, wherever it does, so the next cron asks it with the rule as it is saved.
      *
-     * @param int $courseid Course identifier
+     * For a save that changes what the rule asks: any other leaves the dates as good as they were, and thousands of triggers
+     * due at one moment hold the queue for hours.
+     *
+     * A save schedules nobody new outside its own course. A row with its ruleoff marks an interval, and is left.
+     *
      * @return void
      */
-    private function delete_generic_user_cache(int $courseid): void {
+    private function wake_triggers(): void {
         global $DB;
 
-        $conditionids = $DB->get_fieldset_select(
-            'notificationsagent_condition',
-            'id',
-            'ruleid = ?',
-            [$this->get_id()]
-        );
-        if ($conditionids === []) {
-            return;
-        }
-
-        [$insql, $inparams] = $DB->get_in_or_equal($conditionids, SQL_PARAMS_NAMED, 'cid');
-        $DB->delete_records_select(
-            'notificationsagent_cache',
-            "courseid = :courseid AND userid = :userid AND conditionid $insql",
-            ['courseid' => $courseid, 'userid' => notificationsagent::GENERIC_USERID] + $inparams
+        $now = notificationsagent::now();
+        $DB->set_field_select(
+            'notificationsagent_triggers',
+            'startdate',
+            $now,
+            'ruleid = :ruleid AND ruleoff IS NULL AND startdate > :now',
+            ['ruleid' => $this->get_id(), 'now' => $now]
         );
     }
 
     /**
-     * Delete all cache records of the rule/conditions
+     * Whether the rule's messages are for a course: it is a rule, not a template nor one an older version marked as deleted,
+     * and is assigned to the course, to its category or to one above.
      *
+     * The one answer for whoever schedules or sends. The assignment and the course's category change after a trigger is
+     * written, so the engine asks again when it is due. A paused rule or a hidden course only waits, and is not asked here.
+     *
+     * @param int $courseid Course identifier
+     * @return bool
+     */
+    public function runs_in_course(int $courseid): bool {
+        if ((int) $this->get_template() !== self::RULE_TYPE || $this->get_deleted()) {
+            return false;
+        }
+        $assigned = $this->get_assignedcontext();
+
+        return in_array($courseid, array_map('intval', $assigned['course']), true)
+            || array_intersect(
+                array_map('intval', $assigned['category']),
+                notificationsagent::get_category_ids_of_course($courseid)
+            );
+    }
+
+    /**
+     * Drop what is scheduled and cached for the rule in a course. The counts stay.
+     *
+     * @param int $courseid Course identifier
      * @return void
      */
-    private function delete_cache() {
-        global $DB;
-
-        $conditions = $this->get_conditions();
-        if (!empty($conditions)) {
-            $conditionsid = array_keys($conditions);
-            [$insql, $inparams] = $DB->get_in_or_equal($conditionsid);
-            $DB->delete_records_select('notificationsagent_cache', "conditionid $insql", $inparams);
-        }
+    public function forget_course(int $courseid): void {
+        $this->delete_triggers($courseid);
+        $this->delete_cache_for_course($courseid);
     }
 
     /**
      * Delete cache rows for this rule in a single course.
      *
      * @param int $courseid Course identifier
+     * @param bool $keepevents Keep what only an event could tell the conditions
+     * @param string $andwhere Condition on the rows, with no parameters
+     * @return void
      */
-    private function delete_cache_for_course(int $courseid): void {
+    private function delete_cache_for_course(int $courseid, bool $keepevents = false, string $andwhere = ''): void {
         global $DB;
 
-        $conditionids = [];
-        foreach ($this->get_conditions() as $condition) {
-            $conditionids[] = $condition->get_id();
+        $params = ['courseid' => $courseid, 'ruleid' => $this->get_id()];
+        if ($keepevents) {
+            $kept = array_filter(
+                [...$this->get_conditions(), ...$this->get_exceptions()],
+                fn($element) => $element->tells() === notificationconditionplugin::TELLS_CONTENT
+            );
+            [$keptsql, $keptparams] = $DB->get_in_or_equal(
+                array_map(fn($element) => $element->get_id(), $kept),
+                SQL_PARAMS_NAMED,
+                'kept',
+                false,
+                0
+            );
+            $andwhere .= ' AND conditionid ' . $keptsql;
+            $params += $keptparams;
         }
-        foreach ($this->get_exceptions() as $exception) {
-            $conditionids[] = $exception->get_id();
-        }
-        if ($this->get_ac()) {
-            $conditionids[] = $this->get_ac()->get_id();
-        }
-
-        if ($conditionids === []) {
-            return;
-        }
-
-        [$insql, $inparams] = $DB->get_in_or_equal($conditionids, SQL_PARAMS_NAMED, 'cid');
         $DB->delete_records_select(
             'notificationsagent_cache',
-            "courseid = :courseid AND conditionid $insql",
-            ['courseid' => $courseid] + $inparams
+            'courseid = :courseid
+             AND conditionid IN (SELECT id FROM {notificationsagent_condition} WHERE ruleid = :ruleid)' . $andwhere,
+            $params
         );
     }
 
@@ -975,18 +1000,23 @@ class rule {
      *
      * @param int $courseid Course identifier
      * @param int $token Expected rebuild token
+     * @param bool $keep Not a save of the rule, but a course, a resume or an assignment that brought it here: what is
+     *                   already scheduled stays
+     * @param int[] $waiting Whom to leave alone: students, or everybody at once
      */
-    public function rebuild_triggers_for_course(int $courseid, int $token): void {
+    public function rebuild_triggers_for_course(int $courseid, int $token, bool $keep = false, array $waiting = []): void {
         if ($courseid == SITEID || !notificationsagent::is_course_visible_for_rules($courseid)) {
             return;
         }
 
-        if (notificationsagent::get_rebuild_token($this->get_id(), $courseid) !== $token) {
+        if (notificationsagent::is_rebuild_superseded((int) $this->get_id(), $courseid, $token)) {
             return;
         }
 
-        $this->delete_triggers($courseid);
-        $this->delete_cache_for_course($courseid);
+        if (!$keep) {
+            $this->delete_triggers($courseid);
+            $this->delete_cache_for_course($courseid, true);
+        }
 
         $subplugintuples = [];
         if ($this->get_ac()) {
@@ -999,21 +1029,20 @@ class rule {
             $subplugintuples[] = [$exception, notificationplugin::COMPLEMENTARY_EXCEPTION];
         }
 
+        // One context for all, which keeps the rule {@see notificationsagent::generate_cache_triggers()} loads for the first.
+        $context = new evaluationcontext();
+        $context->set_courseid($courseid);
+        $context->set_userid(0);
         foreach ($subplugintuples as [$subplugin, $complementary]) {
-            if (notificationsagent::get_rebuild_token($this->get_id(), $courseid) !== $token) {
+            if (notificationsagent::is_rebuild_superseded((int) $this->get_id(), $courseid, $token)) {
                 return;
             }
 
-            $context = new evaluationcontext();
-            // The availability condition reads the owner from the rule and fails closed without one.
-            $context->set_rule($this);
-            $context->set_courseid($courseid);
-            $context->set_userid(0);
             $context->set_params($subplugin->get_parameters());
             $context->set_timeaccess(notificationsagent::now());
             $context->set_complementary($complementary);
 
-            notificationsagent::generate_cache_triggers($subplugin, $context, true);
+            notificationsagent::generate_cache_triggers($subplugin, $context, true, $waiting);
         }
     }
 
@@ -1302,39 +1331,16 @@ class rule {
     public function evaluate(evaluationcontext $context): bool {
         // Evaluate conditions.
         $conditions = $this->get_conditions_to_evaluate();
-        $insertdata = [];
-        $deletedata = [];
-        $params = [];
 
         foreach ($conditions as $condition) {
             $context->set_params($condition->get_parameters());
             $context->set_complementary(false);
-            $result = $condition->evaluate($context);
+            // Nobody is the generic user: the restriction beside date conditions is asked of each student.
+            $result = $condition === $this->get_ac() && (int) $context->get_userid() === notificationsagent::GENERIC_USERID
+                ? $this->get_audience($context) !== []
+                : $condition->evaluate($context);
             if ($result === false) {
-                $timetrigger = $condition->estimate_next_time($context);
-                $conditionsql = "(userid = ? AND courseid = ? AND conditionid = ?)";
-                $params[] = $context->get_userid();
-                $params[] = $context->get_courseid();
-                $params[] = $condition->get_id();
-                $deletedata[] = $conditionsql;
-                // Keep record in trigger.
-                // Event driven conditions return a null timetrigger.
-                if (!empty($timetrigger)) {
-                    $insertdata[] = [
-                        'userid' => $context->get_userid(),
-                        'courseid' => $context->get_courseid(),
-                        'startdate' => $timetrigger,
-                        'pluginname' => $condition->get_subtype(),
-                        'conditionid' => $condition->get_id(),
-                        'ruleid' => $this->get_id(),
-                    ];
-                }
-
-                notificationsagent::set_time_trigger(
-                    $deletedata,
-                    $insertdata,
-                    $params
-                );
+                $this->reschedule($condition, $context);
 
                 return false;
             }
@@ -1345,59 +1351,239 @@ class rule {
             $context->set_complementary(true);
             $result = $exception->evaluate($context);
             if ($result === true) {
-                $timetrigger = $exception->estimate_next_time($context);
-                $conditionsql = "(userid = ? AND courseid = ? AND conditionid = ?)";
-                $params[] = $context->get_userid();
-                $params[] = $context->get_courseid();
-                $params[] = $condition->get_id();
-                $deletedata[] = $conditionsql;
-                // Keep record in trigger.
-                // Event driven exceptions return a null timetrigger.
-                if (!empty($timetrigger)) {
-                    $insertdata[] = [
-                        'userid' => $context->get_userid(),
-                        'courseid' => $context->get_courseid(),
-                        'startdate' => $timetrigger,
-                        'pluginname' => $exception->get_subtype(),
-                        'conditionid' => $exception->get_id(),
-                        'ruleid' => $this->get_id(),
-                    ];
-                }
-
-                notificationsagent::set_time_trigger(
-                    $deletedata,
-                    $insertdata,
-                    $params
-                );
+                $this->reschedule($exception, $context);
 
                 return false;
             }
         }
 
         // Set a time trigger for the rule to be executed.
-        $conditionsql = "(userid = ? AND courseid = ? AND ruleid = ?)";
-        $params[] = $context->get_userid();
-        $params[] = $context->get_courseid();
-        $params[] = $this->get_id();
-        $deletedata[] = $conditionsql;
-
-        $insertdata[] = [
-            'userid' => $context->get_userid(),
-            'courseid' => $context->get_courseid(),
+        $this->replace_trigger($context, [
             'startdate' => notificationsagent::now() + $this->get_runtime(),
             'ruleoff' => notificationsagent::now(),
             'conditionid' => $context->get_triggercondition(),
-            'ruleid' => $this->get_id(),
-        ];
-
-        notificationsagent::set_time_trigger(
-            $deletedata,
-            $insertdata,
-            $params,
-        );
+        ]);
 
         // All conditions are met, and no exceptions are triggered.
         return true;
+    }
+
+    /**
+     * Replace every trigger of the evaluated user by the next one of the element that kept the rule from firing.
+     *
+     * The trigger that brought the rule here may be another condition's, or the row that marks the interval between
+     * two firings: left behind, either would hold the rule for this user for good. An element that names no next
+     * date is waited for by its observer. The restriction, and an exception only a task sees end, have none, so they are
+     * asked again a day later, for as long as it is news ({@see engine\gate}). A student who came after a rule of dates went
+     * out is not asked again: once they meet the restriction, the next firing reaches them with everybody. For a week after a
+     * save in the course that no firing followed, they are: it asked for them, and there may be none.
+     *
+     * @param notificationconditionplugin $element The condition that is false or the exception that is true
+     * @param evaluationcontext $context The context, with the element's parameters set
+     * @return void
+     */
+    private function reschedule(notificationconditionplugin $element, evaluationcontext $context): void {
+        $next = null;
+        if ($element !== $this->get_ac()) {
+            $next = $element->estimate_next_time($context);
+            $askagain = $context->is_complementary() && $element->is_seen_by_task_only();
+        } else {
+            $courseid = (int) $context->get_courseid();
+            $since = max(
+                $this->get_history($courseid, notificationsagent::GENERIC_USERID)[1],
+                notificationsagent::now() - WEEKSECS
+            );
+            $askagain = !$this->is_broadcast() || (int) $context->get_userid() === notificationsagent::GENERIC_USERID
+                || $this->get_time_saved($courseid) > $since;
+        }
+        if (empty($next) && $askagain) {
+            $next = notificationsagent::now() + DAYSECS;
+        }
+
+        $this->replace_trigger($context, empty($next) ? null : [
+            'startdate' => max((int) $next, notificationsagent::now()),
+            'conditionid' => $element->get_id(),
+        ]);
+    }
+
+    /**
+     * Leave the evaluated user of the rule with this trigger only, or with none.
+     *
+     * @param evaluationcontext $context The context
+     * @param array|null $trigger The trigger: startdate, conditionid and, for the interval between firings, ruleoff
+     * @return void
+     */
+    private function replace_trigger(evaluationcontext $context, ?array $trigger): void {
+        $owner = [
+            'userid' => $context->get_userid(),
+            'courseid' => $context->get_courseid(),
+            'ruleid' => $this->get_id(),
+        ];
+        notificationsagent::set_time_trigger(
+            ['(userid = ? AND courseid = ? AND ruleid = ?)'],
+            $trigger === null ? [] : [$owner + $trigger],
+            array_values($owner)
+        );
+    }
+
+    /**
+     * Whether the rule has gone out, since a moment, to every student a course has now.
+     *
+     * @param int $courseid Course id
+     * @param int $since The moment
+     * @return bool False when it went out to nobody
+     */
+    public function has_told_everybody(int $courseid, int $since): bool {
+        $told = $this->get_told($courseid, $since);
+
+        return $told && !array_diff_key(notificationsagent::get_usersbycourse(context_course::instance($courseid)), $told);
+    }
+
+    /**
+     * Whom the rule has gone out to since a moment, whether alone or with the course.
+     *
+     * @param int $courseid Course id
+     * @param int $since The moment
+     * @return array Keyed by user id
+     */
+    private function get_told(int $courseid, int $since): array {
+        global $DB;
+
+        return $DB->get_records_select_menu(
+            'notificationsagent_launched',
+            'ruleid = :ruleid AND courseid = :courseid AND userid > 0 AND timesfired > 0 AND timemodified >= :since',
+            ['ruleid' => $this->get_id(), 'courseid' => $courseid, 'since' => $since],
+            '',
+            'userid, timemodified'
+        );
+    }
+
+    /**
+     * The students of the course a date rule is for: all of them, or those its availability restriction lets through.
+     *
+     * Of a rule about new content, those who were not told of it yet: who joined late, or was told before an edit, was.
+     *
+     * @param evaluationcontext $context The context
+     * @return array Users keyed by id
+     */
+    public function get_audience(evaluationcontext $context): array {
+        if ($context->get_audience() === null) {
+            $students = notificationsagent::get_usersbycourse(context_course::instance($context->get_courseid()));
+            if ($ac = $this->get_ac()) {
+                $asked = clone $context;
+                $asked->set_params($ac->get_parameters());
+                $asked->set_complementary(false);
+                $students = array_filter($students, function ($student) use ($ac, $asked) {
+                    $asked->set_userid($student->id);
+                    return $ac->evaluate($asked);
+                });
+            }
+            foreach ($this->get_conditions() as $condition) {
+                if ($condition->tells() === notificationconditionplugin::TELLS_CONTENT) {
+                    $asked = clone $context;
+                    $asked->set_params($condition->get_parameters());
+                    $added = $condition->get_moment($asked);
+                    $told = $added ? $this->get_told((int) $context->get_courseid(), $added) : [];
+                    $students = array_diff_key($students, $told);
+                }
+            }
+            $context->set_audience($students);
+        }
+
+        return $context->get_audience();
+    }
+
+    /**
+     * Whether something each student does, or does not do, is news to the rule.
+     *
+     * Such a rule is woken by the student it happens to. An exception or a restriction about each student only holds a rule
+     * back, and a number of times only counts: beside dates alone, the rule is woken by the dates.
+     *
+     * @return bool
+     */
+    public function is_about_each_student(): bool {
+        foreach ($this->get_conditions() as $condition) {
+            if (in_array($condition->tells(), [notificationconditionplugin::TELLS_ACT, notificationconditionplugin::TELLS_FACT])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the rule fires once for the whole course, not once for each student.
+     *
+     * A rule of nothing but an availability restriction has only generic conditions (none), and still belongs to each
+     * student: nothing but the restriction says when it is due.
+     *
+     * @return bool
+     */
+    public function is_broadcast(): bool {
+        return $this->get_isgeneric() && ($this->get_conditions() || $this->get_exceptions());
+    }
+
+    /**
+     * Whether the rule's availability restriction only chooses whom a rule of dates is for ({@see self::is_broadcast()}).
+     *
+     * Such a restriction schedules nothing: the dates do, for the whole course. With exceptions alone beside it, nothing else
+     * says when to look.
+     *
+     * @param int $ruleid Rule id
+     * @return bool
+     */
+    public static function restricts_audience($ruleid): bool {
+        $rule = self::is_rule_generic($ruleid) ? self::create_instance($ruleid) : null;
+
+        return $rule && $rule->get_ac() && $rule->is_broadcast() && $rule->get_conditions();
+    }
+
+    /**
+     * Whether an action is for one student: sent to each, or addressed to this one.
+     *
+     * A forum post, or a message to somebody else, is one for the whole course whoever the rule is evaluated for.
+     *
+     * @param notificationactionplugin $action The action
+     * @param int $userid The student
+     * @return bool
+     */
+    public static function is_action_for(notificationactionplugin $action, int $userid): bool {
+        $parameters = json_decode((string) $action->get_parameters(), true);
+
+        return !$action->is_send_once(notificationsagent::GENERIC_USERID)
+            || (int) ($parameters[notificationplugin::UI_USER] ?? 0) === $userid;
+    }
+
+    /**
+     * Whether a condition or an exception names an activity that is not one of the course's.
+     *
+     * @param int $courseid Course id
+     * @return bool
+     */
+    public function names_activity_of_another_course(int $courseid): bool {
+        foreach ([...array_values($this->get_conditions()), ...array_values($this->get_exceptions())] as $element) {
+            if ($element->names_activity_of_another_course($courseid)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether any action of the rule is for this student ({@see self::is_action_for()}).
+     *
+     * @param int $userid The student
+     * @return bool
+     */
+    public function has_action_for(int $userid): bool {
+        foreach ($this->get_actions() as $action) {
+            if (self::is_action_for($action, $userid)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1720,12 +1906,13 @@ class rule {
             $this->update($data);
         }
 
+        if ($data->courseid != SITEID) {
+            $this->record_save((int) $data->courseid);
+        }
         $this->save_form_conditions_exceptions($data);
         $this->save_form_actions($data);
-
-        if ($data->courseid == SITEID) {
-            $this->delete_triggers();
-            $this->delete_cache();
+        if ($data->courseid != SITEID) {
+            notificationsagent::schedule_left_out(self::create_instance($this->get_id()), (int) $data->courseid);
         }
         $transaction->allow_commit();
 
@@ -1759,59 +1946,66 @@ class rule {
 
         $arraytimer = [];
 
-        $this->save_form_ac($data, $arraytimer, $students);
+        $elements = [];
+        $fields = [
+            editrule_form::FORM_JSON_CONDITION => notificationplugin::COMPLEMENTARY_CONDITION,
+            editrule_form::FORM_JSON_EXCEPTION => notificationplugin::COMPLEMENTARY_EXCEPTION,
+        ];
+        foreach ($fields as $field => $complementary) {
+            foreach (json_decode($data->{$field}, true) ?: [] as $idname => $value) {
+                $elements[] = [$idname, $value['pluginname'], $value['action'], $complementary];
+            }
+        }
+        // What goes, goes first: while an exception about each student is there, the dates beside it schedule nothing.
+        $isdelete = fn(array $element): bool => $element[2] === editrule_form::FORM_JSON_ACTION_DELETE;
+        $kept = array_filter($elements, fn(array $element): bool => !$isdelete($element));
 
-        $conditions = $data->{editrule_form::FORM_JSON_CONDITION};
-        $exceptions = $data->{editrule_form::FORM_JSON_EXCEPTION};
-
-        $array = json_decode($conditions, true);
-        if (!empty($array)) {
-            foreach ($array as $idname => $value) {
-                $pluginname = $value["pluginname"];
-                $action = $value["action"];
-                if (
-                    $subplugin = notificationplugin::create_instance(
-                        $idname,
-                        notificationplugin::TYPE_CONDITION,
-                        $pluginname,
-                        $this->to_record()
-                    )
-                ) {
-                    $subplugin->save($action, $data, notificationplugin::COMPLEMENTARY_CONDITION, $arraytimer, $students);
-                }
+        $changed = false;
+        foreach ([...array_filter($elements, $isdelete), null, ...$kept] as $element) {
+            if ($element === null) {
+                $changed = $this->save_form_ac($data, $arraytimer, $students) || $changed;
+                continue;
+            }
+            [$idname, $pluginname, $action, $complementary] = $element;
+            $subplugin = notificationplugin::create_instance(
+                $idname,
+                notificationplugin::TYPE_CONDITION,
+                $pluginname,
+                $this->to_record()
+            );
+            if ($subplugin) {
+                $subplugin->save($action, $data, $complementary, $arraytimer, $students);
+                $changed = $changed || $subplugin->has_changed();
             }
         }
 
-        $array = json_decode($exceptions, true);
-        if (!empty($array)) {
-            foreach ($array as $idname => $value) {
-                $pluginname = $value["pluginname"];
-                $action = $value["action"];
-                if (
-                    $subplugin = notificationplugin::create_instance(
-                        $idname,
-                        notificationplugin::TYPE_CONDITION,
-                        $pluginname,
-                        $this->to_record()
-                    )
-                ) {
-                    $subplugin->save($action, $data, notificationplugin::COMPLEMENTARY_EXCEPTION, $arraytimer, $students);
-                }
-            }
+        // Before the course's own triggers are written with their new dates.
+        if ($changed) {
+            $this->wake_triggers();
+        }
+
+        // A course's date rule is due for everybody at once; its restriction, saved first, had answered for each student.
+        if (
+            has_capability('local/notificationsagent:managecourserule', $context, $USER->id)
+            && self::restricts_audience($this->get_id())
+        ) {
+            $arraytimer = array_intersect_key($arraytimer, [notificationsagent::GENERIC_USERID => true]);
+            $this->delete_cache_for_course((int) $courseid, true, ' AND userid > 0');
         }
 
         // Delete triggers from concrete courseid, only if not SITEID.
         if ($courseid != SITEID) {
-            if (!self::is_rule_generic($this->get_id())) {
-                $this->delete_generic_user_cache($courseid);
-                $token = notificationsagent::bump_rebuild_token($this->get_id(), $courseid);
+            // Those of a hidden course stay, for nothing replaces them now: due, they wake the rule once the course is shown.
+            if (notificationsagent::is_course_visible_for_rules($courseid)) {
                 $this->delete_triggers($courseid);
-                $this->delete_cache_for_course($courseid);
+            }
+            if (!self::is_rule_generic($this->get_id())) {
+                $token = notificationsagent::bump_rebuild_token($this->get_id(), $courseid);
+                $this->delete_cache_for_course($courseid, true);
                 self::queue_rebuild_triggers_task($this->get_id(), $courseid, $token);
                 $this->rebuildqueued = true;
                 return;
             }
-            $this->delete_triggers($courseid);
         }
 
         $this->save_form_triggers($data, $arraytimer, $context);
@@ -1823,12 +2017,13 @@ class rule {
      * @param stdClass $data Form data containing the conditions.
      * @param array $arraytimer For triggers.
      * @param array $students For triggers.
+     * @return bool Whether the restriction changed
      */
     private function save_form_ac($data, &$arraytimer, $students) {
         // The form leaves the tree out for a user who may not write one ({@see self::availability_allowed()}): the
         // stored tree is kept as it is, neither cleared nor rewritten.
         if (!property_exists($data, editrule_form::FORM_JSON_AC)) {
-            return;
+            return false;
         }
         // A new rule or a clone has no row of its own yet; the clone's loaded tree is its source's row, which
         // stays with the source.
@@ -1843,7 +2038,11 @@ class rule {
         ) {
             $action = $existing ? editrule_form::FORM_JSON_ACTION_UPDATE : editrule_form::FORM_JSON_ACTION_INSERT;
             $subpluginac->save($action, $data, notificationplugin::COMPLEMENTARY_CONDITION, $arraytimer, $students);
+
+            return $subpluginac->has_changed();
         }
+
+        return false;
     }
 
     /**
@@ -2028,6 +2227,7 @@ class rule {
 
         $this->set_name($data->title);
 
+        $before = (int) $this->get_timesfired();
         if (!empty($data->timesfired)) {
             $this->set_timesfired($data->timesfired);
         } else {
@@ -2046,6 +2246,17 @@ class rule {
         }
 
         $DB->update_record('notificationsagent_rule', $record);
+
+        if ((int) $this->get_timesfired() > $before) {
+            // Whom the rule had finished with stays finished, but in the course it is saved in.
+            $DB->set_field_select(
+                'notificationsagent_launched',
+                'timesfired',
+                $this->get_timesfired(),
+                'ruleid = :ruleid AND courseid <> :courseid AND timesfired >= :before',
+                ['ruleid' => $this->get_id(), 'courseid' => $data->courseid, 'before' => $before]
+            );
+        }
     }
 
     /**
@@ -2531,96 +2742,318 @@ class rule {
     }
 
     /**
-     * Returns the number of times the rule has been executed in a given context
+     * How often the rule has gone out for a user, or for the course as a whole, and when it last did.
      *
-     * @param evaluationcontext $context The context in which the rule is being evaluated.
+     * One that goes out for the whole course counts for everybody it reaches too ({@see self::set_launched()}), so an edit
+     * that has it evaluated student by student, or the reverse, starts nobody's count or interval again.
      *
-     * @return object|null $launched Launched object, or null if not found.
+     * @param int $courseid Course id
+     * @param int $userid User id, or everybody at once
+     * @return int[] How often, and when
      */
-    public function get_launched($context) {
+    public function get_history(int $courseid, int $userid): array {
         global $DB;
 
-        $cache = \cache::make('local_notificationsagent', 'launched');
-        $rulecache = $cache->get($this->get_id()) ? $cache->get($this->get_id()) : [];
+        $launched = $DB->get_record('notificationsagent_launched', [
+            'ruleid' => $this->get_id(),
+            'courseid' => $courseid,
+            'userid' => $userid,
+        ], 'timesfired, timemodified');
 
-        if (!isset($rulecache[$context->get_courseid()][$context->get_userid()])) {
-            $record = $DB->get_record('notificationsagent_launched', [
-                'ruleid' => $this->get_id(),
-                'courseid' => $context->get_courseid(),
-                'userid' => $context->get_userid(),
-            ], '*');
+        return $launched ? [(int) $launched->timesfired, (int) $launched->timemodified] : [0, 0];
+    }
 
-            if ($record) {
-                $rulecache[$context->get_courseid()][$context->get_userid()] = $record;
-                $cache->set($this->get_id(), $rulecache);
+    /**
+     * Whether a rule for the whole course went out there without a student ({@see self::went_out_without()}).
+     *
+     * @param int $courseid Course id
+     * @param int $userid The student
+     * @return bool
+     */
+    public function owes(int $courseid, int $userid): bool {
+        return (bool) $this->went_out_without($courseid, [$userid]);
+    }
+
+    /**
+     * Of some students, those a rule for the whole course went out there without, and who were told nothing since.
+     *
+     * Who came late is told once of all they missed, so counting is not enough: it has to have gone out after that.
+     *
+     * With no count of the course's, an edit or an upgrade made it one: it went out if anybody was written to.
+     *
+     * @param int $courseid Course id
+     * @param int[] $userids Students
+     * @return int[]
+     */
+    public function went_out_without(int $courseid, array $userids): array {
+        global $DB;
+
+        [$wentout, $latest] = $this->get_history($courseid, notificationsagent::GENERIC_USERID);
+        $rule = [$this->get_id(), $courseid];
+        $began = null;
+        $without = [];
+        foreach (array_chunk($userids, 1000) as $chunk) {
+            [$usersql, $params] = $DB->get_in_or_equal($chunk);
+            $sent = $DB->get_records_select(
+                'notificationsagent_launched',
+                "ruleid = ? AND courseid = ? AND userid {$usersql}",
+                [...$rule, ...$params],
+                '',
+                'userid, timesfired, timemodified'
+            );
+            foreach ($chunk as $userid) {
+                [$times, $last] = [(int) ($sent[$userid]->timesfired ?? 0), (int) ($sent[$userid]->timemodified ?? 0)];
+                if ($wentout || $times) {
+                    $missed = $times < $wentout && $last < $latest;
+                } else {
+                    $select = 'ruleid = ? AND courseid = ? AND timesfired > 0';
+                    $missed = $began ??= $DB->record_exists_select('notificationsagent_launched', $select, $rule);
+                }
+                if ($missed) {
+                    $without[] = (int) $userid;
+                }
             }
         }
 
-        return $rulecache[$context->get_courseid()][$context->get_userid()] ?? null;
+        return $without;
     }
 
     /**
-     * Store the number of times a rule has been executed in a specific context
+     * The date the rule's new content has in a course, for whoever has none of their own.
      *
-     * @param evaluationcontext $context The context in which the rule is being evaluated.
-     *
-     * @return void
-     *
+     * @param int $courseid Course id
+     * @return \stdClass|null The condition that recorded the latest, and when; null for a rule about none, or while there is none
      */
-    public function set_launched($context) {
-        $launched = $this->get_launched($context);
+    public function get_content_date(int $courseid): ?\stdClass {
+        global $DB;
 
-        if (is_null($launched)) {
-            $launched = $this->create_launched_record($context);
+        $content = array_filter(
+            $this->get_conditions(),
+            fn($condition) => $condition->tells() === notificationconditionplugin::TELLS_CONTENT
+        );
+        if (!$content) {
+            return null;
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_map(fn($condition) => $condition->get_id(), $content));
+        $latest = $DB->get_records_select(
+            'notificationsagent_cache',
+            "conditionid {$insql} AND courseid = ?",
+            [...$params, $courseid],
+            'startdate DESC, id DESC',
+            'id, conditionid, startdate',
+            0,
+            1
+        );
+
+        return reset($latest) ?: null;
+    }
+
+    /**
+     * When the rule was last saved in the editor of a course.
+     *
+     * @param int $courseid Course id
+     * @return int 0 for never
+     */
+    public function get_time_saved(int $courseid): int {
+        return $this->get_history($courseid, self::SAVED_USERID)[1];
+    }
+
+    /**
+     * Remember that the rule was saved in a course: what it has to tell is due there again, however old.
+     *
+     * Whom an edit elsewhere had left finished ({@see self::update()}) gets the turns they have not had.
+     *
+     * @param int $courseid Course id
+     * @return void
+     */
+    private function record_save(int $courseid): void {
+        global $DB;
+
+        $course = ['ruleid' => $this->get_id(), 'courseid' => $courseid];
+        $nobodys = $course + ['userid' => self::SAVED_USERID];
+        if ($DB->record_exists('notificationsagent_launched', $nobodys)) {
+            $DB->set_field('notificationsagent_launched', 'timemodified', notificationsagent::now(), $nobodys);
         } else {
-            $launched = $this->update_launched_record($launched, $context);
+            $DB->insert_record('notificationsagent_launched', (object) ($nobodys + [
+                'timesfired' => 0,
+                'timecreated' => notificationsagent::now(),
+                'timemodified' => notificationsagent::now(),
+            ]));
         }
 
-        $cache = \cache::make('local_notificationsagent', 'launched');
-        $rulecache = $cache->get($this->get_id()) ? $cache->get($this->get_id()) : [];
-        $rulecache[$context->get_courseid()][$context->get_userid()] = $launched;
-        $cache->set($this->get_id(), $rulecache);
+        // The actions of one firing have its time.
+        $sent = array_map('intval', $DB->get_records_sql_menu(
+            'SELECT r.userid, COUNT(DISTINCT r.timestamp)
+               FROM {notificationsagent_report} r
+              WHERE r.ruleid = :ruleid AND r.courseid = :courseid
+           GROUP BY r.userid',
+            $course
+        ));
+        if (!$sent) {
+            return;
+        }
+        $sent[notificationsagent::GENERIC_USERID] = max($sent);
+        foreach ($DB->get_records('notificationsagent_launched', $course, '', 'id, userid, timesfired') as $launched) {
+            if ($launched->timesfired > ($sent[$launched->userid] ?? PHP_INT_MAX)) {
+                $DB->set_field('notificationsagent_launched', 'timesfired', $sent[$launched->userid], ['id' => $launched->id]);
+            }
+        }
     }
 
     /**
-     * Create a record in the 'notificationsagent_launched' table for the given context.
+     * Whether the interval since the rule last went out for the evaluated user goes on; their trigger then waits for its end.
      *
-     * @param evaluationcontext $context The context in which the rule is being evaluated.
+     * A save drops the row that marks the interval, and the trigger may be the whole course's: the firings remember it.
      *
-     * @return object            $record  The object of the 'notificationsagent_launched' table.
+     * @param evaluationcontext $context The context
+     * @return bool
      */
-    private function create_launched_record($context) {
-        global $DB;
+    public function waits_for_interval(evaluationcontext $context): bool {
+        [$times, $last] = $this->get_history((int) $context->get_courseid(), (int) $context->get_userid());
+        $resumes = $last + (int) $this->get_runtime();
+        if (!$times || $resumes <= notificationsagent::now()) {
+            return false;
+        }
+        $this->replace_trigger($context, [
+            'startdate' => $resumes,
+            'ruleoff' => $last,
+            'conditionid' => $context->get_triggercondition(),
+        ]);
 
-        $launched = new stdClass();
-        $launched->ruleid = $this->get_id();
-        $launched->courseid = $context->get_courseid();
-        $launched->userid = $context->get_userid();
-        $launched->timesfired = self::MINIMUM_EXECUTION;
-        $launched->timecreated = notificationsagent::now();
-        $launched->timemodified = notificationsagent::now();
-        $launched->id = $DB->insert_record('notificationsagent_launched', $launched);
-
-        return $launched;
+        return true;
     }
 
     /**
-     * /**
-     *  Update a record in the 'notificationsagent_launched' table for the given context.
+     * Ask again about the evaluated student when the course begins, if it has not: it is too early for them, not too late.
      *
-     * @param object $launched
-     * @param evaluationcontext $context The context in which the rule is being evaluated.
-     * @return object $record  The object of the 'notificationsagent_launched' table.
+     * The class is asked by the nightly tasks. Somebody who joined after the rule went out has nothing else that asks.
      *
+     * @param evaluationcontext $context The context
+     * @return void
      */
-    private function update_launched_record($launched, $context) {
+    public function wait_for_course(evaluationcontext $context): void {
+        $begins = (int) helper::get_course_dates((int) $context->get_courseid())->startdate;
+        if ($begins > notificationsagent::now()) {
+            $this->replace_trigger($context, ['startdate' => $begins, 'conditionid' => $context->get_triggercondition()]);
+        }
+    }
+
+    /**
+     * Of some students, those the rule may write to now: not as often as it goes out yet, nor within its interval.
+     *
+     * @param int $courseid Course id
+     * @param array $students Users keyed by id
+     * @return array Users keyed by id
+     */
+    public function filter_reachable(int $courseid, array $students): array {
         global $DB;
 
-        $launched->timesfired = $context->get_usertimesfired();
-        $launched->timemodified = notificationsagent::now();
-        $DB->update_record('notificationsagent_launched', $launched);
+        if (!$students) {
+            return [];
+        }
+        $held = $DB->get_fieldset_select(
+            'notificationsagent_launched',
+            'userid',
+            'ruleid = :ruleid AND courseid = :courseid AND userid > 0 AND timesfired > 0
+             AND (timesfired >= :timesfired OR timemodified > :since)',
+            [
+                'ruleid' => $this->get_id(),
+                'courseid' => $courseid,
+                'timesfired' => $this->get_timesfired(),
+                'since' => notificationsagent::now() - (int) $this->get_runtime(),
+            ]
+        );
 
-        return $launched;
+        return array_diff_key($students, array_flip($held));
+    }
+
+    /**
+     * Go on for the course as a whole from where the rule is with its students, none of whom may be written to now.
+     *
+     * @param evaluationcontext $context The context, for the course as a whole
+     * @param array $students Users keyed by id
+     * @return void
+     */
+    public function join_class(evaluationcontext $context, array $students): void {
+        global $DB;
+
+        $course = ['ruleid' => $this->get_id(), 'courseid' => $context->get_courseid()];
+        $going = array_filter(
+            $DB->get_records('notificationsagent_launched', $course, '', 'userid, timesfired, timemodified'),
+            fn($launched) => isset($students[$launched->userid]) && $launched->timesfired < $this->get_timesfired()
+        );
+        if (!$going) {
+            return;
+        }
+        $generic = $course + ['userid' => notificationsagent::GENERIC_USERID];
+        [$times] = $this->get_history((int) $context->get_courseid(), notificationsagent::GENERIC_USERID);
+        $DB->delete_records('notificationsagent_launched', $generic);
+        $DB->insert_record('notificationsagent_launched', (object) ($generic + [
+            'timesfired' => max($times, min(array_column($going, 'timesfired'))),
+            'timecreated' => notificationsagent::now(),
+            'timemodified' => min(array_column($going, 'timemodified')),
+        ]));
+        $this->waits_for_interval($context);
+    }
+
+    /**
+     * Have the students that a firing for the whole course left out, their own interval going on, told when it ends.
+     *
+     * They came late, or an edit made the rule the course's after it had gone out student by student.
+     *
+     * @param int $courseid Course id
+     * @param array $students Users keyed by id
+     * @return void
+     */
+    public function schedule_held(int $courseid, array $students): void {
+        if (!$students || !$elements = $this->get_conditions() ?: $this->get_exceptions()) {
+            return;
+        }
+        foreach (array_keys($students) as $userid) {
+            if ($this->owes($courseid, $userid)) {
+                [, $last] = $this->get_history($courseid, $userid);
+                $owner = ['userid' => $userid, 'courseid' => $courseid, 'ruleid' => $this->get_id()];
+                notificationsagent::set_time_trigger(
+                    ['(userid = ? AND courseid = ? AND ruleid = ?)'],
+                    [$owner + [
+                        'startdate' => $last + (int) $this->get_runtime(),
+                        'ruleoff' => $last,
+                        'conditionid' => reset($elements)->get_id(),
+                    ]],
+                    array_values($owner)
+                );
+            }
+        }
+    }
+
+    /**
+     * Count one firing for the evaluated user, or for the course as a whole and for each student it reached.
+     *
+     * @param evaluationcontext $context The context in which the rule is being evaluated.
+     * @param int[] $reached The students a firing for the whole course reached
+     *
+     * @return void
+     */
+    public function set_launched($context, array $reached = []) {
+        global $DB;
+
+        $now = notificationsagent::now();
+        $course = ['ruleid' => $this->get_id(), 'courseid' => $context->get_courseid()];
+        foreach (array_chunk([(int) $context->get_userid(), ...$reached], 1000) as $userids) {
+            [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+            $select = 'ruleid = :ruleid AND courseid = :courseid AND userid ' . $usersql;
+            $counted = $DB->get_fieldset_select('notificationsagent_launched', 'userid', $select, $course + $params);
+            $DB->execute(
+                "UPDATE {notificationsagent_launched} SET timesfired = timesfired + 1, timemodified = :now WHERE {$select}",
+                ['now' => $now] + $course + $params
+            );
+            $DB->insert_records('notificationsagent_launched', array_map(fn(int $userid): array => $course + [
+                'userid' => $userid,
+                'timesfired' => self::MINIMUM_EXECUTION,
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ], array_values(array_diff($userids, $counted))));
+        }
     }
 
     /**
@@ -2640,86 +3073,20 @@ class rule {
             return [];
         }
 
-        $cache = \cache::make('local_notificationsagent', 'launched');
-        $rulecache = $cache->get($ruleid) ? $cache->get($ruleid) : [];
-        $coursecache = $rulecache[$courseid] ?? [];
         $users = array_fill_keys($userids, false);
-
-        // There is no cache, we have to get it from the database and set the cache.
-        if (empty($coursecache)) {
-            [$launchedsql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
-            $params = ['ruleid' => $ruleid, 'courseid' => $courseid] + $params;
-            $userslaunched = $DB->get_records_select(
+        foreach (array_chunk($userids, 1000) as $chunk) {
+            [$launchedsql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED);
+            $params = ['ruleid' => $ruleid, 'courseid' => $courseid, 'timesfired' => $timesfired] + $params;
+            $reached = $DB->get_fieldset_select(
                 'notificationsagent_launched',
-                "ruleid = :ruleid AND courseid = :courseid AND userid {$launchedsql}",
+                'userid',
+                "ruleid = :ruleid AND courseid = :courseid AND timesfired >= :timesfired AND userid {$launchedsql}",
                 $params
             );
-
-            foreach ($userslaunched as $userlaunched) {
-                $users[$userlaunched->userid] = $userlaunched->timesfired >= $timesfired;
-                $coursecache[$userlaunched->userid] = $userlaunched;
-            }
-
-            // Set the cache for fetched data.
-            $rulecache[$courseid] = $coursecache;
-            $cache->set($ruleid, $rulecache);
-        } else {
-            foreach ($userids as $userid) {
-                // There is no cache for this user, we have to get it from the database and set the cache.
-                if (empty($coursecache[$userid])) {
-                    $userlaunched = $DB->get_record('notificationsagent_launched', [
-                        'ruleid' => $ruleid,
-                        'courseid' => $courseid,
-                        'userid' => $userid,
-                    ]);
-
-                    if ($userlaunched) {
-                        $users[$userid] = $userlaunched->timesfired >= $timesfired;
-
-                        // Set the cache for fetched data.
-                        $rulecache[$courseid][$userid] = $userlaunched;
-                        $cache->set($ruleid, $rulecache);
-                    }
-
-                    continue;
-                }
-
-                // There is cache for this user. Check if the max. number of times has been reached.
-                $users[$userid] = $coursecache[$userid]->timesfired >= $timesfired;
-            }
+            $users = array_replace($users, array_fill_keys($reached, true));
         }
 
         return $users;
-    }
-
-    /**
-     * How many times the rule reached a user in a course.
-     *
-     * A generic rule's notification writes a report row per action for each student it reaches and a launched row for
-     * {@see notificationsagent::GENERIC_USERID} only, so the report is the record of what the student was sent; the
-     * busiest action counts the firings. The user's own launched row counts too. Both go together on every deletion
-     * path ({@see \local_notificationsagent\local\rule_eraser}, the privacy provider), so a count that drops to 0 is
-     * a history somebody erased.
-     *
-     * @param int $ruleid Rule id
-     * @param int $courseid Course id
-     * @param int $userid User id
-     * @return int
-     */
-    public static function get_times_sent(int $ruleid, int $courseid, int $userid): int {
-        global $DB;
-
-        $params = ['ruleid' => $ruleid, 'courseid' => $courseid, 'userid' => $userid];
-        $peraction = $DB->get_records_sql_menu(
-            'SELECT actionid, COUNT(1)
-               FROM {notificationsagent_report}
-              WHERE ruleid = :ruleid AND courseid = :courseid AND userid = :userid
-           GROUP BY actionid',
-            $params
-        );
-        $launched = (int) $DB->get_field('notificationsagent_launched', 'timesfired', $params);
-
-        return max($launched, 0, ...array_map('intval', array_values($peraction)));
     }
 
     /**
@@ -2866,6 +3233,15 @@ class rule {
         $capabilities = $isownrule || $hasmanagecourserule
             ? \local_notificationsagent\helper\helper::get_capabilities($context)
             : \local_notificationsagent\helper\helper::get_default_capabilities($context);
+        // The card of a required rule shows its link disabled; another rule offers no edit the editor would refuse.
+        if (
+            !empty($capabilities['edit'])
+            && (int) $this->get_forced() !== self::FORCED_RULE
+            && (int) $this->get_template() === self::RULE_TYPE
+            && !$this->allows($context, self::EFFECT_MANAGE)
+        ) {
+            $capabilities['edit'] = false;
+        }
 
         return $capabilities;
     }
@@ -3176,11 +3552,16 @@ class rule {
      *
      * Read: the owner from any course they hold the door's capability in (assign.php offers their
      * rules for cloning); anybody else only for a rule of the course, as the rule lists show it to
-     * them. Every other effect needs a rule of the course, and: manage, the owner, manageallrule,
+     * them. Every other effect needs a rule of the course, and: manage and assign, the owner, manageallrule,
      * managecourserule over a rule (not a template) assigned to the course itself whose creator is a
      * non-student of it, or managesiterule on the site course; delete, the owner, manageallrule or
      * managesiterule; share, the owner or manageallrule; review a share, a rule its owner offered (the
      * door's capability is the right).
+     *
+     * A save rewrites the rule wherever it is assigned and makes the editor its owner, so to manage somebody else's
+     * rule is asked in its other courses too ({@see self::may_manage_elsewhere()}). A rule a manager made required
+     * is not its owner's to change, delete or share: that takes manageallrule, managesiterule on the site course or
+     * forcerule, the right that made it required.
      *
      * @param context_course $context The course context the door acts in.
      * @param string $effect One of the EFFECT_* constants.
@@ -3202,16 +3583,30 @@ class rule {
             return false;
         }
 
+        if (
+            (int) $this->get_forced() === self::FORCED_RULE
+            && in_array($effect, [self::EFFECT_MANAGE, self::EFFECT_DELETE, self::EFFECT_SHARE], true)
+            && !$manageall && !$managesite
+            && !has_capability('local/notificationsagent:forcerule', context_course::instance(SITEID))
+        ) {
+            return false;
+        }
+
         switch ($effect) {
             case self::EFFECT_VIEW:
                 return $manageall || $managesite
                     || (($managecourse || has_capability('local/notificationsagent:viewcourserule', $context))
                         && $this->listed_for_course_staff($courseid));
             case self::EFFECT_MANAGE:
+            case self::EFFECT_ASSIGN:
                 // The course's own rules as its list shows them ({@see self::get_rules_index()}): a rule assigned to a
                 // category is not this course's to manage because its creator teaches another course of it.
-                return $isowner || $manageall || $managesite
-                    || ($managecourse && !empty(self::get_course_rules($courseid, true, $this->get_id(), false, true)));
+                if ($isowner || $managesite) {
+                    return true;
+                }
+                return ($manageall
+                    || ($managecourse && !empty(self::get_course_rules($courseid, true, $this->get_id(), false, true))))
+                    && ($effect === self::EFFECT_ASSIGN || $this->may_manage_elsewhere($courseid));
             case self::EFFECT_DELETE:
                 return $isowner || $manageall || has_capability('local/notificationsagent:managesiterule', $context);
             case self::EFFECT_SHARE:
@@ -3221,6 +3616,44 @@ class rule {
         }
 
         return false;
+    }
+
+    /**
+     * Whether the current user may manage the rule in every course and category it is assigned to besides this course.
+     *
+     * In a course, as somebody who runs its rules now ({@see self::owner_is_live_in_course()}); in a category, or on the
+     * site course, only with manageallrule there: nobody else answers for every course the rule reaches.
+     *
+     * @param int $courseid The course already asked about.
+     * @return bool
+     */
+    private function may_manage_elsewhere(int $courseid): bool {
+        global $DB, $USER;
+
+        foreach ($DB->get_records('notificationsagent_context', ['ruleid' => $this->get_id()]) as $assignment) {
+            $iscourse = (int) $assignment->contextid === CONTEXT_COURSE;
+            if ($iscourse && (int) $assignment->objectid === $courseid) {
+                continue;
+            }
+            $context = $iscourse
+                ? context_course::instance($assignment->objectid, IGNORE_MISSING)
+                : \context_coursecat::instance($assignment->objectid, IGNORE_MISSING);
+            if (!$context || has_capability('local/notificationsagent:manageallrule', $context)) {
+                continue;
+            }
+            $manages = $iscourse && (int) $assignment->objectid !== (int) SITEID
+                && has_capability('local/notificationsagent:managecourserule', $context)
+                && self::owner_is_live_in_course(
+                    (int) $USER->id,
+                    $context,
+                    static fn($above) => has_capability('local/notificationsagent:managecourserule', $above)
+                );
+            if (!$manages) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

@@ -76,28 +76,16 @@ class activitysinceend extends notificationconditionplugin {
      */
     public function evaluate(evaluationcontext $context): bool {
         // Params being like "time": "cmid":"" .
-        global $DB;
         $meetcondition = false;
-        $courseid = $context->get_courseid();
         $userid = $context->get_userid();
         $params = json_decode($context->get_params());
         $cmid = $params->{self::UI_ACTIVITY};
-        $pluginname = $this->get_subtype();
         $timeaccess = $context->get_timeaccess();
-        $conditionid = $this->get_id();
-        $timeend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
-
+        $timeend = self::get_timecompletion($cmid, $userid)->timemodified ?? null;
         if (empty($timeend)) {
-            $timeend = self::get_timecompletion($cmid, $userid)->timemodified ?? null;
-            ;
-            if (empty($timeend)) {
-                return $meetcondition;
-            }
+            return $meetcondition;
         }
+        $timeend += $params->{self::UI_TIME};
         ($timeaccess >= $timeend) ? $meetcondition = true : $meetcondition = false;
         return $meetcondition;
     }
@@ -288,5 +276,28 @@ class activitysinceend extends notificationconditionplugin {
                 ]
         );
         return $completion;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * That long after the student completed the activity
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $completed = self::get_timecompletion($params->{self::UI_ACTIVITY}, $context->get_userid())->timemodified ?? null;
+
+        return $completed ? $completed + $params->{self::UI_TIME} : null;
     }
 }

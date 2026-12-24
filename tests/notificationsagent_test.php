@@ -984,13 +984,12 @@ final class notificationsagent_test extends \advanced_testcase {
      *
      * @param int $date
      * @param int $timestarted
-     * @param int $tasklastrunttime
      * @param bool $emptyresult
      *
      * @return void
      */
     #[DataProvider('datatriggers')]
-    public function test_get_triggersbytimeinterval($date, $timestarted, $tasklastrunttime, $emptyresult): void {
+    public function test_get_triggersbytimeinterval($date, $timestarted, $emptyresult): void {
         global $USER, $DB;
         // Rule.
         $dataform = new \StdClass();
@@ -1014,7 +1013,7 @@ final class notificationsagent_test extends \advanced_testcase {
         $trigger = $DB->insert_record('notificationsagent_triggers', $objdbtrigger);
         $this->assertIsNumeric($trigger);
 
-        $triggers = notificationsagent::get_triggersbytimeinterval($timestarted, $tasklastrunttime);
+        $triggers = notificationsagent::get_triggersbytimeinterval($timestarted);
         if ($emptyresult) {
             $this->assertEmpty($triggers);
         } else {
@@ -1033,8 +1032,9 @@ final class notificationsagent_test extends \advanced_testcase {
      */
     public static function datatriggers(): array {
         return [
-                'On dates' => [1704099600, 1704099600 + 60, 1704099600 - 60, false],
-                'Out of date' => [1704099600 - 84600, 1704099600 + 60, 1704099600 - 60, true],
+                'Due' => [1704099600, 1704099600 + 60, false],
+                'Due long ago, and never read' => [1704099600 - 84600, 1704099600 + 60, false],
+                'Not due yet' => [1704099600 + 61, 1704099600 + 60, true],
         ];
     }
 
@@ -1166,6 +1166,11 @@ final class notificationsagent_test extends \advanced_testcase {
         self::getDataGenerator()->enrol_user($studentone->id, self::$course->id, 'student');
         self::getDataGenerator()->enrol_user($studenttwo->id, self::$course->id, 'student');
 
+        // Under way, and everybody has been there.
+        $DB->set_field('course', 'enddate', time() + DAYSECS, ['id' => self::$course->id]);
+        foreach ([$studentone, $studenttwo] as $user) {
+            sessionstart::set_first_course_access($user->id, self::$course->id, time() - DAYSECS);
+        }
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
         $now = time();
         $ondatesparams = json_encode([
@@ -1229,6 +1234,11 @@ final class notificationsagent_test extends \advanced_testcase {
             'enddate' => $now + YEARSECS,
         ]);
 
+        // Under way, and everybody has been there.
+        $DB->set_field('course', 'enddate', time() + DAYSECS, ['id' => self::$course->id]);
+        foreach ([self::$user] as $user) {
+            sessionstart::set_first_course_access($user->id, self::$course->id, time() - DAYSECS);
+        }
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
         $DB->insert_record('notificationsagent_condition', (object) [
             'ruleid' => $ruleid,
@@ -1310,6 +1320,8 @@ final class notificationsagent_test extends \advanced_testcase {
         global $DB;
 
         $this->reset_isgeneric_cache();
+        // Under way, and everybody has been there.
+        $DB->set_field('course', 'enddate', time() + DAYSECS, ['id' => self::$course->id]);
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
         $now = time();
         $ondatesparams = json_encode([

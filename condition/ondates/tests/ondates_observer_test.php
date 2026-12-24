@@ -30,9 +30,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Tests for notificationscondition_ondates_observer.
+ * A student who joins a course while a rule about dates of the calendar is going on.
  */
-#[CoversClass(\notificationscondition_ondates_observer::class)]
+#[CoversClass(\local_notificationsagent_observer::class)]
 #[Group('notificationsagent')]
 final class ondates_observer_test extends \advanced_testcase {
     /** @var int Course start date */
@@ -90,6 +90,13 @@ final class ondates_observer_test extends \advanced_testcase {
             'type' => 'condition',
             'pluginname' => ondates::NAME,
             'parameters' => $parameters,
+        ]);
+        // What the late student is owed.
+        $DB->insert_record('notificationsagent_action', (object) [
+            'ruleid' => $ruleid,
+            'type' => 'action',
+            'pluginname' => 'messageagent',
+            'parameters' => '{"title":"Title","message":{"text":"Message"}}',
         ]);
         self::$rule::create_instance($ruleid);
         notificationsagent::invalidate_conditions_cache();

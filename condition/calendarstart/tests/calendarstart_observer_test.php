@@ -132,6 +132,7 @@ final class calendarstart_observer_test extends \advanced_testcase {
     public function test_calendar_updated($time, $radio, $user): void {
         global $DB, $USER;
 
+        $this->mock_clock_with_frozen(self::COURSE_DATESTART + DAYSECS);
         $dataform = new \StdClass();
         $dataform->title = "Rule Test";
         $dataform->type = 1;
@@ -237,6 +238,13 @@ final class calendarstart_observer_test extends \advanced_testcase {
             'pluginname' => calendarstart::NAME,
             'parameters' => '{"time":"' . $offset . '", "cmid":"' . self::$calendarevent->id . '", "radio":"1"}',
             'cmid' => self::$calendarevent->id,
+        ]);
+        // What the late student is owed.
+        $DB->insert_record('notificationsagent_action', (object) [
+            'ruleid' => $ruleid,
+            'type' => 'action',
+            'pluginname' => 'messageagent',
+            'parameters' => '{"title":"Title","message":{"text":"Message"}}',
         ]);
         self::$rule::create_instance($ruleid);
         notificationsagent::invalidate_conditions_cache();

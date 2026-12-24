@@ -192,8 +192,8 @@ final class calendareventto_observer_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                [60 * 60 * 24 * 70, 0],
-                [60 * 60 * 24 * 70, 2],
+                [60 * 60 * 24 * 6, 0],
+                [60 * 60 * 24 * 6, 2],
         ];
     }
 
@@ -225,6 +225,13 @@ final class calendareventto_observer_test extends \advanced_testcase {
             'pluginname' => calendareventto::NAME,
             'parameters' => '{"time":"' . $offset . '", "cmid":"' . self::$calendarevent->id . '"}',
             'cmid' => self::$calendarevent->id,
+        ]);
+        // What the late student is owed.
+        $DB->insert_record('notificationsagent_action', (object) [
+            'ruleid' => $ruleid,
+            'type' => 'action',
+            'pluginname' => 'messageagent',
+            'parameters' => '{"title":"Title","message":{"text":"Message"}}',
         ]);
         self::$rule::create_instance($ruleid);
         notificationsagent::invalidate_conditions_cache();

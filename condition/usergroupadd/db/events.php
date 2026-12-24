@@ -41,6 +41,10 @@ $observers = [
                 'callback' => 'notificationscondition_usergroupadd_observer::group_member_added',
         ],
         [
+                'eventname' => '\core\event\group_member_removed',
+                'callback' => 'notificationscondition_usergroupadd_observer::group_member_removed',
+        ],
+        [
                 'eventname' => '\core\event\group_deleted',
                 'callback' => 'notificationscondition_usergroupadd_observer::group_deleted',
         ],

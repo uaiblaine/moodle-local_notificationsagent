@@ -41,6 +41,7 @@ use local_notificationsagent\helper\helper;
 use local_notificationsagent\rule;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationsagent;
+use local_notificationsagent\notificationactionplugin;
 use local_notificationsagent\notificationplugin;
 
 /**
@@ -66,183 +67,191 @@ class notificationsagent_engine {
         $triggercondition,
         $startdate
     ) {
-        global $DB;
+        $coursecontext = \context_course::instance($courseid);
         foreach ($ruleids as $ruleid) {
             $rule = rule::create_instance($ruleid);
+            // Whoever wrote the trigger, and however long ago: a template, or a rule taken off the course, runs nothing here
+            // and leaves nothing scheduled.
+            if (!$rule->runs_in_course((int) $courseid)) {
+                $rule->forget_course((int) $courseid);
+                continue;
+            }
             // Asked once per rule, before any user is evaluated: the rule is skipped whole, writing no trigger,
             // never run without the element.
             if ($rule->uses_disabled_subplugin()) {
                 continue;
             }
-            $context = new evaluationcontext();
-            $context->set_timeaccess($timeaccess);
-            $context->set_courseid($courseid);
-            $context->set_userid($userid);
-            $context->set_rule($rule);
-            $context->set_triggercondition($triggercondition);
-            $context->set_startdate($startdate);
-
+            // Skipped whole too: without the exception that names another course's activity it would reach more people.
+            if ($rule->names_activity_of_another_course((int) $courseid)) {
+                continue;
+            }
+            // Whoever the trigger is for: a user, or everybody at once in a rule that fires for the whole course.
+            $subjects = [(int) $userid];
             if ($userid == notificationsagent::GENERIC_USERID && !$rule->get_isgeneric()) {
-                $coursecontext = \context_course::instance($context->get_courseid());
-                $users = notificationsagent::get_usersbycourse($coursecontext);
-                foreach ($users as $user) {
-                    $transaction = $DB->start_delegated_transaction();
-                    try {
-                        $context->set_userid($user->id);
-                        if ($context->is_evaluate($rule)) {
-                            $result = $rule->evaluate($context);
-                            if ($result) {
-                                $launched = $rule->get_launched($context);
-                                $usertimesfired = is_null($launched) ? rule::MINIMUM_EXECUTION : ++$launched->timesfired;
-                                $context->set_usertimesfired($usertimesfired);
-                                $actions = $rule->get_actions();
-                                foreach ($actions as $action) {
-                                    $actionparams = json_decode($action->get_parameters(), true);
-                                    $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
-
-                                    // If the action has a specific user, send the action only to that user.
-                                    // otherwise, send the action for each user.
-                                    if (
-                                        $hasuser
-                                        && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $hasuser)
-                                    ) {
-                                        if (
-                                                ($context->get_userid() == notificationsagent::GENERIC_USERID)
-                                                || ($context->get_userid() == $hasuser)
-                                        ) {
-                                            $context->set_userid($hasuser);
-                                        } else {
-                                            continue;
-                                        }
-                                    }
-
-                                    [$parameters, $reportparameters] = self::replace_placeholders_for($rule, $context, $action);
-                                    $result = $action->execute_action($context, $parameters);
-                                    if (!$result) {
-                                        $reportparameters = helper::set_error($reportparameters);
-                                    }
-                                    $rule->record_report(
-                                        $ruleid,
-                                        $context->get_userid(),
-                                        $context->get_courseid(),
-                                        $action->get_id(),
-                                        $reportparameters,
-                                        $timeaccess
-                                    );
-                                }
-                                $rule->set_launched($context);
-                            }
-                        }
-                        $transaction->allow_commit();
-                    } catch (\Throwable $e) {
-                        self::rollback($transaction, $ruleid, $e);
-                    }
-                }
-            } else {
-                $contextcourse = \context_course::instance($context->get_courseid());
-                if ($context->get_userid() == notificationsagent::GENERIC_USERID) {
-                    foreach ($rule->get_actions() as $action) {
-                        $actionparams = json_decode($action->get_parameters(), true);
-                        $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
-                        if (
-                            $hasuser
-                            && !has_capability('local/notificationsagent:managecourserule', $contextcourse, $hasuser)
-                        ) {
-                            $context->set_userid($hasuser);
-                            break;
-                        }
-                    }
-                }
-                if ($context->is_evaluate($rule)) {
-                    $result = $rule->evaluate($context);
-                    if ($result) {
-                        $transaction = $DB->start_delegated_transaction();
-                        try {
-                            $launched = $rule->get_launched($context);
-                            $usertimesfired = is_null($launched) ? rule::MINIMUM_EXECUTION : ++$launched->timesfired;
-                            $context->set_usertimesfired($usertimesfired);
-                            $actions = $rule->get_actions();
-                            foreach ($actions as $action) {
-                                $actionparams = json_decode($action->get_parameters(), true);
-                                $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
-                                // If the action has a specific user, send the action only to that user.
-                                // otherwise, send the action for each user.
-                                if (
-                                        $hasuser
-                                        && !has_capability('local/notificationsagent:managecourserule', $contextcourse, $hasuser)
-                                ) {
-                                    if (
-                                            ($context->get_userid() == notificationsagent::GENERIC_USERID)
-                                            || ($context->get_userid() == $hasuser)
-                                    ) {
-                                        $context->set_userid($hasuser);
-                                    } else {
-                                        continue;
-                                    }
-                                }
-
-                                if ($action->is_send_once($context->get_userid())) {
-                                    [$parameters, $reportparameters] = self::replace_placeholders_for($rule, $context, $action);
-                                    $result = $action->execute_action($context, $parameters);
-                                    if (!$result) {
-                                        $reportparameters = helper::set_error($reportparameters);
-                                    }
-                                    $rule->record_report(
-                                        $ruleid,
-                                        $context->get_userid() == notificationsagent::GENERIC_USERID ? get_admin()->id
-                                                    : $context->get_userid(),
-                                        $context->get_courseid(),
-                                        $action->get_id(),
-                                        $reportparameters,
-                                        $timeaccess
-                                    );
-                                    $rule->set_launched($context);
-                                } else {
-                                    $coursecontext = \context_course::instance($context->get_courseid());
-                                    $users = notificationsagent::get_usersbycourse($coursecontext);
-                                    $rule->set_launched($context);
-                                    foreach ($users as $user) {
-                                        $context->set_userid($user->id);
-                                        $actionparams = json_decode($action->get_parameters(), true);
-                                        $hasuser = $actionparams[notificationplugin::UI_USER] ?? false;
-
-                                        // If the action has a specific user, send the action only to that user.
-                                        // otherwise, send the action for each user.
-                                        if (
-                                            $hasuser
-                                            &&
-                                            !has_capability('local/notificationsagent:managecourserule', $contextcourse, $hasuser)
-                                        ) {
-                                            if ($context->get_userid() == $hasuser) {
-                                                $context->set_userid($hasuser);
-                                            } else {
-                                                continue;
-                                            }
-                                        }
-                                        [$parameters, $reportparameters] = self::replace_placeholders_for($rule, $context, $action);
-                                        $result = $action->execute_action($context, $parameters);
-                                        if (!$result) {
-                                            $reportparameters = helper::set_error($reportparameters);
-                                        }
-                                        $rule->record_report(
-                                            $ruleid,
-                                            $context->get_userid(),
-                                            $context->get_courseid(),
-                                            $action->get_id(),
-                                            $reportparameters,
-                                            $timeaccess
-                                        );
-                                    }
-                                }
-                            }
-                            $transaction->allow_commit();
-                        } catch (\Throwable $e) {
-                            self::rollback($transaction, $ruleid, $e);
-                        }
-                    }
-                }
+                $subjects = array_keys(notificationsagent::get_usersbycourse($coursecontext));
+            }
+            foreach ($subjects as $subjectid) {
+                $context = new evaluationcontext();
+                $context->set_timeaccess($timeaccess);
+                $context->set_courseid($courseid);
+                $context->set_userid($subjectid);
+                $context->set_rule($rule);
+                $context->set_triggercondition($triggercondition);
+                $context->set_startdate($startdate);
+                self::run_rule($rule, $context, $coursecontext);
             }
         }
+    }
+
+    /**
+     * Evaluate a rule for one subject and, when it holds, run its actions and count one firing.
+     *
+     * The subject, the user of the trigger, is who the rule is evaluated and counted for from the first condition to
+     * the count; whom each action writes to is decided action by action ({@see self::recipients()}) and changes
+     * nothing of that.
+     *
+     * @param rule $rule The rule
+     * @param evaluationcontext $context The context, its user the subject
+     * @param \context_course $coursecontext The course
+     * @return void
+     */
+    private static function run_rule(rule $rule, evaluationcontext $context, \context_course $coursecontext): void {
+        global $DB;
+
+        $ruleid = (int) $rule->get_id();
+        $courseid = (int) $context->get_courseid();
+        $subjectid = (int) $context->get_userid();
+        $ownermanages = has_capability('local/notificationsagent:managecourserule', $coursecontext, $rule->get_createdby());
+        if ($subjectid > 0) {
+            // A course's rule is for its active students, a student's own rule for that student. The trigger may have been
+            // written for somebody who was one, or by an event of somebody who never was.
+            $allowed = $ownermanages
+                ? notificationsagent::is_course_student($subjectid, $coursecontext)
+                : $subjectid === (int) $rule->get_createdby();
+            if (!$allowed) {
+                notificationsagent::forget_user($ruleid, $courseid, $subjectid);
+                return;
+            }
+        }
+        $late = false;
+        $once = false;
+        if ($subjectid > 0 && $ownermanages && $rule->is_broadcast()) {
+            // A student's own trigger of a rule that goes out for the whole course.
+            [$times] = $rule->get_history($courseid, $subjectid);
+            [$wentout] = $rule->get_history($courseid, notificationsagent::GENERIC_USERID);
+            $late = $rule->owes($courseid, $subjectid);
+            if ($wentout && !$late) {
+                // The next firing reaches them with everybody.
+                return;
+            }
+            // An edit made the rule the course's while it was waiting for each student: it goes on for whom it had begun for,
+            // and has not gone out yet for the others.
+            $once = $late && ($wentout || !$times);
+            $late = $late || $times;
+            $subjectid = $late ? $subjectid : notificationsagent::GENERIC_USERID;
+            $context->set_userid($subjectid);
+        }
+
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $admitted = gate::admits($rule, $context);
+            $fires = $admitted && !$rule->waits_for_interval($context) && $rule->evaluate($context);
+            $class = $fires && $subjectid === notificationsagent::GENERIC_USERID ? $rule->get_audience($context) : [];
+            $reached = $rule->filter_reachable($courseid, $class);
+            if ($class && !$reached) {
+                // Nobody may be written to now: it had gone out student by student, and goes on with them.
+                $rule->join_class($context, $class);
+            } else if ($fires) {
+                [$times] = $rule->get_history($courseid, $subjectid);
+                $context->set_usertimesfired($times + 1);
+                $context->set_audience($reached);
+                foreach ($rule->get_actions() as $action) {
+                    foreach (self::recipients($rule, $context, $action, $subjectid, $late, $coursecontext) as $recipientid) {
+                        $context->set_userid($recipientid);
+                        self::run_action($rule, $context, $action);
+                    }
+                    $context->set_userid($subjectid);
+                }
+                $rule->set_launched($context, array_keys($reached));
+                $rule->schedule_held($courseid, array_diff_key($class, $reached));
+                if ($once) {
+                    // Told once of what they missed. What is still to come reaches them with everybody.
+                    notificationsagent::forget_user($ruleid, $courseid, $subjectid);
+                }
+            } else if (!$admitted && $late) {
+                $rule->wait_for_course($context);
+            }
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            $transaction->rollback($e);
+        }
+    }
+
+    /**
+     * The users an action runs for when the rule fires for a subject.
+     *
+     * @param rule $rule The rule
+     * @param evaluationcontext $context The context, its user the subject
+     * @param notificationactionplugin $action The action
+     * @param int $subjectid The subject: a user, or everybody at once
+     * @param bool $late Whether the rule is the whole course's and this is one student's part of it
+     * @param \context_course $coursecontext The course
+     * @return int[]
+     */
+    private static function recipients(
+        rule $rule,
+        evaluationcontext $context,
+        notificationactionplugin $action,
+        int $subjectid,
+        bool $late,
+        \context_course $coursecontext
+    ): array {
+        $actionparams = json_decode($action->get_parameters(), true);
+        $hasuser = (int) ($actionparams[notificationplugin::UI_USER] ?? 0);
+        $personal = $hasuser && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $hasuser);
+
+        if ($subjectid !== notificationsagent::GENERIC_USERID) {
+            // A student is told about themselves only. Anybody else the rule names, a tutor or a manager, is told about
+            // each student.
+            $another = $personal && $hasuser !== $subjectid && notificationsagent::has_student_role($hasuser, $coursecontext);
+            // What the course's firing did once for everybody is not done again for somebody who came later.
+            $skipped = $another || ($late && !rule::is_action_for($action, $subjectid));
+
+            return $skipped ? [] : [$subjectid];
+        }
+        if ($personal) {
+            $audience = $rule->get_audience($context);
+            $reached = isset($audience[$hasuser])
+                || ($audience && !notificationsagent::is_course_student($hasuser, $coursecontext));
+
+            return $reached ? [$hasuser] : [];
+        }
+
+        return $action->is_send_once($subjectid) ? [$subjectid] : array_keys($rule->get_audience($context));
+    }
+
+    /**
+     * Run an action for the context's user and record it.
+     *
+     * @param rule $rule The rule
+     * @param evaluationcontext $context The context, its user the recipient, or everybody at once
+     * @param notificationactionplugin $action The action
+     * @return void
+     */
+    private static function run_action(rule $rule, evaluationcontext $context, notificationactionplugin $action): void {
+        [$parameters, $reportparameters] = self::replace_placeholders_for($rule, $context, $action);
+        $result = $action->execute_action($context, $parameters);
+        if (!$result) {
+            $reportparameters = helper::set_error($reportparameters);
+        }
+        $rule->record_report(
+            $rule->get_id(),
+            $context->get_userid() == notificationsagent::GENERIC_USERID ? get_admin()->id : $context->get_userid(),
+            $context->get_courseid(),
+            $action->get_id(),
+            $reportparameters,
+            $context->get_timeaccess()
+        );
     }
 
     /**
@@ -262,23 +271,5 @@ class notificationsagent_engine {
             $rule->replace_placeholders($context, $stored, $action->get_placeholder_reader((string) $action->get_parameters())),
             $rule->replace_placeholders($context, $stored, rule::PUBLIC_READER),
         ];
-    }
-
-    /**
-     * Undo a rule's half-run and pass the failure on.
-     *
-     * {@see rule::set_launched()} writes the shared launched cache as it goes, before the transaction
-     * commits; that entry is dropped here, so the next reader reloads the counts the rollback restored
-     * instead of skipping the user with nothing sent.
-     *
-     * @param \moodle_transaction $transaction Transaction of the failed run
-     * @param int $ruleid Rule that failed
-     * @param \Throwable $e What the run threw
-     * @return void
-     * @throws \Throwable Always: the caller decides what a failed rule means
-     */
-    private static function rollback(\moodle_transaction $transaction, int $ruleid, \Throwable $e): void {
-        \cache::make('local_notificationsagent', 'launched')->delete($ruleid);
-        $transaction->rollback($e);
     }
 }

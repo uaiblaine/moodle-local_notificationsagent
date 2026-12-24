@@ -72,7 +72,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     /**
      * Date start for the course
      */
-    public const COURSE_DATESTART = 1704099600; // 01/01/2024 10:00:00.
+    public const COURSE_DATESTART = 1704790800; // 09/01/2024 10:00:00.
     /**
      * Date end for the course
      */
@@ -88,11 +88,11 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     /**
      * User first access to a course
      */
-    public const USER_FIRSTACCESS = 1704099600; // 30/01/2024 10:00:00,
+    public const USER_FIRSTACCESS = 1704790800; // 09/01/2024 10:00:00,
     /**
      * User last access to a course
      */
-    public const USER_LASTACCESS = 1704099600; // 01/01/2024 10:00:00.
+    public const USER_LASTACCESS = 1704790800; // 09/01/2024 10:00:00.
 
     public function setUp(): void {
         parent::setUp();
@@ -235,6 +235,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
         );
 
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $task->execute();
 
@@ -441,9 +442,8 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
             'startdate' => $date,
         ]);
 
-        set_config('cronlastrun', $date - HOURSECS, 'local_notificationsagent');
-
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $task->execute();
 
@@ -481,10 +481,10 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
         $healthyid = $this->create_cron_rule('Healthy rule', [
             ['pluginname' => 'messageagent', 'params' => '{"title":"Second","message":{"text":"Still delivered"}}'],
         ], $date, $genericuser);
-        set_config('cronlastrun', $date - 3600, 'local_notificationsagent');
 
         $sink = $this->redirectMessages();
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $this->expectOutputRegex('/Rule ' . $poisonid . ' failed in course ' . self::$course->id . '.*paused/');
         $task->execute();
@@ -500,13 +500,11 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
             $this->assertArrayNotHasKey('error', json_decode($report->actiondetail, true));
         }
         $this->assertEquals(rule::RESUME_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $healthyid]));
-        $this->assertEquals($date, (int) get_config('local_notificationsagent', 'cronlastrun'));
 
-        // The poison rule is paused and its half-run is undone, in the database and in the shared cache.
+        // The poison rule is paused and its half-run is undone.
         $this->assertEquals(rule::PAUSE_RULE, $DB->get_field('notificationsagent_rule', 'status', ['id' => $poisonid]));
         $this->assertFalse($DB->record_exists('notificationsagent_report', ['ruleid' => $poisonid]));
         $this->assertFalse($DB->record_exists('notificationsagent_launched', ['ruleid' => $poisonid]));
-        $this->assertFalse(\cache::make('local_notificationsagent', 'launched')->get($poisonid));
 
         // Its owner is told, as the broken-rule path of the observers does.
         $subjects = array_column($messages, 'subject');
@@ -537,7 +535,6 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
         ]);
         // Its trigger of the other course is not due and must stay.
         $alone = $this->create_cron_rule('Lone rule', $poison, $date - 60, false);
-        set_config('cronlastrun', $date - 3600, 'local_notificationsagent');
         $sharedtrigger = $DB->get_field('notificationsagent_triggers', 'id', ['ruleid' => $shared], MUST_EXIST);
         $othertrigger = $DB->insert_record('notificationsagent_triggers', (object) [
             'ruleid' => $shared,
@@ -549,6 +546,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
 
         $sink = $this->redirectMessages();
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $this->expectOutputRegex('/Rule ' . $shared . ' failed.*trigger was dropped.*Rule ' . $alone . ' failed.*paused/s');
         $task->execute();
@@ -604,10 +602,10 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
             ]);
         }
         $this->assertSame(2, $DB->count_records('notificationsagent_triggers', ['ruleid' => $poisonid]));
-        set_config('cronlastrun', $date - 3600, 'local_notificationsagent');
 
         $sink = $this->redirectMessages();
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         ob_start();
         $task->execute();
@@ -622,16 +620,15 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
             $shared ? rule::RESUME_RULE : rule::PAUSE_RULE,
             $DB->get_field('notificationsagent_rule', 'status', ['id' => $poisonid])
         );
-        // The second learner's row was never reached, so nobody evaluated, rescheduled or dropped it. (The evaluation
-        // rewrites the first learner's trigger before it fails, so the rows are not counted.)
-        $this->assertTrue($DB->record_exists(
+        // Nobody evaluated the second learner's row. It waits with the paused rule; a rule that keeps running loses it, or
+        // its rows would stand at the head of every run.
+        $this->assertSame(!$shared, $DB->record_exists(
             'notificationsagent_triggers',
             ['ruleid' => $poisonid, 'userid' => $second->id, 'startdate' => $date - 120]
         ));
 
         // Control: both learners' triggers of the healthy rule ran, one before the poison rule and one after it.
         $this->assertSame(2, $DB->count_records('notificationsagent_report', ['ruleid' => $before]));
-        $this->assertEquals($date - 60, (int) get_config('local_notificationsagent', 'cronlastrun'));
     }
 
     /**

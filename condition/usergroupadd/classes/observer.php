@@ -35,7 +35,6 @@
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\notificationsagent;
-use local_notificationsagent\rule;
 use notificationscondition_usergroupadd\usergroupadd;
 
 /**
@@ -48,6 +47,24 @@ class notificationscondition_usergroupadd_observer {
      * @param \core\event\group_member_added $event
      */
     public static function group_member_added(\core\event\group_member_added $event) {
+        self::membership_changed($event);
+    }
+
+    /**
+     * A member who leaves a group no longer meets a condition on it, nor its exception.
+     *
+     * @param \core\event\group_member_removed $event
+     */
+    public static function group_member_removed(\core\event\group_member_removed $event) {
+        self::membership_changed($event);
+    }
+
+    /**
+     * Schedule the rules on a group again for the user who joined or left it.
+     *
+     * @param \core\event\base $event The membership event
+     */
+    private static function membership_changed(\core\event\base $event) {
         $pluginname = usergroupadd::NAME;
         // Bypass the event handler if the plugin is disabled.
         if (!local_notificationsagent\plugininfo\notificationscondition::is_plugin_enabled($pluginname)) {
@@ -88,7 +105,7 @@ class notificationscondition_usergroupadd_observer {
             $subplugin = new usergroupadd($data->ruleid, $data->id);
             if (!$subplugin->validation($courseid)) {
                 $broken[$data->ruleid] = true;
-                broken_rule::pause_and_notify((int) $data->ruleid, $courseid);
+                broken_rule::pause_and_notify_later((int) $data->ruleid, $courseid);
             }
         }
     }

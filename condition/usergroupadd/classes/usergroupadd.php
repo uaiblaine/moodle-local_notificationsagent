@@ -80,37 +80,11 @@ class usergroupadd extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB, $USER;
-
-        $condition = false;
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
+        global $DB;
 
         $params = json_decode($context->get_params());
 
-        $cache = $DB->record_exists(
-            'notificationsagent_cache',
-            ['pluginname' => $pluginname, 'conditionid' => $conditionid,
-                        'courseid' => $courseid,
-                        'userid' => $userid]
-        );
-
-        if (!$cache) {
-            if (isset($userid)) {
-                $isingroup = $DB->record_exists(
-                    'groups_members',
-                    ['groupid' => $params->cmid, 'userid' => $userid]
-                );
-            }
-        }
-
-        if ($cache || $isingroup) {
-            $condition = true;
-        }
-
-        return $condition;
+        return $DB->record_exists('groups_members', ['groupid' => $params->cmid, 'userid' => $context->get_userid()]);
     }
 
     /**
@@ -251,6 +225,18 @@ class usergroupadd extends notificationconditionplugin {
     }
 
     /**
+     * This condition names a group, not an activity.
+     *
+     * @param array $data Data parameters.
+     * @param int $courseid The course identifier.
+     *
+     * @return null
+     */
+    public function get_activity_cmid($data, $courseid) {
+        return null;
+    }
+
+    /**
      * Whether a subplugins is generic
      *
      * @return bool
@@ -323,5 +309,32 @@ class usergroupadd extends notificationconditionplugin {
         ]);
         notificationsagent::invalidate_conditions_cache();
         return true;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_FACT;
+    }
+
+    /**
+     * When the student joined the group
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        global $DB;
+
+        $added = $DB->get_field('groups_members', 'timeadded', [
+            'groupid' => json_decode($context->get_params())->{self::UI_ACTIVITY},
+            'userid' => $context->get_userid(),
+        ]);
+
+        return $added === false ? null : (int) $added;
     }
 }

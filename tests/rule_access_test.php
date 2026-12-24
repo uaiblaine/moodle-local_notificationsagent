@@ -1043,7 +1043,8 @@ final class rule_access_test extends \advanced_testcase {
         $this->assertSame('nopermissions', $this->script_error('editrule.php', $params));
         $this->assertEquals($this->teacherb->id, $DB->get_field('notificationsagent_rule', 'createdby', ['id' => $ruleid]));
 
-        // Control: assigned to course A, where its creator teaches too, it is a rule of the course's list.
+        // Control: assigned to course A alone, where its creator teaches too, it is a rule of the course's list.
+        $DB->delete_records('notificationsagent_context', ['ruleid' => $ruleid]);
         $DB->insert_record('notificationsagent_context', [
             'ruleid' => $ruleid,
             'contextid' => CONTEXT_COURSE,
@@ -1051,6 +1052,52 @@ final class rule_access_test extends \advanced_testcase {
         ]);
         $this->getDataGenerator()->enrol_user($this->teacherb->id, $this->coursea->id, 'editingteacher');
         $this->assertStringContainsString('Sibling rule', $this->run_script('editrule.php', $params));
+    }
+
+    /**
+     * Who assigns a course's rules may not send one elsewhere once its author has left the course, though the rule is assigned
+     * to the category too and the author still teaches a sibling course of it: the course's list no longer shows it.
+     */
+    public function test_assigning_refuses_a_rule_whose_author_left_for_a_sibling_course(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $category = (int) $this->coursea->category;
+        $this->assertEquals($category, $this->courseb->category);
+        $generator->enrol_user($this->teacherb->id, $this->coursea->id, 'editingteacher', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $this->setUser($this->teacherb);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $ruleid,
+            'contextid' => CONTEXT_COURSECAT,
+            'objectid' => $category,
+        ]);
+
+        // Somebody who holds the door's right and the course's rules, and no right over every rule.
+        $target = $generator->create_course();
+        $assigner = $generator->create_user();
+        $roleid = create_role('Rule assigner', 'ruleassigner', '');
+        foreach (['assignrule', 'managecourserule'] as $capability) {
+            assign_capability('local/notificationsagent:' . $capability, CAP_ALLOW, $roleid, context_system::instance()->id);
+        }
+        foreach ([$this->coursea, $target] as $course) {
+            $generator->enrol_user($assigner->id, $course->id, $roleid);
+        }
+        $this->setUser($assigner);
+        $contexta = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('local/notificationsagent:assignrule', $contexta));
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $contexta));
+        $this->assertFalse(has_capability('local/notificationsagent:manageallrule', $contexta));
+
+        $args = ['ruleid' => $ruleid, 'categories' => [$category], 'courses' => [$target->id], 'forced' => 1];
+        $row = ['ruleid' => $ruleid, 'contextid' => CONTEXT_COURSE, 'objectid' => $target->id];
+        $this->assertSame('nopermissions', $this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $this->assertFalse($DB->record_exists('notificationsagent_context', $row));
+
+        // Control: its author back in the course, it is one of the course's rules.
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $this->teacherb->id]);
+        $this->assertNull($this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $this->assertTrue($DB->record_exists('notificationsagent_context', $row));
     }
 
     /**
@@ -1739,6 +1786,35 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
+     * The copy of a rule offered to the site, or approved for it, is offered to nobody; an edit leaves the offer as it is.
+     *
+     * @return void
+     */
+    public function test_a_copy_of_an_offered_rule_is_its_writers(): void {
+        global $DB;
+
+        $ruleid = $this->create_paused_valid_rule();
+        $offer = ['shared' => rule::SHARED_RULE, 'defaultrule' => 0];
+        $DB->update_record('notificationsagent_rule', (object) ($offer + ['id' => $ruleid]));
+        $contexta = context_course::instance($this->coursea->id);
+        $stored = fn(int $id): array => array_map('intval', (array) $DB->get_record(
+            'notificationsagent_rule',
+            ['id' => $id],
+            'shared, defaultrule',
+            MUST_EXIST
+        ));
+
+        $clone = rule::require_editor_allowed($contexta, rule::RULE_CLONE, $ruleid, rule::RULE_TYPE);
+        $clone->save_form($this->editor_post($clone, []));
+        $this->assertNotEquals($ruleid, $clone->get_id());
+        $this->assertSame(['shared' => rule::UNSHARED_RULE, 'defaultrule' => 1], $stored((int) $clone->get_id()));
+
+        $edited = rule::require_editor_allowed($contexta, rule::RULE_EDIT, $ruleid, rule::RULE_TYPE);
+        $edited->save_form($this->editor_post($edited, []));
+        $this->assertSame($offer, $stored($ruleid));
+    }
+
+    /**
      * A clone is the cloner's rule: its elements are judged against the cloner, not against the owner of the source.
      * A non-editing teacher who may view and create rules (not manage them) clones an editing teacher's rule and
      * names another user as the recipient of a user message: refused; the editing teacher cloning their own rule
@@ -2326,5 +2402,134 @@ final class rule_access_test extends \advanced_testcase {
         $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $this->student->id]);
         $this->assertTrue(enrol_sharing_course($this->student->id, $other->id));
         $this->assertSame($email, $read((int) $other->id));
+    }
+
+    /**
+     * A rule a manager made required is not its author's to pause, edit, delete or share; who may require rules may.
+     */
+    public function test_a_required_rule_is_not_its_authors_to_change(): void {
+        global $DB;
+
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $edit = ['courseid' => $this->coursea->id, 'action' => 'edit', 'ruleid' => $ruleid];
+        $this->setAdminUser();
+        $forced = ['ruleid' => $ruleid, 'categories' => [], 'courses' => []];
+        $this->assertNull($this->warning($this->call('set_rule_assigned_contexts', $forced + ['forced' => rule::FORCED_RULE])));
+        $before = $DB->get_record('notificationsagent_rule', ['id' => $ruleid], '*', MUST_EXIST);
+        $this->assertEquals(rule::FORCED_RULE, $before->forced);
+
+        $this->setUser($this->teacher);
+        $doors = [
+            ['update_rule_status', ['ruleid' => $ruleid, 'status' => 1]],
+            ['update_rule_share', ['ruleid' => $ruleid, 'status' => 0]],
+            ['delete_rule', ['ruleid' => $ruleid]],
+        ];
+        foreach ($doors as [$name, $args]) {
+            $this->assertSame('nopermissions', $this->warning($this->call($name, $args)), $name);
+        }
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $edit));
+        $this->assertEquals($before, $DB->get_record('notificationsagent_rule', ['id' => $ruleid]));
+
+        // They may still read it and copy it, and the copy is theirs.
+        $contexta = context_course::instance($this->coursea->id);
+        $clone = rule::require_editor_allowed($contexta, rule::RULE_CLONE, $ruleid, rule::RULE_TYPE);
+        $clone->save_form($this->editor_post($clone, []));
+        $this->assertEquals(rule::NONFORCED_RULE, $DB->get_field('notificationsagent_rule', 'forced', ['id' => $clone->get_id()]));
+
+        // Control: a manager changes it, and its author does once it is no longer required.
+        $manager = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->role_assign('manager', $manager->id, \context_system::instance());
+        $this->setUser($manager);
+        $this->assertNull($this->warning($this->call('update_rule_status', ['ruleid' => $ruleid, 'status' => 1])));
+        $this->assertNull($this->warning(
+            $this->call('set_rule_assigned_contexts', $forced + ['forced' => rule::NONFORCED_RULE])
+        ));
+        $this->setUser($this->teacher);
+        $this->assertStringContainsString('Rule', $this->run_script('editrule.php', $edit));
+        foreach ($doors as [$name, $args]) {
+            $this->assertNull($this->warning($this->call($name, $args)), $name);
+        }
+        $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $ruleid]));
+    }
+
+    /**
+     * Somebody who may require rules and nothing more changes a required rule of the course as they would any other.
+     */
+    public function test_a_required_rule_is_changed_by_who_may_require_it(): void {
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        \local_notificationsagent\helper\rule_assignment::set_forced($ruleid, rule::FORCED_RULE);
+        $this->setAdminUser();
+        \local_notificationsagent\helper\rule_assignment::set_forced($ruleid, rule::FORCED_RULE);
+        $args = ['ruleid' => $ruleid, 'status' => 1];
+
+        $this->setUser($this->teacher);
+        $this->assertSame('nopermissions', $this->warning($this->call('update_rule_status', $args)));
+
+        $roleid = create_role('Requires rules', 'requires', '');
+        assign_capability('local/notificationsagent:forcerule', CAP_ALLOW, $roleid, \context_system::instance());
+        role_assign($roleid, $this->teacher->id, \context_system::instance());
+        // The editing teacher role prohibits it in their course, and the right is asked on the site course.
+        $this->setUser($this->teacher);
+        $this->assertNull($this->warning($this->call('update_rule_status', $args)));
+    }
+
+    /**
+     * A teacher does not rewrite, and take over, another teacher's rule for a course they do not run.
+     */
+    public function test_editing_a_shared_rule_asks_every_course_it_is_in(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $generator->enrol_user($this->teacher->id, $this->courseb->id, 'editingteacher');
+        $this->setUser($this->teacher);
+        $ruleid = $this->create_rule((int) $this->coursea->id, rule::RULE_TYPE, 'Shared rule');
+        $assign = static fn(int $level, int $objectid): int => $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $ruleid,
+            'contextid' => $level,
+            'objectid' => $objectid,
+        ]);
+        $assign(CONTEXT_COURSE, (int) $this->courseb->id);
+        $edit = ['courseid' => $this->courseb->id, 'action' => 'edit', 'ruleid' => $ruleid];
+        $contextb = context_course::instance($this->courseb->id);
+
+        $this->setUser($this->teacherb);
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $contextb));
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $edit));
+        $this->assertFalse(rule::create_instance($ruleid)->get_card_options($this->courseb->id)['edit']);
+        // A role in the other course is not enough while the enrolment there is suspended.
+        $generator->enrol_user($this->teacherb->id, $this->coursea->id, 'editingteacher', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $this->setUser($this->teacherb);
+        $contexta = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $contexta));
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $edit));
+
+        // Control: a teacher of both courses edits it, and one of course B does once it is assigned nowhere else.
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $this->teacherb->id]);
+        $this->setUser($this->teacherb);
+        $this->assertStringContainsString('Shared rule', $this->run_script('editrule.php', $edit));
+        $this->assertTrue((bool) rule::create_instance($ruleid)->get_card_options($this->courseb->id)['edit']);
+
+        // A category stands for courses nobody but a manager of it answers for.
+        $assigned = $assign(CONTEXT_COURSECAT, (int) $this->courseb->category);
+        $this->assertSame('nopermissions', $this->script_error('editrule.php', $edit));
+        $roleid = create_role('Rule manager', 'rulemanager', '');
+        $categorycontext = \context_coursecat::instance($this->courseb->category);
+        assign_capability('local/notificationsagent:manageallrule', CAP_ALLOW, $roleid, $categorycontext);
+        role_assign($roleid, $this->teacherb->id, $categorycontext);
+        $this->setUser($this->teacherb);
+        $this->assertStringContainsString('Shared rule', $this->run_script('editrule.php', $edit));
+        role_unassign($roleid, $this->teacherb->id, $categorycontext->id);
+
+        $DB->delete_records('notificationsagent_context', ['id' => $assigned]);
+        $DB->delete_records('notificationsagent_context', ['ruleid' => $ruleid, 'objectid' => $this->coursea->id]);
+        $DB->delete_records('user_enrolments', ['userid' => $this->teacherb->id, 'status' => ENROL_USER_SUSPENDED]);
+        $this->setUser($this->teacherb);
+        $this->assertStringContainsString('Shared rule', $this->run_script('editrule.php', $edit));
+        // The owner is asked about no other course.
+        $assign(CONTEXT_COURSE, (int) $generator->create_course()->id);
+        $this->setUser($this->teacher);
+        $this->assertStringContainsString('Shared rule', $this->run_script('editrule.php', $edit));
     }
 }

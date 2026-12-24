@@ -177,7 +177,7 @@ class backup_local_notificationsagent_plugin extends backup_local_plugin {
               JOIN {notificationsagent_context} nctx ON nr.id = nctx.ruleid
                AND nctx.contextid = ?
               JOIN {notificationsagent_launched} nl ON nr.id = nl.ruleid
-               AND nl.courseid = ?
+               AND nl.courseid = ? AND nl.timesfired > 0
              WHERE nctx.objectid = ?
                AND nr.id = ?
         ',

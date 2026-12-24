@@ -120,8 +120,10 @@ class itemgraded extends notificationconditionplugin {
      * @return bool
      */
     private static function is_grade_visible_to(object $item, object $grade, int $courseid, int $userid): bool {
-        // Core folds the item's hidden state into the grade's (grade_grade::is_hidden()), so the item test is a floor.
-        if (empty($item->hidden) && empty($grade->hidden)) {
+        // Core folds the item's hidden state into the grade's (grade_grade::is_hidden()), so the item test is a floor. The
+        // grade itself keeps the date it is hidden until, which only is_hidden() compares with today.
+        $hidden = $grade instanceof \grade_grade ? $grade->is_hidden() : !empty($item->hidden) || !empty($grade->hidden);
+        if (!$hidden) {
             return true;
         }
 
@@ -141,14 +143,46 @@ class itemgraded extends notificationconditionplugin {
         $isachieved = $this->evaluate($context);
 
         if ($isachieved && !$context->is_complementary()) {
-            return notificationsagent::now();
+            // The event says when the student got the grade, and nothing else does: whoever schedules later keeps it.
+            return ($context->get_observer() ? null : $this->get_moment($context)) ?: notificationsagent::now();
         }
 
         if (!$isachieved && $context->is_complementary()) {
             return notificationsagent::now();
         }
 
+        // Nothing happens on the day a hidden grade is shown, so the grade that will meet the condition then names it.
+        if (!$isachieved) {
+            $until = (int) $this->get_met_grade(
+                json_decode($context->get_params()),
+                (int) $context->get_courseid(),
+                (int) $context->get_userid()
+            )?->get_hidden();
+            $estimate = $until > notificationsagent::now() ? $until : null;
+        }
+
         return $estimate;
+    }
+
+    /**
+     * The user's grade that meets the condition, hidden or not.
+     *
+     * @param \stdClass $params Condition parameters
+     * @param int $courseid Course id
+     * @param int $userid User id
+     * @return \grade_grade|null
+     */
+    private function get_met_grade(\stdClass $params, int $courseid, int $userid): ?\grade_grade {
+        $itemid = (int) ($params->{self::UI_GRADEITEM} ?? 0)
+            ?: $this->first_grade_item_id((int) ($params->{self::UI_ACTIVITY} ?? 0));
+        $item = $itemid ? \grade_item::fetch(['id' => $itemid, 'courseid' => $courseid, 'itemtype' => 'mod']) : false;
+        $grade = $item ? $item->get_grade($userid, false) : false;
+        if (!$grade || $grade->finalgrade === null) {
+            return null;
+        }
+
+        return notificationsagent::evaluate_expression($params->{self::UI_OP}, $grade->finalgrade, $params->{self::UI_GRADE})
+            ? $grade : null;
     }
 
     /**
@@ -569,5 +603,35 @@ class itemgraded extends notificationconditionplugin {
             }
         }
         return 0;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_FACT;
+    }
+
+    /**
+     * When the student got the grade, or will see it
+     *
+     * The gradebook keeps when it was given: the grades of a blind-marked assignment are given long before it has them.
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $grade = $this->get_met_grade(
+            json_decode($context->get_params()),
+            (int) $context->get_courseid(),
+            (int) $context->get_userid()
+        );
+
+        return $grade
+            ? max((int) ($grade->timemodified ?? 0), (int) $grade->get_hidden(), $this->get_recorded($context, true))
+            : null;
     }
 }

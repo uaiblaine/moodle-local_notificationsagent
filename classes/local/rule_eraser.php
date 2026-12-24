@@ -97,7 +97,6 @@ final class rule_eraser {
         $erased = array_values(array_diff($ruleids, array_map('intval', $stillassigned)));
         self::erase_rules($erased);
 
-        \cache::make('local_notificationsagent', 'launched')->delete_many($ruleids);
         notificationsagent::invalidate_conditions_cache();
 
         return $erased;
@@ -164,7 +163,6 @@ final class rule_eraser {
         $DB->delete_records_select('notificationsagent_context', "ruleid {$rulesql}", $ruleparams);
         $DB->delete_records_select('notificationsagent_rule', "id {$rulesql}", $ruleparams);
 
-        \cache::make('local_notificationsagent', 'launched')->delete_many($ruleids);
         notificationsagent::invalidate_conditions_cache();
     }
 
@@ -172,7 +170,7 @@ final class rule_eraser {
      * Delete the rows a deleted user leaves in the plugin's and its subplugins' tables.
      *
      * Rules the user created stay: a course's rules are the course's, and the privacy API erases them
-     * when the person asks.
+     * when the person asks. An action that wrote to the user is left with nobody to write to.
      *
      * @param int $userid User id
      * @return void
@@ -180,21 +178,17 @@ final class rule_eraser {
     public static function delete_user_rows(int $userid): void {
         global $DB;
 
-        $ruleids = $DB->get_fieldset_select('notificationsagent_launched', 'DISTINCT ruleid', 'userid = ?', [$userid]);
         foreach (self::COURSE_ROWS as $table) {
             $DB->delete_records($table, ['userid' => $userid]);
         }
         $DB->delete_records('notificationsagent_cache', ['userid' => $userid]);
+        recipient::forget([$userid], recipient::rules_addressing($userid));
 
         $dbman = $DB->get_manager();
         foreach (self::SUBPLUGIN_USER_ROWS as $table) {
             if ($dbman->table_exists($table)) {
                 $DB->delete_records($table, ['userid' => $userid]);
             }
-        }
-
-        if ($ruleids) {
-            \cache::make('local_notificationsagent', 'launched')->delete_many(array_map('intval', $ruleids));
         }
     }
 

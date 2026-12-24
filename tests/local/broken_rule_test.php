@@ -25,13 +25,16 @@
 namespace local_notificationsagent\local;
 
 use local_notificationsagent\rule;
+use local_notificationsagent\task\notify_broken_rule_task;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests of {@see broken_rule::rules_applying_to_course()}.
  */
 #[CoversClass(broken_rule::class)]
+#[CoversClass(notify_broken_rule_task::class)]
 #[Group('notificationsagent')]
 final class broken_rule_test extends \advanced_testcase {
     /**
@@ -91,5 +94,79 @@ final class broken_rule_test extends \advanced_testcase {
         $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $paused]);
         $applying = broken_rule::rules_applying_to_course((int) $course->id);
         $this->assertEqualsCanonicalizing([$own, $paused, $byparent], array_keys($applying));
+    }
+
+    /**
+     * Rules that name a group, by a condition and by an action.
+     *
+     * @return array
+     */
+    public static function group_rule_provider(): array {
+        return [
+            'A condition on the group' => ['condition', 'usergroupadd'],
+            'An action on the group' => ['action', 'addusergroup'],
+        ];
+    }
+
+    /**
+     * Deleting a course tells nobody that its rules are broken, and leaves a rule of another course running; deleting
+     * the group alone pauses the rule and tells its owner, an hour later, once.
+     *
+     * @param string $type Where the group is named: 'condition' or 'action'
+     * @param string $name The subplugin that names it
+     */
+    #[DataProvider('group_rule_provider')]
+    public function test_a_deleted_course_breaks_no_rule(string $type, string $name): void {
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/group/lib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $clock = $this->mock_clock_with_frozen(time());
+        $generator = $this->getDataGenerator();
+        $build = function () use ($DB, $generator, $type, $name): array {
+            $course = $generator->create_course();
+            $group = $generator->create_group(['courseid' => $course->id]);
+            $rules = [$this->create_rule((int) $course->id), $this->create_rule((int) $course->id)];
+            $DB->insert_record('notificationsagent_context', [
+                'ruleid' => $rules[1],
+                'contextid' => CONTEXT_COURSE,
+                'objectid' => $generator->create_course()->id,
+            ]);
+            foreach ($rules as $ruleid) {
+                $DB->insert_record('notificationsagent_' . $type, (object) [
+                    'ruleid' => $ruleid,
+                    'type' => $type,
+                    'pluginname' => $name,
+                    'parameters' => json_encode(['cmid' => $group->id]),
+                    'cmid' => $group->id,
+                ]);
+            }
+
+            return [$course, $group, ...$rules];
+        };
+        $sink = $this->redirectMessages();
+        $status = static fn(int $ruleid) => $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]);
+
+        [$course, , $own, $shared] = $build();
+        delete_course($course, false);
+        $this->assertFalse($status($own));
+        $this->assertEquals(rule::RESUME_RULE, $status($shared));
+        $this->assertSame([], \core\task\manager::get_adhoc_tasks(notify_broken_rule_task::class));
+
+        // Control: the group alone.
+        [$course, $group, $own, $shared] = $build();
+        groups_delete_group($group->id);
+        $this->assertEquals(rule::PAUSE_RULE, $status($own));
+        $this->assertEquals(rule::PAUSE_RULE, $status($shared));
+        $tasks = array_values(\core\task\manager::get_adhoc_tasks(notify_broken_rule_task::class));
+        $this->assertCount(2, $tasks);
+        $this->assertEquals($clock->time() + HOURSECS, $tasks[0]->get_next_run_time());
+        // The owner of one of them has already mended it.
+        $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $shared]);
+        foreach ($tasks as $task) {
+            $task->execute();
+        }
+        $this->assertCount(1, $sink->get_messages());
     }
 }

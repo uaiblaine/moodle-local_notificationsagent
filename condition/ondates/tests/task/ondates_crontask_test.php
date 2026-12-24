@@ -66,7 +66,7 @@ final class ondates_crontask_test extends \advanced_testcase {
     /**
      * Date end for the course
      */
-    public const COURSE_DATEEND = 1706605200; // 30/01/2024 10:00:00,
+    public const COURSE_DATEEND = 1719738000; // 30/06/2024 10:00:00,
     /**
      * Activity date start
      */

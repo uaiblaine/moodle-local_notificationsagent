@@ -47,6 +47,17 @@ use local_notificationsagent\form\editrule_form;
  *
  */
 abstract class notificationconditionplugin extends notificationplugin {
+    /** @var string It has nothing to tell, and only chooses when: the days of the calendar, a number of times */
+    public const TELLS_NOTHING = 'nothing';
+    /** @var string A date of the course */
+    public const TELLS_DATE = 'date';
+    /** @var string Something added to the course; only the event knows, so its row is kept and nothing estimates it again */
+    public const TELLS_CONTENT = 'content';
+    /** @var string Something a student does, or leaves undone since they last did it */
+    public const TELLS_ACT = 'act';
+    /** @var string Something others do about a student: a grade, a group, an activity made available */
+    public const TELLS_FACT = 'fact';
+
     /**
      * Indicates if the plugin is complementary.
      *
@@ -172,6 +183,86 @@ abstract class notificationconditionplugin extends notificationplugin {
     abstract public function estimate_next_time(evaluationcontext $context);
 
     /**
+     * What a condition has to tell, which says who may bring a rule with it to go out ({@see engine\gate}).
+     *
+     * @return string One of self::TELLS_*
+     */
+    public function tells(): string {
+        return self::TELLS_NOTHING;
+    }
+
+    /**
+     * When what the condition tells became true for the evaluated user, or will.
+     *
+     * {@see self::estimate_next_time()} answers "now" once it passed; this says when that was.
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null Null for something that has not come about; 0 for something nobody recorded the time of
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        return 0;
+    }
+
+    /**
+     * Whether nothing but its task sees the element change: no event tells it, and it cannot name the day.
+     *
+     * @return bool
+     */
+    public function is_seen_by_task_only(): bool {
+        return false;
+    }
+
+    /**
+     * When the latest event the condition recorded in the course happened.
+     *
+     * It is the course's, whoever it was recorded for: a rule of the whole course, or each student of one that is not. Some
+     * events are one student's only.
+     *
+     * @param evaluationcontext $context The evaluation context
+     * @param bool $ofuser Only what was recorded for the evaluated user
+     *
+     * @return int 0 for none
+     */
+    protected function get_recorded(evaluationcontext $context, bool $ofuser = false): int {
+        global $DB;
+
+        return (int) $DB->get_field(
+            'notificationsagent_cache',
+            'MAX(startdate)',
+            ['conditionid' => $this->get_id(), 'courseid' => $context->get_courseid()]
+                + ($ofuser ? ['userid' => $context->get_userid()] : [])
+        );
+    }
+
+    /**
+     * Whether something that happened at a moment came after the rule last went out for the evaluated user.
+     *
+     * For a condition whose fact is an event and leaves nothing to read again: what the rule has told once is not
+     * news when it repeats. For the course as a whole there has to be somebody to tell, too: an edit may have made the rule the
+     * course's after it told each student.
+     *
+     * @param int $happened When it happened
+     * @param evaluationcontext $context The evaluation context
+     *
+     * @return bool
+     */
+    protected static function is_untold($happened, evaluationcontext $context): bool {
+        $rule = $context->get_rule();
+        if (!$rule) {
+            return true;
+        }
+        $courseid = (int) $context->get_courseid();
+        $userid = (int) $context->get_userid();
+        [$times, $last] = $rule->get_history($courseid, $userid);
+        if ($times && $last >= $happened) {
+            return false;
+        }
+
+        return $userid !== notificationsagent::GENERIC_USERID || !$rule->has_told_everybody($courseid, (int) $happened);
+    }
+
+    /**
      * Save data and set notifications for students.
      *
      * @param string $action
@@ -183,6 +274,8 @@ abstract class notificationconditionplugin extends notificationplugin {
      * @return void
      */
     public function save($action, $data, $complementary, &$arraytimer, $students = []) {
+        global $DB;
+
         $courseid = $data->courseid;
 
         $dataplugin = new \stdClass();
@@ -202,15 +295,24 @@ abstract class notificationconditionplugin extends notificationplugin {
                 return;
             }
 
-            // Delete cache for this condition.
-            notificationsagent::set_timer_cache(
-                ["(courseid = :courseid AND conditionid = :conditionid)"],
-                [],
-                [
-                    'courseid'    => $courseid,
-                    'conditionid' => $dataplugin->id,
-                ]
-            );
+            // Delete cache for this condition, but for the events it recorded: nothing would bring them back.
+            $recorded = null;
+            if ($this->tells() === self::TELLS_CONTENT) {
+                $recorded = $DB->get_field(
+                    'notificationsagent_cache',
+                    'MAX(startdate)',
+                    ['courseid' => $courseid, 'conditionid' => $dataplugin->id]
+                );
+            } else {
+                notificationsagent::set_timer_cache(
+                    ["(courseid = :courseid AND conditionid = :conditionid)"],
+                    [],
+                    [
+                        'courseid'    => $courseid,
+                        'conditionid' => $dataplugin->id,
+                    ]
+                );
+            }
 
             if (!notificationsagent::is_course_visible_for_rules($courseid)) {
                 return;
@@ -262,9 +364,9 @@ abstract class notificationconditionplugin extends notificationplugin {
                     $arraytimer[$student->id]['conditionid'] = $dataplugin->id;
                 }
             } else {
-                $cache = $this->estimate_next_time($contextevaluation);
+                $cache = $recorded ?: $this->estimate_next_time($contextevaluation);
                 $studentid = notificationsagent::GENERIC_USERID;
-                if (!empty($cache)) {
+                if (!empty($cache) && !$recorded) {
                     $insertdata[] = [
                             'userid' => $studentid,
                             'courseid' => $courseid,

@@ -213,7 +213,23 @@ final class observer_lifecycle_test extends \advanced_testcase {
             ]);
         }
 
+        $named = [];
+        foreach ([$leaving->id, $staying->id] as $userid) {
+            $message = json_encode(['title' => 'T', 'message' => ['text' => 'M'], 'user' => $userid]);
+            $named[$userid] = $this->create_rule($course->id, $teacher->id, 'To one', [], ['usermessageagent' => $message]);
+        }
+
         delete_user($leaving);
+
+        // The rule that wrote to the user has nobody to write to, and waits for its owner.
+        $recipient = static fn(int $ruleid): int => (int) json_decode(
+            $DB->get_field('notificationsagent_action', 'parameters', ['ruleid' => $ruleid])
+        )->user;
+        $this->assertSame(0, $recipient($named[$leaving->id]));
+        $this->assertSame((int) $staying->id, $recipient($named[$staying->id]));
+        foreach ([$leaving->id => rule::PAUSE_RULE, $staying->id => rule::RESUME_RULE] as $userid => $status) {
+            $this->assertEquals($status, $DB->get_field('notificationsagent_rule', 'status', ['id' => $named[$userid]]));
+        }
 
         foreach (['report', 'launched', 'triggers', 'cache', 'crseview'] as $table) {
             $this->assertFalse($DB->record_exists('notificationsagent_' . $table, ['userid' => $leaving->id]), $table);

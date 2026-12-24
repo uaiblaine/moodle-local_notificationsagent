@@ -459,4 +459,45 @@ final class ondates_test extends \advanced_testcase {
         $logger = new mock_base_logger(0);
         $this->assertFalse(self::$subplugin->update_after_restore('restoreid', self::$coursecontext->id, $logger));
     }
+
+    /**
+     * People whose own time zone is east and west of the server's.
+     *
+     * @return array
+     */
+    public static function zone_provider(): array {
+        return [
+            'East of the server' => ['Europe/Madrid'],
+            'West of the server' => ['America/Sao_Paulo'],
+            'Far west of the server' => ['Pacific/Honolulu'],
+        ];
+    }
+
+    /**
+     * The days chosen are the days stored, shown and kept by the next save, whatever the zone of who saves.
+     *
+     * @param string $zone The user's time zone
+     */
+    #[DataProvider('zone_provider')]
+    public function test_the_days_do_not_move_with_the_users_zone(string $zone): void {
+        $this->setTimezone('UTC');
+        $this->setUser(self::getDataGenerator()->create_user(['timezone' => $zone]));
+        self::$subplugin->set_id(1);
+        $chosen = [
+            '1_ondates_' . ondates::STARTDATE => ['day' => 10, 'month' => 1, 'year' => 2024],
+            '1_ondates_' . ondates::ENDDATE => ['day' => 12, 'month' => 1, 'year' => 2024],
+        ];
+        $expected = json_encode([
+            ondates::STARTDATE => gmmktime(0, 0, 0, 1, 10, 2024),
+            ondates::ENDDATE => gmmktime(23, 59, 59, 1, 12, 2024),
+        ]);
+
+        $this->assertSame($expected, self::$subplugin->convert_parameters($chosen));
+        $this->assertSame($expected, self::$subplugin->convert_parameters(self::$subplugin->load_dataform()));
+
+        $content = [];
+        self::$subplugin->process_markups($content, self::$coursetest->id);
+        $this->assertStringContainsString('10 January 2024', $content[0]);
+        $this->assertStringContainsString('12 January 2024', $content[0]);
+    }
 }

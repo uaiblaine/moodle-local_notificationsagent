@@ -141,20 +141,23 @@ final class activitylastsend_test extends \advanced_testcase {
      */
     #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $param, $expected): void {
-        global $DB;
-        self::$context->set_params($param);
+        $params = json_decode($param, true) + ['cmid' => self::$cmtestls->cmid];
+        self::$context->set_params(json_encode($params));
         self::$context->set_timeaccess($timeaccess);
         self::$subplugin->set_id(self::CONDITIONID);
+        $this->assertFalse(self::$subplugin->evaluate(self::$context), 'nothing submitted');
 
-        $params = json_decode(self::$context->get_params(), true);
-        $objdb = new \stdClass();
-        $objdb->userid = self::$user->id;
-        $objdb->courseid = self::$coursetest->id;
-        $objdb->startdate = self::COURSE_DATESTART + $params['time'];
-        $objdb->pluginname = self::$subtype;
-        $objdb->conditionid = self::CONDITIONID;
-        // Insert.
-        $DB->insert_record('notificationsagent_cache', $objdb);
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_module::instance(self::$cmtestls->cmid)->id,
+            'component' => 'mod_assign',
+            'filearea' => 'content',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'user-test-file.txt',
+            'userid' => self::$user->id,
+            'timecreated' => self::COURSE_DATESTART,
+            'timemodified' => self::COURSE_DATESTART,
+        ], 'User upload');
 
         // Test evaluate.
         $result = self::$subplugin->evaluate(self::$context);

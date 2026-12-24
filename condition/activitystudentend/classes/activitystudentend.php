@@ -79,31 +79,20 @@ class activitystudentend extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
         $timeaccess = $context->get_timeaccess();
         $params = json_decode($context->get_params());
         $meetcondition = false;
 
         // Timestart es el tiempo de primer acceso más time.
-        $lastaccess = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
+        // Check own plugin table.
+        $lastaccess = self::get_cmlastaccess($userid, $courseid, $params->{self::UI_ACTIVITY});
 
         if (empty($lastaccess)) {
-            // Check own plugin table.
-            $lastaccess = self::get_cmlastaccess($userid, $courseid, $params->{self::UI_ACTIVITY});
-
-            if (empty($lastaccess)) {
-                return $meetcondition;
-            }
-            $lastaccess += $params->{self::UI_TIME};
+            return $meetcondition;
         }
+        $lastaccess += $params->{self::UI_TIME};
 
         ($timeaccess >= $lastaccess) ? $meetcondition = true : $meetcondition = false;
         return $meetcondition;
@@ -328,6 +317,7 @@ class activitystudentend extends notificationconditionplugin {
                  AND mlsl.userid = :userid
                 JOIN {modules} mm ON mcm.module = mm.id
                WHERE mlsl.eventname = {$eventname}
+                 AND mlsl.realuserid IS NULL
             ORDER BY mlsl.timecreated";
 
         $records = $DB->get_records_sql(
@@ -355,5 +345,28 @@ class activitystudentend extends notificationconditionplugin {
         self::set_activity_access($userid, $courseid, $cmid, $lastaccess);
 
         return $lastaccess;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * That long after the student opened the activity
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $access = self::get_cmlastaccess($context->get_userid(), $context->get_courseid(), $params->{self::UI_ACTIVITY});
+
+        return $access ? $access + $params->{self::UI_TIME} : null;
     }
 }

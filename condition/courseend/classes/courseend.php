@@ -81,7 +81,7 @@ class courseend extends notificationconditionplugin {
 
         $timeaccess = $context->get_timeaccess();
 
-        if ($course = helper::get_cache_course($courseid)) {
+        if ($course = helper::get_course_dates($courseid)) {
             $timeend = $course->enddate - $params->{self::UI_TIME};
             $meetcondition = ($timeaccess >= $timeend) && ($timeaccess <= $course->enddate);
         }
@@ -99,7 +99,7 @@ class courseend extends notificationconditionplugin {
         $time = $params->{self::UI_TIME};
         $timeaccess = $context->get_timeaccess();
         $courseid = $context->get_courseid();
-        if ($course = helper::get_cache_course($courseid)) {
+        if ($course = helper::get_course_dates($courseid)) {
             $courseend = $course->enddate;
             // Condition.
             if (!$context->is_complementary()) {
@@ -146,7 +146,7 @@ class courseend extends notificationconditionplugin {
      * @return bool
      */
     public function validation($courseid, &$array = null, $onlyverifysiteid = false) {
-        if ($validation = parent::validation($courseid, $array) == 'break') {
+        if (($validation = parent::validation($courseid, $array)) === 'break') {
             return true;
         }
 
@@ -221,6 +221,20 @@ class courseend extends notificationconditionplugin {
     }
 
     /**
+     * The moment the condition becomes true.
+     *
+     * @param evaluationcontext $context Context with the course and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $timeend = helper::get_course_dates($context->get_courseid())->enddate;
+
+        return $timeend ? $timeend - $params->{self::UI_TIME} : null;
+    }
+
+    /**
      * Whether a subluplugin is generic
      *
      * @return bool
@@ -253,5 +267,14 @@ class courseend extends notificationconditionplugin {
      */
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         return false;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_DATE;
     }
 }
