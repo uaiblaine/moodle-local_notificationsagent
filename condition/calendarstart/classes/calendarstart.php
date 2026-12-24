@@ -429,4 +429,13 @@ class calendarstart extends notificationconditionplugin {
             notificationsagent::invalidate_conditions_cache();
         }
     }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_DATE;
+    }
 }

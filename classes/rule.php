@@ -202,6 +202,8 @@ class rule {
     public const MAXIMUM_EXECUTION = 99999999999;
     /** @var int Minimum days of rule execution */
     public const MINIMUM_RUNTIME = 1;
+    /** @var int Whose count remembers when the rule was last saved in a course: nobody's */
+    public const SAVED_USERID = 0;
 
     /**
      * Constructs a Rule object and initializes its properties from a record in the database.
@@ -238,12 +240,13 @@ class rule {
             $this->set_status($rule->status);
             $this->set_createdby($rule->createdby);
             $this->set_createdat($rule->createdat);
-            $this->set_shared($rule->shared);
-            $this->set_defaultrule($rule->defaultrule);
             $this->set_template($this->ruleaction == self::RULE_CLONE ? $type : $rule->template);
-            ;
-            // Required is what a manager made of the source: the copy is its writer's to change.
-            $this->set_forced($this->ruleaction == self::RULE_CLONE ? self::NONFORCED_RULE : $rule->forced);
+            if ($this->ruleaction != self::RULE_CLONE) {
+                // Offered, approved and required are what somebody made of the source: the copy is its writer's.
+                $this->set_shared($rule->shared);
+                $this->set_defaultrule($rule->defaultrule);
+                $this->set_forced($rule->forced);
+            }
             $this->set_timesfired($rule->timesfired);
             $this->set_runtime($rule->runtime);
             $this->set_deleted((int) $rule->deleted);
@@ -880,8 +883,7 @@ class rule {
      * For a save that changes what the rule asks: any other leaves the dates as good as they were, and thousands of triggers
      * due at one moment hold the queue for hours.
      *
-     * A save schedules nobody new outside its own course: a trigger is one user's, and says nothing about the others of the
-     * course. A row with its ruleoff marks an interval, or a rule that ended or stopped for the user, and is left.
+     * A save schedules nobody new outside its own course. A row with its ruleoff marks an interval, and is left.
      *
      * @return void
      */
@@ -896,50 +898,6 @@ class rule {
             'ruleid = :ruleid AND ruleoff IS NULL AND startdate > :now',
             ['ruleid' => $this->get_id(), 'now' => $now]
         );
-    }
-
-    /**
-     * Leave each course with one trigger, its own, in place of those that wait for its students: the latest, with its interval.
-     *
-     * For an edit that makes the rule one of the whole course. It was evaluated student by student for an exception, a
-     * restriction or a number, and its dates had brought the class; the engine would take each student for one who came late
-     * ({@see notificationsagent::owes_late_run()}). In a course that is over, whoever waits came by themselves: their trigger
-     * must not bring the class.
-     *
-     * @return void
-     */
-    private function hand_triggers_to_courses(): void {
-        global $DB;
-
-        $rule = ['ruleid' => $this->get_id()];
-        $waiting = 'ruleid = :ruleid AND userid > 0 AND startdate IS NOT NULL';
-        foreach ($DB->get_fieldset_select('notificationsagent_triggers', 'DISTINCT courseid', $waiting, $rule) as $courseid) {
-            $context = context_course::instance($courseid, IGNORE_MISSING);
-            if (
-                !$context
-                || !has_capability('local/notificationsagent:managecourserule', $context, $this->get_createdby())
-                || notificationsagent::is_course_over((int) $courseid)
-            ) {
-                continue;
-            }
-            $course = $rule + ['courseid' => $courseid];
-            $rows = $DB->get_records_select(
-                'notificationsagent_triggers',
-                $waiting . ' AND courseid = :courseid',
-                $course,
-                'startdate DESC, id DESC',
-                '*',
-                0,
-                1
-            );
-            $latest = reset($rows);
-            $DB->delete_records_select(
-                'notificationsagent_triggers',
-                'ruleid = :ruleid AND courseid = :courseid AND id <> :id AND (startdate IS NOT NULL OR userid = :generic)',
-                $course + ['id' => $latest->id, 'generic' => notificationsagent::GENERIC_USERID]
-            );
-            $DB->set_field('notificationsagent_triggers', 'userid', notificationsagent::GENERIC_USERID, ['id' => $latest->id]);
-        }
     }
 
     /**
@@ -991,7 +949,7 @@ class rule {
         if ($keepevents) {
             $kept = array_filter(
                 [...$this->get_conditions(), ...$this->get_exceptions()],
-                fn($element) => $element->is_known_by_event_only()
+                fn($element) => $element->tells() === notificationconditionplugin::TELLS_CONTENT
             );
             [$keptsql, $keptparams] = $DB->get_in_or_equal(
                 array_map(fn($element) => $element->get_id(), $kept),
@@ -1083,7 +1041,6 @@ class rule {
             $context->set_params($subplugin->get_parameters());
             $context->set_timeaccess(notificationsagent::now());
             $context->set_complementary($complementary);
-            $context->set_catchup($catchup);
 
             notificationsagent::generate_cache_triggers($subplugin, $context, true);
         }
@@ -1416,8 +1373,8 @@ class rule {
      *
      * The trigger that brought the rule here may be another condition's, or the row that marks the interval between
      * two firings: left behind, either would hold the rule for this user for good. An element that names no next
-     * date is waited for by its observer. The restriction, and an exception only a task sees end, have none, and the
-     * tasks announce no old date, so they are asked again a day later. A student who came after a rule of dates went
+     * date is waited for by its observer. The restriction, and an exception only a task sees end, have none, so they are
+     * asked again a day later, for as long as it is news ({@see engine\gate}). A student who came after a rule of dates went
      * out is not asked again: once they meet the restriction, the next firing reaches them with everybody.
      *
      * @param notificationconditionplugin $element The condition that is false or the exception that is true
@@ -1496,7 +1453,7 @@ class rule {
      */
     public function is_about_each_student(): bool {
         foreach ($this->get_conditions() as $condition) {
-            if (!$condition->is_generic() && !$condition->is_woken_by_nothing()) {
+            if (in_array($condition->tells(), [notificationconditionplugin::TELLS_ACT, notificationconditionplugin::TELLS_FACT])) {
                 return true;
             }
         }
@@ -1898,6 +1855,9 @@ class rule {
             $this->update($data);
         }
 
+        if ($data->courseid != SITEID) {
+            $this->record_save((int) $data->courseid);
+        }
         $this->save_form_conditions_exceptions($data);
         $this->save_form_actions($data);
         $transaction->allow_commit();
@@ -1916,8 +1876,6 @@ class rule {
         $courseid = $data->courseid;
         $context = context_course::instance($courseid);
         self::reset_isgeneric_cache($this->get_id());
-        // As it was loaded: the elements are saved one by one below.
-        $waitsforclass = !$this->is_broadcast() && !$this->is_about_each_student();
 
         // If $USER has student role, only generate triggers for the user.
         if (
@@ -1969,10 +1927,6 @@ class rule {
 
         // Before the course's own triggers are written with their new dates.
         if ($changed) {
-            $saved = $waitsforclass ? self::create_instance($this->get_id()) : null;
-            if ($saved?->is_broadcast()) {
-                $saved->hand_triggers_to_courses();
-            }
             $this->wake_triggers();
         }
 
@@ -2219,6 +2173,7 @@ class rule {
 
         $this->set_name($data->title);
 
+        $before = (int) $this->get_timesfired();
         if (!empty($data->timesfired)) {
             $this->set_timesfired($data->timesfired);
         } else {
@@ -2237,6 +2192,17 @@ class rule {
         }
 
         $DB->update_record('notificationsagent_rule', $record);
+
+        if ((int) $this->get_timesfired() > $before) {
+            // Whom the rule had finished with stays finished, but in the course it is saved in.
+            $DB->set_field_select(
+                'notificationsagent_launched',
+                'timesfired',
+                $this->get_timesfired(),
+                'ruleid = :ruleid AND courseid <> :courseid AND timesfired >= :before',
+                ['ruleid' => $this->get_id(), 'courseid' => $data->courseid, 'before' => $before]
+            );
+        }
     }
 
     /**
@@ -2722,102 +2688,120 @@ class rule {
     }
 
     /**
-     * Returns the number of times the rule has been executed in a given context
+     * How often the rule has gone out for a user, or for the course as a whole, and when it last did.
      *
-     * @param evaluationcontext $context The context in which the rule is being evaluated.
+     * One that goes out for the whole course counts for everybody it reaches too ({@see self::set_launched()}), so an edit
+     * that has it evaluated student by student, or the reverse, starts nobody's count or interval again.
      *
-     * @return object|null $launched Launched object, or null if not found.
+     * @param int $courseid Course id
+     * @param int $userid User id, or everybody at once
+     * @return int[] How often, and when
      */
-    public function get_launched($context) {
+    public function get_history(int $courseid, int $userid): array {
         global $DB;
 
-        return $DB->get_record('notificationsagent_launched', [
+        $launched = $DB->get_record('notificationsagent_launched', [
             'ruleid' => $this->get_id(),
-            'courseid' => $context->get_courseid(),
-            'userid' => $context->get_userid(),
-        ]) ?: null;
+            'courseid' => $courseid,
+            'userid' => $userid,
+        ], 'timesfired, timemodified');
+
+        return $launched ? [(int) $launched->timesfired, (int) $launched->timemodified] : [0, 0];
     }
 
     /**
-     * How many times the rule fired for the evaluated user, or for the course as a whole.
+     * Whether a rule for the whole course went out there more often than it wrote to a student.
      *
-     * An edit may turn a rule of the whole course into one about each student: what it had fired for the course counts for
-     * the students it wrote to, or for all of them when none of its actions is for a student.
+     * With no count of the course's, an edit or an upgrade made it one: it went out if anybody was written to.
      *
-     * @param evaluationcontext $context The context
-     * @return int
+     * @param int $courseid Course id
+     * @param int $userid The student
+     * @return bool
      */
-    public function count_firings(evaluationcontext $context): int {
+    public function owes(int $courseid, int $userid): bool {
         global $DB;
 
-        $userid = (int) $context->get_userid();
-        $own = (int) ($this->get_launched($context)->timesfired ?? 0);
-        if ($userid <= 0 || $this->is_broadcast()) {
-            return $own;
-        }
-        $course = (int) $DB->get_field('notificationsagent_launched', 'timesfired', [
-            'ruleid' => $this->get_id(),
-            'courseid' => $context->get_courseid(),
-            'userid' => notificationsagent::GENERIC_USERID,
-        ]);
-        if ($course > $own && $this->has_action_for($userid)) {
-            $course = min($course, self::get_times_sent((int) $this->get_id(), (int) $context->get_courseid(), $userid));
+        [$times] = $this->get_history($courseid, $userid);
+        [$wentout] = $this->get_history($courseid, notificationsagent::GENERIC_USERID);
+        if ($wentout || $times) {
+            return $times < $wentout;
         }
 
-        return max($own, $course);
+        return $DB->record_exists_select(
+            'notificationsagent_launched',
+            'ruleid = ? AND courseid = ? AND timesfired > 0',
+            [$this->get_id(), $courseid]
+        );
     }
 
     /**
-     * When the rule last fired for the evaluated user, or for the course as a whole.
+     * When the rule was last saved in the editor of a course.
      *
-     * As in {@see self::count_firings()}, an edit does not start the interval again: a rule about each student remembers
-     * when it fired for the course, and one for the course when it fired for students more often than for the course. A
-     * student who came after a rule of the whole course went out has an interval of their own, and never such a count.
-     *
-     * @param evaluationcontext $context The context
+     * @param int $courseid Course id
      * @return int 0 for never
      */
-    public function get_last_fired(evaluationcontext $context): int {
-        global $DB;
-
-        $userid = (int) $context->get_userid();
-        $launched = $this->get_launched($context);
-        $own = (int) ($launched->timemodified ?? 0);
-        if ($userid > 0 && $this->is_broadcast()) {
-            return $own;
-        }
-
-        $select = 'ruleid = :ruleid AND courseid = :courseid AND ';
-        $params = ['ruleid' => $this->get_id(), 'courseid' => $context->get_courseid()];
-        if ($userid > 0) {
-            $select .= 'userid = :generic';
-            $params['generic'] = notificationsagent::GENERIC_USERID;
-        } else {
-            $select .= 'timesfired > :timesfired';
-            $params['timesfired'] = (int) ($launched->timesfired ?? 0);
-        }
-
-        return max($own, (int) $DB->get_field_select('notificationsagent_launched', 'MAX(timemodified)', $select, $params));
+    public function get_time_saved(int $courseid): int {
+        return $this->get_history($courseid, self::SAVED_USERID)[1];
     }
 
     /**
-     * Whether the interval since the rule last fired for the evaluated user goes on; their trigger then waits for its end.
+     * Remember that the rule was saved in a course: what it has to tell is due there again, however old.
+     *
+     * Whom an edit elsewhere had left finished ({@see self::update()}) gets the turns they have not had.
+     *
+     * @param int $courseid Course id
+     * @return void
+     */
+    private function record_save(int $courseid): void {
+        global $DB;
+
+        $course = ['ruleid' => $this->get_id(), 'courseid' => $courseid];
+        $DB->delete_records('notificationsagent_launched', $course + ['userid' => self::SAVED_USERID]);
+        $DB->insert_record('notificationsagent_launched', (object) ($course + [
+            'userid' => self::SAVED_USERID,
+            'timesfired' => 0,
+            'timecreated' => notificationsagent::now(),
+            'timemodified' => notificationsagent::now(),
+        ]));
+
+        // The busiest action counts the firings.
+        $sent = array_map('intval', $DB->get_records_sql_menu(
+            'SELECT a.userid, MAX(a.times)
+               FROM (SELECT userid, actionid, COUNT(1) AS times
+                       FROM {notificationsagent_report}
+                      WHERE ruleid = :ruleid AND courseid = :courseid
+                   GROUP BY userid, actionid) a
+           GROUP BY a.userid',
+            $course
+        ));
+        if (!$sent) {
+            return;
+        }
+        $sent[notificationsagent::GENERIC_USERID] = max($sent);
+        foreach ($DB->get_records('notificationsagent_launched', $course, '', 'id, userid, timesfired') as $launched) {
+            if ($launched->timesfired > ($sent[$launched->userid] ?? PHP_INT_MAX)) {
+                $DB->set_field('notificationsagent_launched', 'timesfired', $sent[$launched->userid], ['id' => $launched->id]);
+            }
+        }
+    }
+
+    /**
+     * Whether the interval since the rule last went out for the evaluated user goes on; their trigger then waits for its end.
      *
      * A save drops the row that marks the interval, and the trigger may be the whole course's: the firings remember it.
-     * The interval is met within the trigger task's own hour.
      *
      * @param evaluationcontext $context The context
      * @return bool
      */
     public function waits_for_interval(evaluationcontext $context): bool {
-        $lastfired = $this->get_last_fired($context);
-        $resumes = $lastfired + (int) $this->get_runtime();
-        if (!$lastfired || $resumes - HOURSECS < notificationsagent::now()) {
+        [$times, $last] = $this->get_history((int) $context->get_courseid(), (int) $context->get_userid());
+        $resumes = $last + (int) $this->get_runtime();
+        if (!$times || $resumes <= notificationsagent::now()) {
             return false;
         }
         $this->replace_trigger($context, [
             'startdate' => $resumes,
-            'ruleoff' => $lastfired,
+            'ruleoff' => $last,
             'conditionid' => $context->get_triggercondition(),
         ]);
 
@@ -2825,92 +2809,89 @@ class rule {
     }
 
     /**
-     * The students a rule of the whole course has already written to as often as it fires.
-     *
-     * Only somebody with a count of their own can have been: they came late, or an edit made the rule the course's.
+     * Of some students, those the rule may write to now: not as often as it goes out yet, nor within its interval.
      *
      * @param int $courseid Course id
-     * @return int[]
+     * @param array $students Users keyed by id
+     * @return array Users keyed by id
      */
-    public function get_finished_students(int $courseid): array {
+    public function filter_reachable(int $courseid, array $students): array {
         global $DB;
 
-        return $DB->get_fieldset_sql(
-            'SELECT nl.userid
-               FROM {notificationsagent_launched} nl
-              WHERE nl.ruleid = :ruleid AND nl.courseid = :courseid AND nl.userid > 0
-                    AND (nl.timesfired >= :timesfired OR EXISTS (
-                        SELECT nr.actionid
-                          FROM {notificationsagent_report} nr
-                         WHERE nr.ruleid = nl.ruleid AND nr.courseid = nl.courseid AND nr.userid = nl.userid
-                      GROUP BY nr.actionid
-                        HAVING COUNT(1) >= :timessent))',
+        $held = $DB->get_fieldset_select(
+            'notificationsagent_launched',
+            'userid',
+            'ruleid = :ruleid AND courseid = :courseid AND userid > 0 AND timesfired > 0
+             AND (timesfired >= :timesfired OR timemodified > :since)',
             [
                 'ruleid' => $this->get_id(),
                 'courseid' => $courseid,
                 'timesfired' => $this->get_timesfired(),
-                'timessent' => $this->get_timesfired(),
+                'since' => notificationsagent::now() - (int) $this->get_runtime(),
             ]
         );
+
+        return array_diff_key($students, array_flip($held));
     }
 
     /**
-     * Store the number of times a rule has been executed in a specific context
+     * Have the students that a firing for the whole course left out, their own interval going on, told when it ends.
      *
-     * @param evaluationcontext $context The context in which the rule is being evaluated.
+     * They came late, or an edit made the rule the course's after it had gone out student by student.
      *
+     * @param int $courseid Course id
+     * @param array $students Users keyed by id
      * @return void
-     *
      */
-    public function set_launched($context) {
-        $launched = $this->get_launched($context);
-
-        if (is_null($launched)) {
-            $this->create_launched_record($context);
-        } else {
-            $this->update_launched_record($launched, $context);
+    public function schedule_held(int $courseid, array $students): void {
+        if (!$students || !$elements = $this->get_conditions() ?: $this->get_exceptions()) {
+            return;
+        }
+        foreach (array_keys($students) as $userid) {
+            if ($this->owes($courseid, $userid)) {
+                [, $last] = $this->get_history($courseid, $userid);
+                $owner = ['userid' => $userid, 'courseid' => $courseid, 'ruleid' => $this->get_id()];
+                notificationsagent::set_time_trigger(
+                    ['(userid = ? AND courseid = ? AND ruleid = ?)'],
+                    [$owner + [
+                        'startdate' => $last + (int) $this->get_runtime(),
+                        'ruleoff' => $last,
+                        'conditionid' => reset($elements)->get_id(),
+                    ]],
+                    array_values($owner)
+                );
+            }
         }
     }
 
     /**
-     * Create a record in the 'notificationsagent_launched' table for the given context.
+     * Count one firing for the evaluated user, or for the course as a whole and for each student it reached.
      *
      * @param evaluationcontext $context The context in which the rule is being evaluated.
+     * @param int[] $reached The students a firing for the whole course reached
      *
-     * @return object            $record  The object of the 'notificationsagent_launched' table.
+     * @return void
      */
-    private function create_launched_record($context) {
+    public function set_launched($context, array $reached = []) {
         global $DB;
 
-        $launched = new stdClass();
-        $launched->ruleid = $this->get_id();
-        $launched->courseid = $context->get_courseid();
-        $launched->userid = $context->get_userid();
-        $launched->timesfired = $context->get_usertimesfired();
-        $launched->timecreated = notificationsagent::now();
-        $launched->timemodified = notificationsagent::now();
-        $launched->id = $DB->insert_record('notificationsagent_launched', $launched);
-
-        return $launched;
-    }
-
-    /**
-     * /**
-     *  Update a record in the 'notificationsagent_launched' table for the given context.
-     *
-     * @param object $launched
-     * @param evaluationcontext $context The context in which the rule is being evaluated.
-     * @return object $record  The object of the 'notificationsagent_launched' table.
-     *
-     */
-    private function update_launched_record($launched, $context) {
-        global $DB;
-
-        $launched->timesfired = $context->get_usertimesfired();
-        $launched->timemodified = notificationsagent::now();
-        $DB->update_record('notificationsagent_launched', $launched);
-
-        return $launched;
+        $now = notificationsagent::now();
+        $course = ['ruleid' => $this->get_id(), 'courseid' => $context->get_courseid()];
+        foreach (array_chunk([(int) $context->get_userid(), ...$reached], 1000) as $userids) {
+            [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+            $select = 'ruleid = :ruleid AND courseid = :courseid AND userid ' . $usersql;
+            $counted = $DB->get_fieldset_select('notificationsagent_launched', 'userid', $select, $course + $params);
+            $DB->execute(
+                "UPDATE {notificationsagent_launched} SET timesfired = timesfired + 1, timemodified = :now WHERE {$select}",
+                ['now' => $now] + $course + $params
+            );
+            $DB->insert_records('notificationsagent_launched', array_map(fn(int $userid): array => $course + [
+                'userid' => $userid,
+                'timesfired' => self::MINIMUM_EXECUTION,
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ], array_values(array_diff($userids, $counted))));
+        }
     }
 
     /**
@@ -2944,36 +2925,6 @@ class rule {
         }
 
         return $users;
-    }
-
-    /**
-     * How many times the rule reached a user in a course.
-     *
-     * A generic rule's notification writes a report row per action for each student it reaches and a launched row for
-     * {@see notificationsagent::GENERIC_USERID} only, so the report is the record of what the student was sent; the
-     * busiest action counts the firings. The user's own launched row counts too. Both go together on every deletion
-     * path ({@see \local_notificationsagent\local\rule_eraser}, the privacy provider), so a count that drops to 0 is
-     * a history somebody erased.
-     *
-     * @param int $ruleid Rule id
-     * @param int $courseid Course id
-     * @param int $userid User id
-     * @return int
-     */
-    public static function get_times_sent(int $ruleid, int $courseid, int $userid): int {
-        global $DB;
-
-        $params = ['ruleid' => $ruleid, 'courseid' => $courseid, 'userid' => $userid];
-        $peraction = $DB->get_records_sql_menu(
-            'SELECT actionid, COUNT(1)
-               FROM {notificationsagent_report}
-              WHERE ruleid = :ruleid AND courseid = :courseid AND userid = :userid
-           GROUP BY actionid',
-            $params
-        );
-        $launched = (int) $DB->get_field('notificationsagent_launched', 'timesfired', $params);
-
-        return max($launched, 0, ...array_map('intval', array_values($peraction)));
     }
 
     /**

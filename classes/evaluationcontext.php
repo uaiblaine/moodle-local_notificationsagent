@@ -98,11 +98,6 @@ class evaluationcontext {
     private $observer = false;
 
     /**
-     * @var bool Whether the schedule is a task's or a rebuild's catching up, not a save of the rule or an event.
-     */
-    private $catchup = false;
-
-    /**
      * @var array|null The students a rule of dates is for, once asked.
      */
     private $audience = null;
@@ -288,17 +283,6 @@ class evaluationcontext {
     }
 
     /**
-     * Check if the context can be evaluated
-     *
-     * @param object $rule Rule object
-     *
-     * @return bool $isevaluate Is the context evaluable?
-     */
-    public function is_evaluate($rule) {
-        return $rule->count_firings($this) < (int) $rule->get_timesfired();
-    }
-
-    /**
      * Get trigger setted time
      *
      * @return int
@@ -332,24 +316,6 @@ class evaluationcontext {
      */
     public function set_observer(bool $observer): void {
         $this->observer = $observer;
-    }
-
-    /**
-     * Whether the schedule is a task's or a rebuild's catching up
-     *
-     * @return bool
-     */
-    public function is_catchup(): bool {
-        return $this->catchup;
-    }
-
-    /**
-     * Set whether the schedule is a task's or a rebuild's catching up
-     *
-     * @param bool $catchup
-     */
-    public function set_catchup(bool $catchup): void {
-        $this->catchup = $catchup;
     }
 
     /**

@@ -47,6 +47,17 @@ use local_notificationsagent\form\editrule_form;
  *
  */
 abstract class notificationconditionplugin extends notificationplugin {
+    /** @var string It has nothing to tell, and only chooses when: the days of the calendar, a number of times */
+    public const TELLS_NOTHING = 'nothing';
+    /** @var string A date of the course */
+    public const TELLS_DATE = 'date';
+    /** @var string Something added to the course; only the event knows, so its row is kept and nothing estimates it again */
+    public const TELLS_CONTENT = 'content';
+    /** @var string Something a student does, or leaves undone since they last did it */
+    public const TELLS_ACT = 'act';
+    /** @var string Something others do about a student: a grade, a group, an activity made available */
+    public const TELLS_FACT = 'fact';
+
     /**
      * Indicates if the plugin is complementary.
      *
@@ -172,53 +183,25 @@ abstract class notificationconditionplugin extends notificationplugin {
     abstract public function estimate_next_time(evaluationcontext $context);
 
     /**
-     * The one moment the condition becomes true, for a condition about a date; null for any other.
+     * What a condition has to tell, which says who may bring a rule with it to go out ({@see engine\gate}).
+     *
+     * @return string One of self::TELLS_*
+     */
+    public function tells(): string {
+        return self::TELLS_NOTHING;
+    }
+
+    /**
+     * When what the condition tells became true for the evaluated user, or will.
      *
      * {@see self::estimate_next_time()} answers "now" once it passed; this says when that was.
      *
-     * @param evaluationcontext $context Context with the course and the parameters set
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
      *
-     * @return int|null
+     * @return int|null Null for something that has not come about; 0 for something nobody recorded the time of
      */
     public function get_moment(evaluationcontext $context): ?int {
-        return null;
-    }
-
-    /**
-     * Whether a condition about a date stops being true at a later date of its own.
-     *
-     * @return bool
-     */
-    public function has_deadline(): bool {
-        return false;
-    }
-
-    /**
-     * Whether a condition about a date is about one of the calendar, the same in every course, and so tells nothing of
-     * whether a course is under way.
-     *
-     * @return bool
-     */
-    public function is_same_in_every_course(): bool {
-        return false;
-    }
-
-    /**
-     * Whether neither an event nor a task of its own wakes a condition about each student.
-     *
-     * @return bool
-     */
-    public function is_woken_by_nothing(): bool {
-        return false;
-    }
-
-    /**
-     * Whether only the event that writes the condition's rows knows what it is about, so nothing can estimate them again.
-     *
-     * @return bool
-     */
-    public function is_known_by_event_only(): bool {
-        return false;
+        return 0;
     }
 
     /**
@@ -231,24 +214,9 @@ abstract class notificationconditionplugin extends notificationplugin {
     }
 
     /**
-     * When what a task found for the evaluated student became news, for a condition that can tell.
+     * When the latest event the condition recorded in the course happened.
      *
-     * It brings back a rule that had stopped for the student ({@see notificationsagent::is_ruleoff()}). An exception, which
-     * holds a rule back, is not asked.
-     *
-     * @param evaluationcontext $context The evaluation context
-     *
-     * @return int|null
-     */
-    public function get_news_moment(evaluationcontext $context): ?int {
-        return null;
-    }
-
-    /**
-     * When the latest event the condition recorded for the evaluated user happened.
-     *
-     * An edit may make a rule of the whole course one about each student, or the reverse: what it holds was recorded
-     * before under the other.
+     * It is the course's, whoever it was recorded for: a rule of the whole course, or each student of one that is not.
      *
      * @param evaluationcontext $context The evaluation context
      *
@@ -257,18 +225,10 @@ abstract class notificationconditionplugin extends notificationplugin {
     protected function get_recorded(evaluationcontext $context): int {
         global $DB;
 
-        $params = ['conditionid' => $this->get_id(), 'courseid' => $context->get_courseid()];
-        $usersql = '';
-        if ((int) $context->get_userid() !== notificationsagent::GENERIC_USERID) {
-            $usersql = ' AND userid IN (:userid, :generic)';
-            $params += ['userid' => (int) $context->get_userid(), 'generic' => notificationsagent::GENERIC_USERID];
-        }
-
-        return (int) $DB->get_field_select(
+        return (int) $DB->get_field(
             'notificationsagent_cache',
             'MAX(startdate)',
-            'conditionid = :conditionid AND courseid = :courseid' . $usersql,
-            $params
+            ['conditionid' => $this->get_id(), 'courseid' => $context->get_courseid()]
         );
     }
 
@@ -284,7 +244,9 @@ abstract class notificationconditionplugin extends notificationplugin {
      * @return bool
      */
     protected static function is_untold($happened, evaluationcontext $context): bool {
-        return $happened > (int) $context->get_rule()?->get_last_fired($context);
+        $history = $context->get_rule()?->get_history((int) $context->get_courseid(), (int) $context->get_userid());
+
+        return $happened > ($history[1] ?? 0);
     }
 
     /**
@@ -322,7 +284,7 @@ abstract class notificationconditionplugin extends notificationplugin {
 
             // Delete cache for this condition, but for the events it recorded: nothing would bring them back.
             $recorded = null;
-            if ($this->is_known_by_event_only()) {
+            if ($this->tells() === self::TELLS_CONTENT) {
                 $recorded = $DB->get_field(
                     'notificationsagent_cache',
                     'MAX(startdate)',

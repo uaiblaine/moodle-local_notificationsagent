@@ -39,6 +39,7 @@ use local_notificationsagent\engine\notificationsagent_engine;
 use local_notificationsagent\helper\helper;
 use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\notificationsagent;
+use local_notificationsagent\rule;
 
 /**
  * Class to define the task to trigger notifications agent.
@@ -78,6 +79,10 @@ class notificationsagent_trigger_cron extends scheduled_task {
             }
             if (isset($contained[$trigger->ruleid . '/' . $trigger->courseid]) || isset($evaluated[$key])) {
                 $this->leave_queue($trigger);
+                continue;
+            }
+            if (!$DB->record_exists('notificationsagent_rule', ['id' => $trigger->ruleid, 'status' => rule::RESUME_RULE])) {
+                // Paused, or gone, since the batch was read.
                 continue;
             }
             $evaluated[$key] = true;

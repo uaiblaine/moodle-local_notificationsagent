@@ -39,6 +39,7 @@ use core\event\course_deleted;
 use core\event\course_module_deleted;
 use core\event\course_reset_ended;
 use core\event\course_updated;
+use core\event\role_assigned;
 use core\event\user_deleted;
 use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\local\rule_eraser;
@@ -189,6 +190,18 @@ class local_notificationsagent_observer {
     }
 
     /**
+     * Tell somebody who joins a course late what its rules had told the others.
+     *
+     * @param role_assigned $event
+     * @return void
+     */
+    public static function role_assigned(role_assigned $event) {
+        if ($event->contextlevel == CONTEXT_COURSE && notificationsagent::is_student_role((int) $event->objectid)) {
+            notificationsagent::schedule_newcomer((int) $event->courseid, (int) $event->relateduserid);
+        }
+    }
+
+    /**
      * Start the course's rules again after a reset gave it new dates or a new class.
      *
      * Core writes the dates of the course, its events and its activities with no event of their own. A reset that
@@ -221,6 +234,12 @@ class local_notificationsagent_observer {
         }
         foreach (['notificationsagent_launched', 'notificationsagent_triggers', 'notificationsagent_cache'] as $table) {
             $DB->delete_records_select($table, $select, $params);
+        }
+        // Nobody has been there yet this time. The rows stay: with none, the log of last time would tell.
+        foreach (['notificationsagent_crseview', 'notificationsagent_cmview'] as $table) {
+            if ($DB->get_manager()->table_exists($table)) {
+                $DB->set_field_select($table, 'firstaccess', 0, $select, $params);
+            }
         }
         if ($newdates) {
             schedule_rules_task::queue(0, [$courseid]);

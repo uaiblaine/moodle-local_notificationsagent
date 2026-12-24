@@ -1166,6 +1166,11 @@ final class notificationsagent_test extends \advanced_testcase {
         self::getDataGenerator()->enrol_user($studentone->id, self::$course->id, 'student');
         self::getDataGenerator()->enrol_user($studenttwo->id, self::$course->id, 'student');
 
+        // Under way, and everybody has been there.
+        $DB->set_field('course', 'enddate', time() + DAYSECS, ['id' => self::$course->id]);
+        foreach ([$studentone, $studenttwo] as $user) {
+            sessionstart::set_first_course_access($user->id, self::$course->id, time() - DAYSECS);
+        }
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
         $now = time();
         $ondatesparams = json_encode([
@@ -1229,6 +1234,11 @@ final class notificationsagent_test extends \advanced_testcase {
             'enddate' => $now + YEARSECS,
         ]);
 
+        // Under way, and everybody has been there.
+        $DB->set_field('course', 'enddate', time() + DAYSECS, ['id' => self::$course->id]);
+        foreach ([self::$user] as $user) {
+            sessionstart::set_first_course_access($user->id, self::$course->id, time() - DAYSECS);
+        }
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
         $DB->insert_record('notificationsagent_condition', (object) [
             'ruleid' => $ruleid,
@@ -1310,6 +1320,8 @@ final class notificationsagent_test extends \advanced_testcase {
         global $DB;
 
         $this->reset_isgeneric_cache();
+        // Under way, and everybody has been there.
+        $DB->set_field('course', 'enddate', time() + DAYSECS, ['id' => self::$course->id]);
         $ruleid = $this->create_rule_for_trigger_tests(self::$course->id);
         $now = time();
         $ondatesparams = json_encode([

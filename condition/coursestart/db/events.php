@@ -33,13 +33,8 @@
  */
 
 // The course_updated event refreshes triggers when the course start date changes.
-// The role_assigned event schedules the student who arrives after that date has already passed.
 defined('MOODLE_INTERNAL') || die();
 $observers[] = [
         'eventname' => '\core\event\course_updated',
         'callback' => 'notificationscondition_coursestart_observer::course_updated',
-];
-$observers[] = [
-        'eventname' => '\core\event\role_assigned',
-        'callback' => 'notificationscondition_coursestart_observer::role_assigned',
 ];

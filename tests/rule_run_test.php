@@ -192,7 +192,8 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
-     * Over three firings a late student is written to with the others, never more often than the rule fires.
+     * Over three firings a late student is written to as often as the others, never sooner than the interval: told alone on day
+     * 1, they are told again on day 6, and not with the others on day 5.
      *
      * @return void
      */
@@ -202,10 +203,16 @@ final class rule_run_test extends \advanced_testcase {
         $this->hours(self::START, 1);
         $this->clock->set_to(self::START + DAYSECS);
         $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['firstname' => 'Caio']);
+        $days = [];
         for ($day = 1; $day <= 20; $day++) {
             $this->night(self::START + $day * DAYSECS);
+            $before = $this->texts();
             $this->hours(self::START + $day * DAYSECS, 2);
+            if (in_array('Hello Caio', array_slice($this->texts(), count($before)))) {
+                $days[] = $day;
+            }
         }
+        $this->assertSame([1, 6, 11], $days);
         $counts = array_count_values($this->texts());
         $this->assertSame(3, $this->launched($ruleid, notificationsagent::GENERIC_USERID));
         $this->assertEquals(['Hello Ana' => 3, 'Hello Bia' => 3, 'Hello Caio' => 3], $counts);
@@ -253,7 +260,7 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
-     * Nobody meeting the restriction on the day delays a date rule: it goes out once somebody does, however old the date.
+     * Nobody meeting the restriction on the day delays a date rule: it goes out once somebody does, for a week.
      *
      * @return void
      */
@@ -264,6 +271,7 @@ final class rule_run_test extends \advanced_testcase {
         $group = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
         groups_add_member($group->id, $this->ana->id);
         $empty = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
+        $later = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
         $member = fn(\stdClass $group) => [
             'ac',
             json_encode(['op' => '&', 'c' => [['type' => 'group', 'id' => (int) $group->id]], 'showc' => [true]]),
@@ -279,6 +287,10 @@ final class rule_run_test extends \advanced_testcase {
             [$start, $member($empty)],
             [['messageagent', '{"title":"T","message":{"text":"First {User_FirstName}"}}']]
         );
+        $never = $this->make_rule(
+            [$start, $member($later)],
+            [['messageagent', '{"title":"T","message":{"text":"Too late {User_FirstName}"}}']]
+        );
 
         $sent = [];
         $told = 0;
@@ -286,9 +298,11 @@ final class rule_run_test extends \advanced_testcase {
             $this->clock->set_to(self::START + $day * DAYSECS - HOURSECS);
             if ($day === 13) {
                 groups_remove_member($group->id, $this->ana->id);
+            } else if ($day === 5) {
+                groups_add_member($empty->id, $this->bia->id);
             } else if ($day === 23) {
                 groups_add_member($group->id, $this->ana->id);
-                groups_add_member($empty->id, $this->bia->id);
+                groups_add_member($later->id, $this->bia->id);
             }
             $this->night(self::START + $day * DAYSECS);
             $this->hours(self::START + $day * DAYSECS, 3);
@@ -297,9 +311,10 @@ final class rule_run_test extends \advanced_testcase {
                 $told++;
             }
         }
-        $expected = ['0 Monday Ana', '7 Monday Ana', '23 First Bia', '28 Monday Ana', '35 Monday Ana'];
+        $expected = ['0 Monday Ana', '5 First Bia', '7 Monday Ana', '28 Monday Ana', '35 Monday Ana'];
         $this->assertSame($expected, $sent);
         $this->assertSame(4, $this->launched($weekly, notificationsagent::GENERIC_USERID));
+        $this->assertSame([], $this->dates($never), 'nor does it go on asking');
 
         // Of two who came after it went out, the one who does not meet the restriction is not asked about every day.
         $caio = $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['firstname' => 'Caio']);
@@ -864,13 +879,12 @@ final class rule_run_test extends \advanced_testcase {
         $this->put_trigger($ruleid, $conditionid, (int) $this->ana->id, self::START + HOURSECS);
         $this->hours(self::START + HOURSECS, 1);
         $rule = rule::create_instance($ruleid);
-        $context = $this->context_for(null);
-        $context->set_userid((int) $this->ana->id);
-        $this->assertTrue($context->is_evaluate($rule), 'one of two');
+        $course = (int) $this->course->id;
+        $this->assertSame([1, self::START + HOURSECS], $rule->get_history($course, (int) $this->ana->id));
         // The other node's cron fires the second time.
         $DB->set_field('notificationsagent_launched', 'timesfired', 2, ['ruleid' => $ruleid, 'userid' => $this->ana->id]);
-        $this->assertFalse($context->is_evaluate($rule));
-        $limits = rule::get_limit_reached_by_users((int) $this->course->id, $ruleid, 2, [$this->ana->id, $this->bia->id]);
+        $this->assertSame([2, self::START + HOURSECS], $rule->get_history($course, (int) $this->ana->id));
+        $limits = rule::get_limit_reached_by_users($course, $ruleid, 2, [$this->ana->id, $this->bia->id]);
         $this->assertSame([(int) $this->ana->id => true, (int) $this->bia->id => false], $limits);
     }
 
@@ -919,7 +933,7 @@ final class rule_run_test extends \advanced_testcase {
         $other = $this->getDataGenerator()->create_course(['startdate' => self::START, 'enddate' => self::START + 90 * DAYSECS]);
         $this->getDataGenerator()->create_and_enrol($other, 'student', ['firstname' => 'Caio']);
         $page = $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
-        $ending = json_encode(['time' => 100 * DAYSECS, 'cmid' => $page->cmid]);
+        $ending = json_encode(['time' => 90 * DAYSECS, 'cmid' => $page->cmid]);
         $conditions = [['activityend', $ending, 0, $page->cmid]];
         if ($withdate) {
             $conditions[] = ['coursestart', '{"time":0}'];

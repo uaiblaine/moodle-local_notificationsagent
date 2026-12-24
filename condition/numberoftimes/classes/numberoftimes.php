@@ -220,15 +220,6 @@ class numberoftimes extends notificationconditionplugin {
     }
 
     /**
-     * It counts what the rule sent; nothing a student does tells it.
-     *
-     * @return bool
-     */
-    public function is_woken_by_nothing(): bool {
-        return true;
-    }
-
-    /**
      * Set the default values
      *
      * @param editrule_form $form

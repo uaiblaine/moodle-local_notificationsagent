@@ -72,7 +72,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     /**
      * Date start for the course
      */
-    public const COURSE_DATESTART = 1704099600; // 01/01/2024 10:00:00.
+    public const COURSE_DATESTART = 1704790800; // 09/01/2024 10:00:00.
     /**
      * Date end for the course
      */
@@ -88,11 +88,11 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
     /**
      * User first access to a course
      */
-    public const USER_FIRSTACCESS = 1704099600; // 30/01/2024 10:00:00,
+    public const USER_FIRSTACCESS = 1704790800; // 09/01/2024 10:00:00,
     /**
      * User last access to a course
      */
-    public const USER_LASTACCESS = 1704099600; // 01/01/2024 10:00:00.
+    public const USER_LASTACCESS = 1704790800; // 09/01/2024 10:00:00.
 
     public function setUp(): void {
         parent::setUp();
@@ -235,6 +235,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
         );
 
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $task->execute();
 
@@ -442,6 +443,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
         ]);
 
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $task->execute();
 
@@ -482,6 +484,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
 
         $sink = $this->redirectMessages();
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $this->expectOutputRegex('/Rule ' . $poisonid . ' failed in course ' . self::$course->id . '.*paused/');
         $task->execute();
@@ -543,6 +546,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
 
         $sink = $this->redirectMessages();
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         $this->expectOutputRegex('/Rule ' . $shared . ' failed.*trigger was dropped.*Rule ' . $alone . ' failed.*paused/s');
         $task->execute();
@@ -601,6 +605,7 @@ final class notificationsagent_trigger_cron_test extends \advanced_testcase {
 
         $sink = $this->redirectMessages();
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
+        $this->mock_clock_with_frozen($date);
         $task->set_timestarted($date);
         ob_start();
         $task->execute();

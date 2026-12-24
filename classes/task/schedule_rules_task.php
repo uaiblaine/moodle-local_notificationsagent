@@ -51,8 +51,7 @@ class schedule_rules_task extends adhoc_task {
      *
      * @param int $ruleid The rule; 0 for every active rule that applies to each course and has nothing scheduled in it
      * @param int[] $courseids Courses
-     * @param int[] $categoryids Categories, for the courses at any depth in them; a rule is scheduled there only where it
-     *                           has nothing scheduled yet
+     * @param int[] $categoryids Categories, for the courses at any depth in them
      * @return void
      */
     public static function queue(int $ruleid, array $courseids, array $categoryids = []): void {
@@ -81,16 +80,13 @@ class schedule_rules_task extends adhoc_task {
         }
         foreach ($data->categoryids ?? [] as $categoryid) {
             foreach (notificationsagent::get_course_ids_in_category((int) $categoryid) as $courseid) {
-                $this->schedule($courseid, $ruleid, true);
+                $this->schedule($courseid, $ruleid, $ruleid === 0);
             }
         }
     }
 
     /**
      * Schedule a rule, or every rule that applies, in one course.
-     *
-     * A rule about what each student does that a category brings to the course is left to the students' next event: the
-     * category may hold years of courses, and only a date never comes again.
      *
      * @param int $courseid Course id
      * @param int $ruleid Rule id, or 0 for every rule
@@ -105,17 +101,8 @@ class schedule_rules_task extends adhoc_task {
         }
         $applying = broken_rule::rules_applying_to_course($courseid);
         foreach (array_keys($ruleid ? array_intersect_key($applying, [$ruleid => true]) : $applying) as $id) {
-            if ($onlynew) {
-                $assigned = $DB->record_exists(
-                    'notificationsagent_context',
-                    ['ruleid' => $id, 'contextid' => CONTEXT_COURSE, 'objectid' => $courseid]
-                );
-                if (
-                    self::is_scheduled($id, $courseid)
-                    || (!$assigned && rule::create_instance($id)?->is_about_each_student())
-                ) {
-                    continue;
-                }
+            if ($onlynew && $DB->record_exists('notificationsagent_triggers', ['ruleid' => $id, 'courseid' => $courseid])) {
+                continue;
             }
             $rule = rule::create_instance($id);
             if (!$rule?->runs_in_course($courseid)) {
@@ -127,25 +114,5 @@ class schedule_rules_task extends adhoc_task {
                 true
             );
         }
-    }
-
-    /**
-     * Whether a rule has anything scheduled or waited for in a course.
-     *
-     * @param int $ruleid Rule id
-     * @param int $courseid Course id
-     * @return bool
-     */
-    private static function is_scheduled(int $ruleid, int $courseid): bool {
-        global $DB;
-
-        return $DB->record_exists('notificationsagent_triggers', ['ruleid' => $ruleid, 'courseid' => $courseid])
-            || $DB->record_exists_sql(
-                'SELECT 1
-                   FROM {notificationsagent_cache} nc
-                   JOIN {notificationsagent_condition} ncond ON ncond.id = nc.conditionid
-                  WHERE ncond.ruleid = :ruleid AND nc.courseid = :courseid',
-                ['ruleid' => $ruleid, 'courseid' => $courseid]
-            );
     }
 }

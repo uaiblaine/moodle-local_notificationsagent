@@ -111,14 +111,14 @@ final class late_enrolment_test extends \advanced_testcase {
         $this->run_condition_tasks([$condition], self::COURSE_START);
         $this->run_trigger_cron($fireat);
 
-        // The convenient facts all say "schedule": the generic notification fired and the student has no row of their own.
+        // It went out for the course, and counts for each student it reached.
         $this->assertSame(1, $this->reports($ruleid, (int) $sent->id));
         $this->assertTrue($DB->record_exists('notificationsagent_launched', [
             'ruleid' => $ruleid,
             'courseid' => $this->course->id,
             'userid' => notificationsagent::GENERIC_USERID,
         ]));
-        $this->assertFalse($DB->record_exists('notificationsagent_launched', ['ruleid' => $ruleid, 'userid' => $sent->id]));
+        $this->assertTrue($DB->record_exists('notificationsagent_launched', ['ruleid' => $ruleid, 'userid' => $sent->id]));
         $this->assertFalse(notificationsagent::is_ruleoff($ruleid, (int) $sent->id, (int) $this->course->id));
 
         $late = $fireat + HOURSECS;
@@ -188,6 +188,9 @@ final class late_enrolment_test extends \advanced_testcase {
             'userid' => notificationsagent::GENERIC_USERID,
         ]));
         $this->assertSame(1, $this->reports($ruleid, (int) $early->id));
+        // An hour short of the late student's own interval.
+        $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
+        $this->run_trigger_cron($fireat + $runtime + HOURSECS);
         $this->assertSame(2, $this->reports($ruleid, (int) $late->id));
 
         // Back in the course, the early student is owed the one they missed: scheduled once.
@@ -307,29 +310,31 @@ final class late_enrolment_test extends \advanced_testcase {
     }
 
     /**
-     * Every condition that observes role assignments schedules a late student through the one shared helper.
+     * A newcomer is scheduled for whatever the rule asks, also while it is paused: it is one observer's to say.
      *
      * @return void
      */
-    public function test_every_role_assigned_observer_schedules_through_the_helper(): void {
-        $observers = [];
-        foreach (\core_component::get_plugin_list('notificationscondition') as $name => $dir) {
-            $file = $dir . '/classes/observer.php';
-            if (!is_readable($file)) {
-                continue;
-            }
-            $code = file_get_contents($file);
-            if (str_contains($code, 'function role_assigned(')) {
-                $observers[$name] = $code;
-            }
-        }
+    public function test_a_newcomer_of_a_paused_rule_is_told_when_it_is_resumed(): void {
+        global $DB;
 
-        $this->assertGreaterThanOrEqual(9, count($observers), implode(', ', array_keys($observers)));
-        foreach ($observers as $name => $code) {
-            $this->assertStringContainsString('notificationsagent::schedule_late_user_trigger(', $code, $name);
-            $this->assertStringNotContainsString("'notificationsagent_launched'", $code, $name);
-            $this->assertStringNotContainsString('function schedule_late_user(', $code, $name);
-        }
+        $fireat = self::COURSE_START + DAYSECS;
+        $ruleid = $this->generic_rule(['weekdays' => '{"weekdays":[0,1,2,3,4,5,6]}', 'coursestart' => '{"time":86400}'], 1);
+        $quiet = $this->generic_rule(['courseend' => '{"time":86400}'], 1);
+        $this->run_condition_tasks(['coursestart'], $fireat);
+        $this->run_trigger_cron($fireat);
+        $this->assertSame(1, $this->generic_waves($ruleid));
+
+        $DB->set_field('notificationsagent_rule', 'status', rule::PAUSE_RULE, ['id' => $ruleid]);
+        $this->mock_clock_with_frozen($fireat + HOURSECS);
+        $late = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($late->id, $this->course->id, 'student');
+        $this->run_trigger_cron($fireat + HOURSECS);
+        $this->assertSame(0, $this->reports($ruleid, (int) $late->id));
+        $this->assertSame(0, $this->triggers($quiet, (int) $late->id), 'a rule that has not gone out reaches them with everybody');
+
+        $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
+        $this->run_trigger_cron($fireat + 2 * HOURSECS);
+        $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
     }
 
     /**

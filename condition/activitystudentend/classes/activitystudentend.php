@@ -346,4 +346,27 @@ class activitystudentend extends notificationconditionplugin {
 
         return $lastaccess;
     }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * That long after the student opened the activity
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $access = self::get_cmlastaccess($context->get_userid(), $context->get_courseid(), $params->{self::UI_ACTIVITY});
+
+        return $access ? $access + $params->{self::UI_TIME} : null;
+    }
 }

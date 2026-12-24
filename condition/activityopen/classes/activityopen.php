@@ -253,4 +253,13 @@ class activityopen extends notificationconditionplugin {
         $params = $this->set_default_select_date();
         $form->set_data($params);
     }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_DATE;
+    }
 }

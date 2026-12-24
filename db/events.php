@@ -60,6 +60,10 @@ $observers = [
                 'callback' => 'local_notificationsagent_observer::course_category_updated',
         ],
         [
+                'eventname' => '\core\event\role_assigned',
+                'callback' => 'local_notificationsagent_observer::role_assigned',
+        ],
+        [
                 'eventname' => '\core\event\user_deleted',
                 'callback' => 'local_notificationsagent_observer::user_deleted',
         ],

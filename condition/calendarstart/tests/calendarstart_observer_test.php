@@ -132,6 +132,7 @@ final class calendarstart_observer_test extends \advanced_testcase {
     public function test_calendar_updated($time, $radio, $user): void {
         global $DB, $USER;
 
+        $this->mock_clock_with_frozen(self::COURSE_DATESTART + DAYSECS);
         $dataform = new \StdClass();
         $dataform->title = "Rule Test";
         $dataform->type = 1;

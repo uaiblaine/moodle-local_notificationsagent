@@ -39,7 +39,7 @@ or until a privacy request erases them.
 | `notificationsagent_context` | The courses and categories each rule is assigned to. |
 | `notificationsagent_triggers` | When a time-based condition next becomes true, per rule, course and user. |
 | `notificationsagent_cache` | When each condition is met, per rule, course and user; the triggers are worked out from it. |
-| `notificationsagent_launched` | How many times each rule fired for each user in each course, and when. |
+| `notificationsagent_launched` | How many times each rule went out for each user in each course, and when; a row with user -1 counts for the course as a whole, and one with user 0 keeps when the rule was last saved there. |
 | `notificationsagent_report` | One row per action run: rule, user, course, action and the details sent (message text). A student reads their own rows, except those of messages sent to somebody else about them. |
 | `notificationsagent_crseview` | (condition `sessionstart`) The first time each user opened each course. |
 | `notificationsagent_cmview` | (condition `activitystudentend`) The first time each user opened each activity. |
@@ -47,56 +47,57 @@ or until a privacy request erases them.
 
 ### When a rule goes out
 
-- A rule whose conditions are all about dates or about the course goes out for the whole course at once. An availability
-  restriction beside such conditions chooses which students it reaches. Any other rule is evaluated student by student.
-- Rules reach the active students of the course: a role of the student archetype in the course, an active enrolment and an
-  account that is not suspended. A rule a student wrote for themselves reaches that student.
-- A student who enrols after a course-wide rule went out is sent what is addressed to each student. Its forum posts and its
+A rule keeps seven promises. Where two of them meet, the earlier one wins; and where it is not clear that a message is for
+somebody, nothing is sent. **Saving the rule in the course** is always the way to make it go out there.
+
+1. **Who.** A message or an action reaches the active students of a course the rule runs in at that moment: a role of the
+   student archetype, an active enrolment, an account that is not suspended. The rule's restriction has to admit them and its
+   exceptions must not leave them out. A person the rule names who is not a student of the course, such as a tutor, is told
+   about each of those students. A rule a student wrote for themselves reaches that student.
+2. **Over.** In a course whose end date has passed nothing goes out, except by what the student does there (they open it,
+   complete, submit or post something) or because the rule was saved in that course after its end. A grade, a group or new
+   content is somebody else's doing and sends nothing. Correct a wrong end date, then save the rule.
+3. **Old.** What fell due more than a week ago is not announced, except by a save of the rule in that course. Of a rule with
+   several dates the latest counts, and days it had to wait for or was held on, chosen with "on dates", count as well.
+   Somebody who joins late has a week from then.
+4. **Often.** Nobody is sent a rule more often than its number of times, nor again before its interval is over, whatever is
+   edited, assigned or resumed meanwhile.
+5. **Quiet.** What is done elsewhere (an edit of a site rule, an assignment, a resume, showing a course), the nightly tasks and
+   an upgrade do not write to a course or a student the rule had finished with, not even when it is set to go out more times:
+   save it in the course for that. Nor do they write to the class of a course that is not under way.
+6. **Kept.** What waits and is still right goes out. An edit of the text changes no date, a repetition goes on, what a student
+   does starts a rule about them, and somebody who joins after a rule went out is told once what it had to tell.
+7. **Upgraded.** A rule that reached people before an upgrade goes on reaching them, within the promises above.
+
+What that means in some cases:
+
+- A rule whose conditions and exceptions are all about dates, days or the course goes out for the whole course at once. An
+  availability restriction beside them chooses which students it reaches; when it admits nobody, the rule asks again every day
+  for a week. Any other rule is evaluated student by student.
+- A course is **under way** from its start date to its end date. With no end date it is for as long as the courses of the site
+  last (_Course default settings_), and after that only for a student who joined or opened it in the last week. This matters
+  to rules with nothing that tells since when they are due, such as "department is Law" or "on Mondays". Give a course that
+  stays open for years an end date far ahead.
+- A repetition that was interrupted for more than a week, by a pause, a hidden course or a stopped cron, goes on only in a
+  course with an end date still to come, or for a student who was there in the last week.
+- A rule waits while its course is hidden or it is paused, and goes out when that ends if a week has not passed. What falls due
+  while one of its subplugins is disabled is skipped.
+- A student who joins after a course-wide rule went out is sent what is addressed to each student. Its forum posts and its
   messages to staff are not repeated.
-- A rule waits while its course is hidden or it is paused, and goes out when that ends. What falls due while one of its
-  subplugins is disabled is skipped.
-- Dates are looked at every night. A rule that reaches a course by assignment, resume, restore or because the course is
-  shown is scheduled in the background for dates still to come or at most a week old; saving the rule has no such limit in
-  its course. Of a rule with several dates the latest counts.
-  Exceptions, days of the week and "on dates" days that have begun are not dates of their own: "two days after the course
-  start, except at the weekend" is not sent to a course of last year. Neither is "two days after the course start, except
-  who is in group A".
-- Nothing is scheduled by itself in a course whose end date has passed. What a student does there, and saving the rule in the
-  course, still work. Correct a wrong end date, then save the rule.
-- A rule with neither a date nor a condition about each student, such as "department is Law" or "on Mondays", has no age of
-  its own. Assigned to a category or to a course, it is scheduled where the course is under way: its end date is
-  still to come or, with no end date, it began after the plugin was upgraded and no longer ago than the site's default course
-  duration (_Course default settings_). Give a course that stays open for years an end date far ahead, or write the rule in
-  the course itself, where only a past end date stops it. An "on dates" rule whose days are still to come reaches every
-  course it is assigned to that has not ended.
-- A rule with a condition about what each student does, or does not do, is started by that student. Beside such a condition,
-  days of the week, dates of the calendar and exceptions start nobody: "has not entered for 7 days, on Mondays", assigned to
-  a category, reaches a student of last year's course only after they open it again. A course saved or assigned by itself has
-  its students looked at once; a date of the course itself, still to come or of the last week, brings its class too.
-- Saving a site rule, or a rule assigned to other courses too, schedules nobody new outside its own course. When a condition,
-  an exception or the restriction changed, what the rule was waiting for there, a date or a student, is asked again within
-  the hour; an interval between two messages goes on to its end. A rule that has ended or stopped somewhere does not start
-  again for the class; it does for a student after their next event. A student the edited rule newly covers is reached after
-  their next event or the nightly look at the dates. When an edit takes out what made a rule of dates one evaluated student by
-  student, such as an exception, whoever waited waits with the class from then on, and the next message reaches everybody.
-- An edit keeps the count and the interval of a rule, also when an exception about each student is added or removed: nobody
-  is written to more often than the rule fires. New content the rule was holding for its day is kept while the condition about
-  it does not change.
-- A student who enrols is told of new or changed content when the class has been told of some, not because they enrolled.
-- A rule that an old version had stopped for a student starts again with their next event, an unanswered thread or a submission
-  from after the upgrade. A rule about an activity that becomes available starts again when it is saved.
-- When nobody meets the availability restriction on the day a rule is due, the rule asks again every day and goes out once
-  somebody does. A repeating rule goes on from there.
-- A message to a chosen person who is not a student of the course, such as a tutor, is sent for each student a rule is
-  evaluated for. A chosen student is written to about themselves only.
-- Whether a rule is assigned to the course is asked again when a message is due: once it is taken off a course or category,
-  or the course moves to another category, nothing more goes out there. A template assigned to a course or category is only
-  offered to its teachers and sends nothing.
+- When an edit makes a rule of each student one of the whole course, or the reverse, everybody keeps their count and interval.
+  Outside the course it is saved in, it goes on for whom it had begun for.
+- Saving a site rule, or a rule assigned to other courses too, asks again within the hour what waits elsewhere, when a
+  condition, an exception or the restriction changed. New content the rule was holding is kept while the condition about it does
+  not change.
+- Whether a rule is assigned to the course is asked when a message is due: once it is taken off a course or category, or the
+  course moves to another category, nothing more goes out there. A template assigned to a course or category is only offered to
+  its teachers and sends nothing.
 - A rule that names an activity runs only in that activity's course, also when it is assigned to a category.
 - The days of the "on dates" condition are days of the server's time zone.
 - Pop-up notifications are shown on the course page of the site, to the student in person; the Moodle app does not show them.
 - When a group, a grouping or the person a rule writes to is deleted, the rule is paused and its owner is told an hour later.
-- A course reset that changes the course dates starts the count of every rule of the course again.
+- A course reset that changes the course dates starts every rule of the course again: the counts, and the first time each
+  student opened the course and its activities.
 
 ### Capabilities
 

@@ -563,6 +563,7 @@ final class ac_test extends \advanced_testcase {
             rule::create_instance($ruleid)->rebuild_triggers_for_course((int) self::$coursetest->id, $token);
         };
         $where = ['conditionid' => $conditionid, 'courseid' => self::$coursetest->id];
+        $DB->set_field('course', 'enddate', 1735689600 + DAYSECS, ['id' => self::$coursetest->id]);
 
         $DB->set_field('notificationsagent_rule', 'createdby', $student->id, ['id' => $ruleid]);
         $rebuild();

@@ -30,9 +30,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Tests for notificationscondition_ondates_observer.
+ * A student who joins a course while a rule about dates of the calendar is going on.
  */
-#[CoversClass(\notificationscondition_ondates_observer::class)]
+#[CoversClass(\local_notificationsagent_observer::class)]
 #[Group('notificationsagent')]
 final class ondates_observer_test extends \advanced_testcase {
     /** @var int Course start date */

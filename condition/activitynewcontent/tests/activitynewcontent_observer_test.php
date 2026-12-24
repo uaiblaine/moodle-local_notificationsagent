@@ -176,9 +176,9 @@ final class activitynewcontent_observer_test extends \advanced_testcase {
     }
 
     /**
-     * Role assigned copies generic cache.
+     * A student who joins is scheduled for the content the class was told of.
      */
-    public function test_role_assigned_copies_generic_cache(): void {
+    public function test_role_assigned_schedules_the_content_the_class_was_told_of(): void {
         global $DB, $USER;
 
         $this->mock_clock_with_frozen(self::COURSE_DATESTART);
@@ -237,12 +237,7 @@ final class activitynewcontent_observer_test extends \advanced_testcase {
             'conditionid' => $conditionid,
             'userid' => $lateuser->id,
         ]);
-        $usercache = $DB->get_record('notificationsagent_cache', [
-            'conditionid' => $conditionid,
-            'userid' => $lateuser->id,
-        ]);
         $this->assertNotFalse($trigger);
-        $this->assertNotFalse($usercache);
     }
 
     /**

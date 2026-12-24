@@ -192,8 +192,8 @@ final class calendareventto_observer_test extends \advanced_testcase {
      */
     public static function dataprovider(): array {
         return [
-                [60 * 60 * 24 * 70, 0],
-                [60 * 60 * 24 * 70, 2],
+                [60 * 60 * 24 * 6, 0],
+                [60 * 60 * 24 * 6, 2],
         ];
     }
 
