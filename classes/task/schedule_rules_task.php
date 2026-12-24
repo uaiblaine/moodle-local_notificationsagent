@@ -33,8 +33,7 @@ use local_notificationsagent\rule;
 /**
  * Schedules rules after a resume, a restore, an assignment, a reset, or a course or category that is shown.
  *
- * It only adds what is missing: what a rule has scheduled stays, and a date long past is not announced
- * ({@see rule::rebuild_triggers_for_course()}).
+ * It only adds what is missing: what a rule has scheduled stays.
  */
 class schedule_rules_task extends adhoc_task {
     /**
