@@ -265,6 +265,19 @@ class ondates extends notificationconditionplugin {
     }
 
     /**
+     * The first day while it is still to come; once the days have begun they are a period, not a date to announce.
+     *
+     * @param evaluationcontext $context Context with the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $startdate = (int) json_decode($context->get_params(), true)[self::STARTDATE];
+
+        return $startdate > notificationsagent::now() ? $startdate : null;
+    }
+
+    /**
      * Determine if is ondates given starttime, endtime and current time.
      *
      * @param int $today

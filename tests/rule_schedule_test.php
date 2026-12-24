@@ -31,6 +31,7 @@ use local_notificationsagent\task\notificationsagent_trigger_cron;
 use local_notificationsagent\task\schedule_rules_task;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversFunction;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -43,6 +44,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[CoversClass(update_rule_status::class)]
 #[CoversClass(\local_notificationsagent_observer::class)]
 #[CoversFunction('local_notificationsagent_upgrade_named_recipients')]
+#[CoversFunction('local_notificationsagent_upgrade_restricted_rules')]
 #[CoversFunction('local_notificationsagent_upgrade_settle_triggers')]
 #[Group('notificationsagent')]
 final class rule_schedule_test extends \advanced_testcase {
@@ -201,6 +203,127 @@ final class rule_schedule_test extends \advanced_testcase {
             notificationsagent::get_rebuild_token($ruleid, (int) $lastyear->id)
         );
         $this->assertSame([self::NOW], $this->dates($ruleid, $lastyear->id));
+    }
+
+    /**
+     * What a rule about the course start may have beside it that is true, or holds nobody back, today.
+     *
+     * @return array
+     */
+    public static function companions_of_a_date(): array {
+        return [
+            'weekend exception' => ['weekend', '{}', 1],
+            'course end exception' => ['courseend', '{"time":' . DAYSECS . '}', 1],
+            'days of the week' => ['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}', 0],
+            'dates that have begun' => ['ondates', self::period(-2, 5), 0],
+        ];
+    }
+
+    /**
+     * A date long past stays unannounced whatever else the rule asks, by the assignment and by each nightly task.
+     *
+     * @param string $name Condition name
+     * @param string $parameters Its parameters
+     * @param int $complementary 1 for an exception
+     * @return void
+     */
+    #[DataProvider('companions_of_a_date')]
+    public function test_a_second_element_does_not_announce_what_is_long_past(
+        string $name,
+        string $parameters,
+        int $complementary
+    ): void {
+        global $DB;
+
+        $category = $this->getDataGenerator()->create_category();
+        $ends = ['enddate' => self::NOW + 30 * DAYSECS];
+        $lastyear = $this->course(self::NOW - YEARSECS, $ends + ['category' => $category->id]);
+        $olddirect = $this->course(self::NOW - YEARSECS, $ends);
+        $recent = $this->course(self::NOW - 3 * DAYSECS, $ends);
+        foreach ([$lastyear, $olddirect, $recent] as $course) {
+            $students[] = (int) $this->getDataGenerator()->create_and_enrol($course, 'student')->id;
+        }
+        $ruleid = $this->rule(SITEID, [
+            ['coursestart', '{"time":' . 2 * DAYSECS . '}'],
+            [$name, $parameters, $complementary],
+        ]);
+        $sink = $this->redirectMessages();
+
+        rule_assignment::set_assigned_contexts($ruleid, [$category->id], [$olddirect->id, $recent->id]);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->assertSame([], $this->dates($ruleid, $lastyear->id));
+        $this->assertSame([], $this->dates($ruleid, $olddirect->id));
+        $this->assertSame([self::NOW], $this->dates($ruleid, $recent->id), 'control: what began this week is announced');
+
+        // Saturday too, the one day the weekend is looked at.
+        foreach ([self::NOW, self::NOW + 5 * DAYSECS] as $night) {
+            $this->clock->set_to($night);
+            foreach (['coursestart', $name] as $task) {
+                $this->night($task);
+            }
+            $this->cron($night);
+        }
+        $this->assertSame([], $this->dates($ruleid, $lastyear->id));
+        $this->assertSame([], $this->dates($ruleid, $olddirect->id));
+        $this->assertCount(1, $sink->get_messages());
+        $this->assertEquals([$students[2]], $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid]));
+    }
+
+    /**
+     * A rule with several dates is due at the latest: one still to come is scheduled though another is long past.
+     *
+     * @return void
+     */
+    public function test_a_date_still_to_come_is_scheduled_beside_one_long_past(): void {
+        $course = $this->course(self::NOW - YEARSECS);
+        $start = ['coursestart', '{"time":' . 2 * DAYSECS . '}'];
+        $dates = $this->rule(SITEID, [$start, ['ondates', self::period(3, 9)]]);
+        // What a student did or did not do is news whenever the course began.
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_user_course_lastaccess($student, $course, self::NOW - DAYSECS);
+        $absent = $this->rule(SITEID, [$start, ['sessionend', '{"time":' . 7 * DAYSECS . '}']]);
+        foreach ([$dates, $absent] as $ruleid) {
+            rule_assignment::set_assigned_contexts($ruleid, [], [$course->id]);
+        }
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->assertSame([self::NOW + 3 * DAYSECS], $this->dates($dates, $course->id));
+        $this->assertSame([self::NOW + 6 * DAYSECS], $this->dates($absent, $course->id));
+    }
+
+    /**
+     * New content waits for a paused rule: the resume, which cannot know of it, takes nothing away.
+     *
+     * @return void
+     */
+    public function test_a_resume_keeps_the_new_content_a_rule_was_holding(): void {
+        global $DB;
+
+        $course = $this->course(self::NOW - 5 * DAYSECS);
+        $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $text = fn(string $text) => ['messageagent', json_encode(['title' => 'T', 'message' => ['text' => $text]])];
+        $news = ['activitynewcontent', '{"modname":"page"}'];
+        $ruleids = [
+            $this->rule($course->id, [$news], [], [], 1, $text('Alone')),
+            $this->rule($course->id, [$news, ['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}']], [], [], 1, $text('Weekday')),
+        ];
+        $quiet = $this->rule($course->id, [['activitynewcontent', '{"modname":"quiz"}']], [], [], 1, $text('Quiet'));
+        $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        $sink = $this->redirectMessages();
+
+        foreach ([...$ruleids, $quiet] as $ruleid) {
+            $this->assertSame([], update_rule_status::execute($ruleid, true)['warnings']);
+        }
+        $this->cron(self::NOW + HOURSECS);
+        $this->assertCount(0, $sink->get_messages(), 'a paused rule waits');
+        foreach ([...$ruleids, $quiet] as $ruleid) {
+            $this->assertSame([], update_rule_status::execute($ruleid, false)['warnings']);
+        }
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->assertCount(2, $DB->get_records('notificationsagent_cache', ['pluginname' => 'activitynewcontent']));
+        $this->cron(self::NOW + 2 * HOURSECS);
+        $this->cron(self::NOW + 3 * HOURSECS);
+        $sent = array_map(fn($message) => trim(strip_tags($message->fullmessage)), $sink->get_messages());
+        $this->assertEqualsCanonicalizing(['Alone', 'Weekday'], $sent);
     }
 
     /**
@@ -383,6 +506,103 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * What a date rule with a restriction sent student by student before the upgrade is not sent again to all of them.
+     *
+     * @return void
+     */
+    public function test_an_upgrade_does_not_repeat_what_a_restricted_rule_sent(): void {
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/local/notificationsagent/db/upgradelib.php');
+        $CFG->enableavailability = 1;
+        $course = $this->course(self::NOW - YEARSECS);
+        foreach (['Ana', 'Bia', 'Caio'] as $name) {
+            $user = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => $name]);
+            $ids[$name] = (int) $user->id;
+        }
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        foreach (['Ana', 'Bia'] as $name) {
+            groups_add_member($group->id, $ids[$name]);
+        }
+        $member = ['ac', json_encode(['op' => '&', 'c' => [['type' => 'group', 'id' => (int) $group->id]], 'showc' => [true]])];
+        $everyday = ['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}'];
+        $rule = fn(string $text, int $times, array $date) => $this->rule($course->id, [$date, $member], [], [], $times, [
+            'messageagent',
+            json_encode(['title' => 'T', 'message' => ['text' => $text . ' {User_FirstName}']]),
+        ]);
+        $generic = notificationsagent::GENERIC_USERID;
+
+        // Sent to each member long ago, as often as it fires.
+        $once = $rule('Once', 1, $everyday);
+        $this->launched($once, $course->id, $ids['Ana'], 1, self::NOW - 40 * DAYSECS);
+        $this->launched($once, $course->id, $ids['Bia'], 1, self::NOW - 39 * DAYSECS);
+        // Sent twice of three times to Ana, once to Bia, who joined the group later; both wait for the next day.
+        $repeat = $rule('Repeat', 3, $everyday);
+        $this->launched($repeat, $course->id, $ids['Ana'], 2, self::NOW - 2 * HOURSECS);
+        $this->launched($repeat, $course->id, $ids['Bia'], 1, self::NOW - 2 * HOURSECS);
+        foreach (['Ana', 'Bia'] as $name) {
+            $this->trigger($repeat, $course->id, $ids[$name], self::NOW + 22 * HOURSECS, self::NOW - 2 * HOURSECS);
+        }
+        // Not sent yet: due since the last run, passed by long ago, and with nothing scheduled.
+        $due = $rule('Due', 1, ['coursestart', '{"time":' . 2 * DAYSECS . '}']);
+        $passed = $rule('Passed', 1, ['coursestart', '{"time":' . 2 * DAYSECS . '}']);
+        foreach (['Ana', 'Bia'] as $name) {
+            $this->trigger($due, $course->id, $ids[$name], self::NOW - 60);
+            $this->trigger($passed, $course->id, $ids[$name], self::NOW - 10 * DAYSECS);
+        }
+        $rule('New', 1, $everyday);
+        // Bia's own rule is hers, its count and its schedule.
+        $own = $rule('Own', 3, $everyday);
+        $DB->set_field('notificationsagent_rule', 'createdby', $ids['Bia'], ['id' => $own]);
+        $this->launched($own, $course->id, $ids['Bia'], 1, self::NOW - 2 * HOURSECS);
+        $this->trigger($own, $course->id, $ids['Bia'], self::NOW + 22 * HOURSECS, self::NOW - 2 * HOURSECS);
+        // A rule about each student is still counted for each.
+        $visits = $rule('Visits', 1, ['sessionend', '{"time":60}']);
+        $this->launched($visits, $course->id, $ids['Ana'], 1, self::NOW - DAYSECS);
+
+        local_notificationsagent_upgrade_restricted_rules();
+        local_notificationsagent_upgrade_named_recipients();
+        local_notificationsagent_upgrade_settle_triggers(self::NOW - HOURSECS);
+        set_config('catchupsince', self::NOW, 'local_notificationsagent');
+
+        $count = fn(int $ruleid, int $userid) => (int) $DB->get_field(
+            'notificationsagent_launched',
+            'timesfired',
+            ['ruleid' => $ruleid, 'courseid' => $course->id, 'userid' => $userid]
+        );
+        $this->assertSame(1, $count($once, $generic));
+        $this->assertSame(2, $count($repeat, $generic));
+        $this->assertSame([self::NOW + 22 * HOURSECS], $this->dates($repeat, $course->id));
+        foreach ([$own, $visits, $due, $passed] as $ruleid) {
+            $this->assertSame(0, $count($ruleid, $generic));
+        }
+        $this->assertTrue($DB->record_exists('notificationsagent_triggers', ['ruleid' => $own, 'userid' => $ids['Bia']]));
+
+        $sink = $this->redirectMessages();
+        $texts = function () use ($sink): array {
+            $sent = array_map(fn($message) => trim(strip_tags($message->fullmessage)), $sink->get_messages());
+            $sink->clear();
+            return $sent;
+        };
+        $this->night('weekdays');
+        $this->night('coursestart');
+        for ($hour = 0; $hour < 5; $hour++) {
+            $this->cron(self::NOW + $hour * HOURSECS);
+        }
+        $this->assertEqualsCanonicalizing(['Due Ana', 'Due Bia', 'New Ana', 'New Bia'], $texts());
+
+        // The repeat goes on for the course at its time, for the last time.
+        for ($day = 1; $day <= 3; $day++) {
+            $this->clock->set_to(self::NOW + $day * DAYSECS - 3 * HOURSECS);
+            $this->night('weekdays');
+            for ($hour = -2; $hour < 2; $hour++) {
+                $this->cron(self::NOW + $day * DAYSECS + $hour * HOURSECS);
+            }
+        }
+        $this->assertEqualsCanonicalizing(['Repeat Ana', 'Repeat Bia'], $texts());
+    }
+
+    /**
      * Saving a repeating rule again does not make it repeat before its interval ends.
      *
      * @return void
@@ -414,6 +634,17 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * Parameters of the 'on dates' condition.
+     *
+     * @param int $from First day, in days from now
+     * @param int $to Last day, in days from now
+     * @return string
+     */
+    private static function period(int $from, int $to): string {
+        return json_encode(['startdate' => self::NOW + $from * DAYSECS, 'enddate' => self::NOW + $to * DAYSECS]);
+    }
+
+    /**
      * A course that starts at a moment.
      *
      * @param int $startdate Its start
@@ -428,7 +659,7 @@ final class rule_schedule_test extends \advanced_testcase {
      * An active rule, by default 'two days after the course start', with nothing scheduled.
      *
      * @param int $courseid Its course, or the site course
-     * @param array $conditions Each: plugin name, parameters
+     * @param array $conditions Each: plugin name, parameters, 1 for an exception
      * @param int[] $categoryids Categories it is assigned to
      * @param int[] $courseids Other courses it is assigned to
      * @param int $timesfired How many times it fires, a day apart
@@ -461,12 +692,13 @@ final class rule_schedule_test extends \advanced_testcase {
                 ]);
             }
         }
-        foreach ($conditions ?: [['coursestart', '{"time":' . 2 * DAYSECS . '}']] as [$name, $parameters]) {
+        foreach ($conditions ?: [['coursestart', '{"time":' . 2 * DAYSECS . '}']] as $condition) {
             $DB->insert_record('notificationsagent_condition', (object) [
                 'ruleid' => $ruleid,
                 'type' => 'condition',
-                'pluginname' => $name,
-                'parameters' => $parameters,
+                'pluginname' => $condition[0],
+                'parameters' => $condition[1],
+                'complementary' => $condition[2] ?? 0,
             ]);
         }
         [$name, $parameters] = $action ?? ['messageagent', '{"title":"T","message":{"text":"Hello"}}'];
@@ -515,7 +747,7 @@ final class rule_schedule_test extends \advanced_testcase {
 
         $DB->insert_record('notificationsagent_triggers', (object) [
             'ruleid' => $ruleid,
-            'conditionid' => $DB->get_field('notificationsagent_condition', 'id', ['ruleid' => $ruleid]),
+            'conditionid' => $DB->get_field('notificationsagent_condition', 'MIN(id)', ['ruleid' => $ruleid]),
             'courseid' => $courseid,
             'userid' => $userid,
             'startdate' => $startdate,

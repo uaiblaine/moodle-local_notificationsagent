@@ -26,6 +26,7 @@ namespace local_notificationsagent;
 
 use local_notificationsagent\engine\notificationsagent_engine;
 use local_notificationsagent\task\notificationsagent_trigger_cron;
+use local_notificationsagent\task\schedule_rules_task;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -376,6 +377,7 @@ final class rule_run_test extends \advanced_testcase {
         $this->assertSame(['Hello Other'], $this->texts(), 'the other rule, due later, ran');
 
         $this->hold($hold, $held, false);
+        $this->runAdhocTasks(schedule_rules_task::class);
         $this->hours(self::START + DAYSECS + 3 * HOURSECS, 3);
         $expected = $runs ? ['Hello Other', 'Hello Ana', 'Hello Bia'] : ['Hello Other'];
         $this->assertEqualsCanonicalizing($expected, $this->texts());

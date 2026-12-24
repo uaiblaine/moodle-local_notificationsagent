@@ -69,8 +69,8 @@ named `<upstream release>+uai.<N>`.
   no longer messaged or added to groups. A learner whose role does not have the student archetype was reached by event
   rules until now and is not any more.
 - An availability restriction beside date conditions chooses the students the rule reaches, instead of being evaluated once
-  for nobody in particular. Rules with an inclusive restriction ("must belong to group A") never went out; they do now, when
-  their next date comes.
+  for nobody in particular. A rule with an inclusive restriction ("must belong to group A") went out only to the students who
+  met it when the rule was saved; it now goes out to whoever meets it when its date comes.
 - A rule a manager made required is changed, paused, deleted or shared only by who may require rules (`forcerule`,
   `manageallrule`, or `managesiterule` on the site course). Its author sees it as before and may copy it; the links on its
   card were disabled and the pages and services behind them were not.
@@ -86,7 +86,10 @@ named `<upstream release>+uai.<N>`.
   `coursestart`) are looked at every night instead of on day 30 of each month.
 - **Upgrade.** No rule sends old messages. Triggers the scheduled task had already passed by are deleted, a repetition that
   had stopped stays stopped until the rule is saved again, and the nightly tasks announce no date from before the upgrade.
-  The firings a course-wide rule had counted for the person it writes to are counted for the course.
+  The firings a course-wide rule had counted for the person it writes to, or student by student because of its availability
+  restriction, are counted for the course.
+- A rule that an assignment, a resume or a nightly task would schedule is judged by all its dates: when the latest one is long
+  past, neither an exception nor a condition about days of the week sends it to courses that began long ago.
 
 ### Removed
 
@@ -110,7 +113,7 @@ named `<upstream release>+uai.<N>`.
   edited site rule in the courses it was scheduled in.
 - A trigger evaluated false leaves the queue. A few thousand of them due at one moment stopped every notification of the
   site, and one could end a repeating rule for a student for good. `numberoftimes` names its next date.
-- A trigger that comes due while its course is hidden or its rule paused goes out when that ends.
+- A trigger that comes due while its course is hidden or its rule paused goes out when that ends, new content included.
 - A repeating rule asks each time whether its condition still holds (last access, unanswered thread, group, completion,
   submission) and tells new content once. Leaving a group schedules the rules that name it as an exception.
 - A rule assigned to a hidden category no longer stops the event rules of other courses, and a category rule is found

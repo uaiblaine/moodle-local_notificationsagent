@@ -23,6 +23,77 @@
  */
 
 /**
+ * Whether a rule fires for the whole course: every condition and exception beside its restriction is about a date.
+ *
+ * @param int $ruleid Rule id
+ * @return bool
+ */
+function local_notificationsagent_upgrade_is_date_rule(int $ruleid): bool {
+    global $DB;
+
+    // The conditions about a date or the course, not about each student, when this step was written.
+    $dates = [
+        'activityend', 'activitymodified', 'activitynewcontent', 'activityopen', 'calendareventto', 'calendarstart',
+        'courseend', 'coursestart', 'ondates', 'weekdays', 'weekend',
+    ];
+    $conditions = $DB->get_fieldset_select(
+        'notificationsagent_condition',
+        'pluginname',
+        "ruleid = ? AND pluginname <> 'ac'",
+        [$ruleid]
+    );
+
+    return $conditions && !array_diff($conditions, $dates);
+}
+
+/**
+ * Give the course the highest count a date rule has for some users in it, and the row that marks its interval.
+ *
+ * @param int $ruleid Rule id
+ * @param int $courseid Course id
+ * @param string $usersql Condition on userid that chooses the users
+ * @param array $params Its named parameters
+ * @return bool Whether the course has a count, this one or one of its own
+ */
+function local_notificationsagent_upgrade_count_for_course(int $ruleid, int $courseid, string $usersql, array $params): bool {
+    global $DB;
+
+    $course = ['ruleid' => $ruleid, 'courseid' => $courseid, 'userid' => -1];
+    if ($DB->record_exists('notificationsagent_launched', $course)) {
+        return true;
+    }
+    $params = ['ruleid' => $ruleid, 'courseid' => $courseid] + $params;
+    $counts = $DB->get_records_select(
+        'notificationsagent_launched',
+        "ruleid = :ruleid AND courseid = :courseid AND {$usersql}",
+        $params,
+        'timesfired DESC, timemodified DESC',
+        '*',
+        0,
+        1
+    );
+    if (!$count = reset($counts)) {
+        return false;
+    }
+    $DB->insert_record('notificationsagent_launched', (object) ($course + [
+        'timesfired' => $count->timesfired,
+        'timecreated' => $count->timecreated,
+        'timemodified' => $count->timemodified,
+    ]));
+
+    // The next firing reaches everybody at once: one of the waiting rows is left, the course's.
+    $select = "ruleid = :ruleid AND courseid = :courseid AND ruleoff IS NOT NULL AND {$usersql}";
+    $waiting = $DB->get_records_select('notificationsagent_triggers', $select, $params, 'startdate DESC', '*', 0, 1);
+    if ($waiting = reset($waiting)) {
+        $DB->delete_records('notificationsagent_triggers', $course);
+        $DB->set_field('notificationsagent_triggers', 'userid', $course['userid'], ['id' => $waiting->id]);
+        $DB->delete_records_select('notificationsagent_triggers', $select, $params);
+    }
+
+    return true;
+}
+
+/**
  * Give the course the firings a date rule had counted for the one person it writes to.
  *
  * A rule of dates fires for the whole course. When one of its actions wrote to a person who does not manage the
@@ -33,13 +104,6 @@
  */
 function local_notificationsagent_upgrade_named_recipients(): void {
     global $DB;
-
-    // The conditions about a date or the course, not about each student, when this step was written.
-    $dates = [
-        'activityend', 'activitymodified', 'activitynewcontent', 'activityopen', 'calendareventto', 'calendarstart',
-        'courseend', 'coursestart', 'ondates', 'weekdays', 'weekend',
-    ];
-    $genericuserid = -1;
 
     $recipients = [];
     $actions = $DB->get_recordset_sql(
@@ -58,49 +122,72 @@ function local_notificationsagent_upgrade_named_recipients(): void {
     $actions->close();
 
     foreach ($recipients as $ruleid => $userids) {
-        $conditions = $DB->get_fieldset_select(
-            'notificationsagent_condition',
-            'pluginname',
-            "ruleid = ? AND pluginname <> 'ac'",
-            [$ruleid]
-        );
-        if (!$conditions || array_diff($conditions, $dates)) {
+        if (!local_notificationsagent_upgrade_is_date_rule($ruleid)) {
             continue;
         }
         [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
-        $params['ruleid'] = $ruleid;
-        $counts = $DB->get_records_select(
+        $courseids = $DB->get_fieldset_select(
             'notificationsagent_launched',
+            'DISTINCT courseid',
             "ruleid = :ruleid AND userid {$usersql}",
-            $params,
-            'timesfired DESC, timemodified DESC'
+            ['ruleid' => $ruleid] + $params
         );
-        $done = [];
-        foreach ($counts as $count) {
-            $course = ['ruleid' => $ruleid, 'courseid' => $count->courseid, 'userid' => $genericuserid];
-            if (isset($done[$count->courseid]) || $DB->record_exists('notificationsagent_launched', $course)) {
+        foreach ($courseids as $courseid) {
+            local_notificationsagent_upgrade_count_for_course($ruleid, (int) $courseid, "userid {$usersql}", $params);
+        }
+    }
+}
+
+/**
+ * Give the course what a date rule with an availability restriction had counted and scheduled student by student.
+ *
+ * A save of such a rule scheduled each student the restriction let through, and each was sent the message and counted
+ * alone. The rule now fires once for the course and its restriction chooses whom it reaches: with no count of the
+ * course's it would write to all of them again. Where it had not gone out yet, the course gets the students' trigger.
+ * It runs before {@see local_notificationsagent_upgrade_named_recipients()}, whose person may have the lower count.
+ *
+ * @return void
+ */
+function local_notificationsagent_upgrade_restricted_rules(): void {
+    global $DB;
+
+    $rules = $DB->get_records_sql_menu(
+        "SELECT r.id, r.createdby
+           FROM {notificationsagent_rule} r
+          WHERE EXISTS (SELECT 1 FROM {notificationsagent_condition} c WHERE c.ruleid = r.id AND c.pluginname = 'ac')"
+    );
+    foreach ($rules as $ruleid => $ownerid) {
+        if (!local_notificationsagent_upgrade_is_date_rule((int) $ruleid)) {
+            continue;
+        }
+        $courseids = $DB->get_fieldset_sql(
+            'SELECT courseid FROM {notificationsagent_launched} WHERE ruleid = ? AND userid > 0
+              UNION
+             SELECT courseid FROM {notificationsagent_triggers} WHERE ruleid = ? AND userid > 0',
+            [$ruleid, $ruleid]
+        );
+        foreach ($courseids as $courseid) {
+            $context = context_course::instance((int) $courseid, IGNORE_MISSING);
+            // The rule of somebody who does not manage the course's rules is theirs alone, and counted for them still.
+            if (!$context || !has_capability('local/notificationsagent:managecourserule', $context, (int) $ownerid)) {
                 continue;
             }
-            $done[$count->courseid] = true;
-            $DB->insert_record('notificationsagent_launched', (object) ($course + [
-                'timesfired' => $count->timesfired,
-                'timecreated' => $count->timecreated,
-                'timemodified' => $count->timemodified,
-            ]));
-
-            $waiting = $DB->get_records_select(
-                'notificationsagent_triggers',
-                "ruleid = :ruleid AND courseid = :courseid AND ruleoff IS NOT NULL AND userid {$usersql}",
-                $params + ['courseid' => $count->courseid],
-                'startdate DESC',
-                '*',
-                0,
-                1
-            );
-            if ($waiting = reset($waiting)) {
-                $DB->delete_records('notificationsagent_triggers', $course);
-                $DB->set_field('notificationsagent_triggers', 'userid', $genericuserid, ['id' => $waiting->id]);
+            if (local_notificationsagent_upgrade_count_for_course((int) $ruleid, (int) $courseid, 'userid > 0', [])) {
+                // What is scheduled for a student is now that of somebody who came late: it pays only what they missed.
+                continue;
             }
+            $params = ['ruleid' => $ruleid, 'courseid' => $courseid];
+            $select = 'ruleid = :ruleid AND courseid = :courseid AND startdate IS NOT NULL';
+            $due = $DB->get_records_select('notificationsagent_triggers', $select, $params, 'startdate DESC, userid', '*', 0, 1);
+            if (!$due = reset($due)) {
+                continue;
+            }
+            $DB->delete_records_select(
+                'notificationsagent_triggers',
+                'ruleid = :ruleid AND courseid = :courseid AND id <> :id',
+                $params + ['id' => $due->id]
+            );
+            $DB->set_field('notificationsagent_triggers', 'userid', -1, ['id' => $due->id]);
         }
     }
 }

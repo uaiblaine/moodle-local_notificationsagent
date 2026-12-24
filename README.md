@@ -57,7 +57,8 @@ or until a privacy request erases them.
   subplugins is disabled is skipped.
 - Dates are looked at every night. A rule that reaches a course by assignment, resume, restore or because the course is shown
   is scheduled in the background for dates still to come or at most a week old; saving the rule in the course has no such
-  limit.
+  limit. Of a rule with several dates the latest counts. Exceptions, days of the week and "on dates" days that have begun are
+  not dates of their own: "two days after the course start, except at the weekend" is not sent to a course of last year.
 - A message to a chosen person who is not a student of the course, such as a tutor, is sent for each student a rule is
   evaluated for. A chosen student is written to about themselves only.
 - A rule that names an activity runs only in that activity's course, also when it is assigned to a category.
