@@ -110,7 +110,7 @@ class set_rule_assigned_contexts extends external_api {
                 $context,
                 $ruleid,
                 'local/notificationsagent:assignrule',
-                rule::EFFECT_MANAGE
+                rule::EFFECT_ASSIGN
             );
             rule_assignment::set_assigned_contexts($instance->get_id(), $categories, $courses);
             rule_assignment::set_forced($instance->get_id(), $forced);

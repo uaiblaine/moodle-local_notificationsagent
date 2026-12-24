@@ -71,6 +71,17 @@ named `<upstream release>+uai.<N>`.
 - An availability restriction beside date conditions chooses the students the rule reaches, instead of being evaluated once
   for nobody in particular. Rules with an inclusive restriction ("must belong to group A") never went out; they do now, when
   their next date comes.
+- A rule a manager made required is changed, paused, deleted or shared only by who may require rules (`forcerule`,
+  `manageallrule`, or `managesiterule` on the site course). Its author sees it as before and may copy it; the links on its
+  card were disabled and the pages and services behind them were not.
+- A teacher edits, or pauses, somebody else's rule that is also assigned to other courses only when they run the rules of
+  every one of them (`manageallrule` for a category). A save rewrites the rule in all its courses and makes the editor its
+  owner. Such a teacher makes a copy.
+- The days of the `ondates` condition are days of the server's calendar, whoever chooses or reads them. A rule saved by
+  somebody in another time zone keeps the dates it was stored with: check them once in the editor.
+- A rule about the course end is no longer accepted in a course with no end date, where it could never go out. Such a rule
+  now shows as broken and cannot be resumed until the course has an end date.
+- The owner of a rule paused because its group, grouping or recipient was deleted is told an hour later instead of at once.
 - The conditions about dates (`activityend`, `activityopen`, `calendareventto`, `calendarstart`, `courseend`,
   `coursestart`) are looked at every night instead of on day 30 of each month.
 - **Upgrade.** No rule sends old messages. Triggers the scheduled task had already passed by are deleted, a repetition that
@@ -109,6 +120,19 @@ named `<upstream release>+uai.<N>`.
 - `{Follow_Link}` in a rule on a group or a calendar event, or on an activity without a page, is the course's address instead
   of an error that paused the rule.
 - The private forum reply answers only the threads that waited as long as the rule's "forum without reply" condition says.
+- A message to a chosen tutor, non-editing teacher or manager in a rule evaluated student by student is sent for each
+  student; it was dropped without a word unless that person could manage the course's rules.
+- A rule assigned to a category that names an activity of one course no longer runs in the others.
+- Grades hidden until a date count from that date in `itemgraded`, and a grade that will meet the condition is looked at
+  again that day.
+- "Log in as" a student no longer shows, and so uses up, the student's pop-up notifications, nor counts as their first
+  visit to the course or to an activity. A course opened in the Moodle app leaves the pop-ups for the next page the
+  student opens on the site.
+- A cache purge between a save and its background rebuild no longer leaves the rule with nothing scheduled, and a rebuild
+  whose process died no longer holds the rule back for ever.
+- Deleting a group pauses only the rules of its course whose actions name it. Deleting a course, or restoring over its
+  contents, no longer writes to the owners of rules that go with it, and a rule that runs in another course keeps running.
+- A restore of a course over itself, with users, remembers that a rule already went out to the whole course.
 - Opening a course updates the schedule of that student only, on indexed columns, and the firing counts are read from the
   database instead of a shared cache two web nodes could overwrite.
 
@@ -136,6 +160,10 @@ Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.
   Deleting a user, a category or an activity cleans the rows that name it.
 - The "item graded" condition ignores grades hidden from the student, and no longer lists a grade
   item whose activity is missing.
+- A student no longer reads, in the rule report or its filters, a message a rule sent to somebody else about them. Their
+  data export has the row without its text.
+- Privacy: the person a "message to a user" action writes to is found, exported and erased. The action is left with nobody
+  to write to, and a rule of that one course is paused; the same happens when the account is deleted.
 - Resuming a paused rule runs the element checks of a save, as the user resuming it: a rule a
   restore paused, or one using a subplugin since disabled or no longer allowed, stays paused.
 - The scheduled task skips the remaining triggers of a rule it paused or dropped earlier in the

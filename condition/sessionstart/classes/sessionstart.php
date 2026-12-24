@@ -249,6 +249,7 @@ class sessionstart extends notificationconditionplugin {
                         WHERE courseid = :courseid
                              AND userid = :userid
                             AND eventname = :eventname
+                            AND realuserid IS NULL
                   ORDER BY timecreated
                         LIMIT 1';
 

@@ -168,8 +168,10 @@ class rule {
 
     /** Effect: read a rule in a course (export, report, context check, the source of a clone). */
     public const EFFECT_VIEW = 'view';
-    /** Effect: change a rule (edit, pause or resume, assign). */
+    /** Effect: change a rule (edit, pause or resume). */
     public const EFFECT_MANAGE = 'manage';
+    /** Effect: change the courses and categories a rule is assigned to; {@see helper\rule_assignment} asks each of them. */
+    public const EFFECT_ASSIGN = 'assign';
     /** Effect: delete a rule. */
     public const EFFECT_DELETE = 'delete';
     /** Effect: offer one's own rule to the site, or withdraw the offer. */
@@ -241,7 +243,8 @@ class rule {
             $this->set_defaultrule($rule->defaultrule);
             $this->set_template($this->ruleaction == self::RULE_CLONE ? $type : $rule->template);
             ;
-            $this->set_forced($rule->forced);
+            // Required is what a manager made of the source: the copy is its writer's to change.
+            $this->set_forced($this->ruleaction == self::RULE_CLONE ? self::NONFORCED_RULE : $rule->forced);
             $this->set_timesfired($rule->timesfired);
             $this->set_runtime($rule->runtime);
         }
@@ -1001,7 +1004,7 @@ class rule {
             return;
         }
 
-        if (notificationsagent::get_rebuild_token($this->get_id(), $courseid) !== $token) {
+        if (notificationsagent::is_rebuild_superseded((int) $this->get_id(), $courseid, $token)) {
             return;
         }
 
@@ -1022,7 +1025,7 @@ class rule {
         }
 
         foreach ($subplugintuples as [$subplugin, $complementary]) {
-            if (notificationsagent::get_rebuild_token($this->get_id(), $courseid) !== $token) {
+            if (notificationsagent::is_rebuild_superseded((int) $this->get_id(), $courseid, $token)) {
                 return;
             }
 
@@ -1472,6 +1475,22 @@ class rule {
 
         return !$action->is_send_once(notificationsagent::GENERIC_USERID)
             || (int) ($parameters[notificationplugin::UI_USER] ?? 0) === $userid;
+    }
+
+    /**
+     * Whether a condition or an exception names an activity that is not one of the course's.
+     *
+     * @param int $courseid Course id
+     * @return bool
+     */
+    public function names_activity_of_another_course(int $courseid): bool {
+        foreach ([...array_values($this->get_conditions()), ...array_values($this->get_exceptions())] as $element) {
+            if ($element->names_activity_of_another_course($courseid)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -2920,6 +2939,15 @@ class rule {
         $capabilities = $isownrule || $hasmanagecourserule
             ? \local_notificationsagent\helper\helper::get_capabilities($context)
             : \local_notificationsagent\helper\helper::get_default_capabilities($context);
+        // The card of a required rule shows its link disabled; another rule offers no edit the editor would refuse.
+        if (
+            !empty($capabilities['edit'])
+            && (int) $this->get_forced() !== self::FORCED_RULE
+            && (int) $this->get_template() === self::RULE_TYPE
+            && !$this->allows($context, self::EFFECT_MANAGE)
+        ) {
+            $capabilities['edit'] = false;
+        }
 
         return $capabilities;
     }
@@ -3230,11 +3258,16 @@ class rule {
      *
      * Read: the owner from any course they hold the door's capability in (assign.php offers their
      * rules for cloning); anybody else only for a rule of the course, as the rule lists show it to
-     * them. Every other effect needs a rule of the course, and: manage, the owner, manageallrule,
+     * them. Every other effect needs a rule of the course, and: manage and assign, the owner, manageallrule,
      * managecourserule over a rule (not a template) assigned to the course itself whose creator is a
      * non-student of it, or managesiterule on the site course; delete, the owner, manageallrule or
      * managesiterule; share, the owner or manageallrule; review a share, a rule its owner offered (the
      * door's capability is the right).
+     *
+     * A save rewrites the rule wherever it is assigned and makes the editor its owner, so to manage somebody else's
+     * rule is asked in its other courses too ({@see self::may_manage_elsewhere()}). A rule a manager made required
+     * is not its owner's to change, delete or share: that takes manageallrule, managesiterule on the site course or
+     * forcerule, the right that made it required.
      *
      * @param context_course $context The course context the door acts in.
      * @param string $effect One of the EFFECT_* constants.
@@ -3256,16 +3289,30 @@ class rule {
             return false;
         }
 
+        if (
+            (int) $this->get_forced() === self::FORCED_RULE
+            && in_array($effect, [self::EFFECT_MANAGE, self::EFFECT_DELETE, self::EFFECT_SHARE], true)
+            && !$manageall && !$managesite
+            && !has_capability('local/notificationsagent:forcerule', context_course::instance(SITEID))
+        ) {
+            return false;
+        }
+
         switch ($effect) {
             case self::EFFECT_VIEW:
                 return $manageall || $managesite
                     || (($managecourse || has_capability('local/notificationsagent:viewcourserule', $context))
                         && $this->listed_for_course_staff($courseid));
             case self::EFFECT_MANAGE:
+            case self::EFFECT_ASSIGN:
                 // The course's own rules as its list shows them ({@see self::get_rules_index()}): a rule assigned to a
                 // category is not this course's to manage because its creator teaches another course of it.
-                return $isowner || $manageall || $managesite
-                    || ($managecourse && !empty(self::get_course_rules($courseid, true, $this->get_id(), false, true)));
+                if ($isowner || $managesite) {
+                    return true;
+                }
+                return ($manageall
+                    || ($managecourse && !empty(self::get_course_rules($courseid, true, $this->get_id(), false, true))))
+                    && ($effect === self::EFFECT_ASSIGN || $this->may_manage_elsewhere($courseid));
             case self::EFFECT_DELETE:
                 return $isowner || $manageall || has_capability('local/notificationsagent:managesiterule', $context);
             case self::EFFECT_SHARE:
@@ -3275,6 +3322,44 @@ class rule {
         }
 
         return false;
+    }
+
+    /**
+     * Whether the current user may manage the rule in every course and category it is assigned to besides this course.
+     *
+     * In a course, as somebody who runs its rules now ({@see self::owner_is_live_in_course()}); in a category, or on the
+     * site course, only with manageallrule there: nobody else answers for every course the rule reaches.
+     *
+     * @param int $courseid The course already asked about.
+     * @return bool
+     */
+    private function may_manage_elsewhere(int $courseid): bool {
+        global $DB, $USER;
+
+        foreach ($DB->get_records('notificationsagent_context', ['ruleid' => $this->get_id()]) as $assignment) {
+            $iscourse = (int) $assignment->contextid === CONTEXT_COURSE;
+            if ($iscourse && (int) $assignment->objectid === $courseid) {
+                continue;
+            }
+            $context = $iscourse
+                ? context_course::instance($assignment->objectid, IGNORE_MISSING)
+                : \context_coursecat::instance($assignment->objectid, IGNORE_MISSING);
+            if (!$context || has_capability('local/notificationsagent:manageallrule', $context)) {
+                continue;
+            }
+            $manages = $iscourse && (int) $assignment->objectid !== (int) SITEID
+                && has_capability('local/notificationsagent:managecourserule', $context)
+                && self::owner_is_live_in_course(
+                    (int) $USER->id,
+                    $context,
+                    static fn($above) => has_capability('local/notificationsagent:managecourserule', $above)
+                );
+            if (!$manages) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

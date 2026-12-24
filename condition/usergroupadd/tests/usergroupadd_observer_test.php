@@ -310,6 +310,9 @@ final class usergroupadd_observer_test extends \advanced_testcase {
 
         $sink = $this->redirectMessages();
         groups_delete_group($id);
+        foreach (\core\task\manager::get_adhoc_tasks(\local_notificationsagent\task\notify_broken_rule_task::class) as $task) {
+            $task->execute();
+        }
         $messages = $sink->get_messages();
         $sink->close();
 

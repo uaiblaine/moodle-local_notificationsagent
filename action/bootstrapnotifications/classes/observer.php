@@ -51,11 +51,25 @@ class notificationsaction_bootstrapnotifications_observer {
             return false;
         }
 
+        // Shown once, to the person it is for: it waits while somebody else is logged in as them.
+        if (\core\session\manager::is_loggedinas() || !static::has_page()) {
+            return false;
+        }
+
         $messages = bootstrapmessages::get_records(['userid' => $event->userid, 'courseid' => $event->courseid]);
 
         foreach ($messages as $message) {
             \core\notification::success($message->get('message'));
             $message->delete();
         }
+    }
+
+    /**
+     * Whether the request can show a notification: a web service, as the Moodle app calls, has no page to show it in.
+     *
+     * @return bool
+     */
+    protected static function has_page(): bool {
+        return !defined('WS_SERVER') || !WS_SERVER;
     }
 }

@@ -186,6 +186,50 @@ final class rules_test extends \advanced_testcase {
     }
 
     /**
+     * A student does not read what a rule wrote to somebody else about them, nor learns of it from a filter.
+     */
+    public function test_a_message_to_somebody_else_is_not_the_students_to_read(): void {
+        global $DB;
+
+        $record = $DB->get_record('notificationsagent_report', [
+            'courseid' => $this->courses['a']->id,
+            'userid' => $this->users['student1']->id,
+        ]);
+        unset($record->id);
+        $teacherid = (int) $this->users['teacher']->id;
+        $studentid = (int) $this->users['student1']->id;
+        // The id as the form stores it, as a restore does, and with an error noted after it.
+        $details = [
+            'to_teacher' => ['user' => (string) $teacherid],
+            'to_teacher_number' => ['user' => $teacherid],
+            'to_teacher_failed' => ['user' => (string) $teacherid, 'error' => 'Failed'],
+            'to_longer_id' => ['user' => $studentid . '0'],
+            'to_student' => ['user' => (string) $studentid],
+            'to_student_number' => ['user' => $studentid],
+            'to_student_failed' => ['user' => $studentid, 'error' => 'Failed'],
+            'quotes_the_key' => ['message' => '"user":"' . $teacherid . '"'],
+        ];
+        foreach ($details as $label => $detail) {
+            $record->actiondetail = json_encode(['row' => $label] + $detail);
+            $DB->insert_record('notificationsagent_report', $record);
+        }
+        $context = $this->get_report_context('course');
+
+        $this->setUser($this->users['student1']);
+        $own = ['a_student1', 'quotes_the_key', 'to_student', 'to_student_failed', 'to_student_number'];
+        $this->assertSame($own, $this->get_report_rows($context, []));
+        $probe = [
+            'rule:actiondetail_operator' => \core_reportbuilder\local\filters\text::CONTAINS,
+            'rule:actiondetail_value' => 'to_teacher',
+        ];
+        $this->assertSame([], $this->get_report_rows($context, $probe));
+
+        // Control: whoever sees the course's report reads them.
+        $this->setUser($this->users['teacher']);
+        $this->assertSame(['to_teacher', 'to_teacher_failed', 'to_teacher_number'], $this->get_report_rows($context, $probe));
+    }
+
+    /**
      * Test the filters shown to each actor and the user filter options.
      *
      * @param string $actor User label

@@ -146,7 +146,7 @@ class courseend extends notificationconditionplugin {
      * @return bool
      */
     public function validation($courseid, &$array = null, $onlyverifysiteid = false) {
-        if ($validation = parent::validation($courseid, $array) == 'break') {
+        if (($validation = parent::validation($courseid, $array)) === 'break') {
             return true;
         }
 

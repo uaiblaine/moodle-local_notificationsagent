@@ -106,7 +106,7 @@ class notificationscondition_usergroupadd_observer {
             $subplugin = new usergroupadd($data->ruleid, $data->id);
             if (!$subplugin->validation($courseid)) {
                 $broken[$data->ruleid] = true;
-                broken_rule::pause_and_notify((int) $data->ruleid, $courseid);
+                broken_rule::pause_and_notify_later((int) $data->ruleid, $courseid);
             }
         }
     }

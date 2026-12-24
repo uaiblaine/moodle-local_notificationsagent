@@ -174,4 +174,36 @@ final class bootstrapnotifications_observer_test extends \advanced_testcase {
                 'message 2' => ['{"message":"Message content"}', 0],
         ];
     }
+
+    /**
+     * A visit through a web service, which has no page, leaves the pop-up for the next page the user opens.
+     */
+    public function test_a_web_service_leaves_the_popup_waiting(): void {
+        $popup = new bootstrapmessages();
+        $popup->set('userid', self::$user->id)->set('courseid', self::$coursetest->id)->set('message', 'Waiting')->save();
+        $event = \core\event\course_viewed::create([
+            'context' => self::$coursecontext,
+            'userid' => self::$user->id,
+            'courseid' => self::$coursetest->id,
+        ]);
+        // WS_SERVER is a constant of the request, so the answer is given by a subclass.
+        $service = new class extends \notificationsaction_bootstrapnotifications_observer {
+            /**
+             * As in a web service.
+             *
+             * @return bool
+             */
+            protected static function has_page(): bool {
+                return false;
+            }
+        };
+        $own = ['userid' => self::$user->id];
+
+        $service::course_viewed($event);
+        $this->assertSame(1, bootstrapmessages::count_records($own));
+
+        // Control: the same visit to a page shows it.
+        $event->trigger();
+        $this->assertSame(0, bootstrapmessages::count_records($own));
+    }
 }

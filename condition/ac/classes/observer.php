@@ -100,7 +100,7 @@ class notificationscondition_ac_observer {
             $subplugin = new ac($condition->ruleid, $condition->id);
             if (!$subplugin->validation($courseid)) {
                 $broken[$condition->ruleid] = true;
-                broken_rule::pause_and_notify((int) $condition->ruleid, $courseid);
+                broken_rule::pause_and_notify_later((int) $condition->ruleid, $courseid);
             }
         }
     }

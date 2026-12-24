@@ -54,7 +54,7 @@ class rebuild_rule_triggers_task extends adhoc_task {
         $courseid = (int) $data->courseid;
         $token = (int) $data->token;
 
-        if (notificationsagent::get_rebuild_token($ruleid, $courseid) !== $token) {
+        if (notificationsagent::is_rebuild_superseded($ruleid, $courseid, $token)) {
             return;
         }
 

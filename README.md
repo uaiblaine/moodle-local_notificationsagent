@@ -35,12 +35,12 @@ or until a privacy request erases them.
 |---|---|
 | `notificationsagent_rule` | Each rule and template: name, status, sharing state, the user who created it (`createdby`) and when. |
 | `notificationsagent_condition` | The conditions and exceptions of each rule, with their parameters. |
-| `notificationsagent_action` | The actions of each rule, with their parameters (message subject and body, group, forum, recipient). |
+| `notificationsagent_action` | The actions of each rule, with their parameters (message subject and body, group, forum, recipient). The recipient's id is erased when that person asks or their account is deleted; a name typed in the text is not found. |
 | `notificationsagent_context` | The courses and categories each rule is assigned to. |
 | `notificationsagent_triggers` | When a time-based condition next becomes true, per rule, course and user. |
 | `notificationsagent_cache` | When each condition is met, per rule, course and user; the triggers are worked out from it. |
 | `notificationsagent_launched` | How many times each rule fired for each user in each course, and when. |
-| `notificationsagent_report` | One row per action run: rule, user, course, action and the details sent (message text). |
+| `notificationsagent_report` | One row per action run: rule, user, course, action and the details sent (message text). A student reads their own rows, except those of messages sent to somebody else about them. |
 | `notificationsagent_crseview` | (condition `sessionstart`) The first time each user opened each course. |
 | `notificationsagent_cmview` | (condition `activitystudentend`) The first time each user opened each activity. |
 | `notificationsagent_bootstrap` | (action `bootstrapnotifications`) Pop-up notifications waiting to be shown to a user in a course, with their text. |
@@ -58,6 +58,12 @@ or until a privacy request erases them.
 - Dates are looked at every night. A rule that reaches a course by assignment, resume, restore or because the course is shown
   is scheduled in the background for dates still to come or at most a week old; saving the rule in the course has no such
   limit.
+- A message to a chosen person who is not a student of the course, such as a tutor, is sent for each student a rule is
+  evaluated for. A chosen student is written to about themselves only.
+- A rule that names an activity runs only in that activity's course, also when it is assigned to a category.
+- The days of the "on dates" condition are days of the server's time zone.
+- Pop-up notifications are shown on the course page of the site, to the student in person; the Moodle app does not show them.
+- When a group, a grouping or the person a rule writes to is deleted, the rule is paused and its owner is told an hour later.
 - A course reset that changes the course dates starts the count of every rule of the course again.
 
 ### Capabilities
@@ -70,14 +76,14 @@ or until a privacy request erases them.
 | `local/notificationsagent:viewcourserule` | View all the rules of a course | teachers |
 | `local/notificationsagent:manageallrule` | Manage every rule, whoever created it | manager |
 | `local/notificationsagent:createrule` | Create a rule | manager, teachers, student |
-| `local/notificationsagent:editrule` | Edit a rule | manager, teachers, student |
+| `local/notificationsagent:editrule` | Edit a rule; somebody else's also asks for the right in every other course it is assigned to | manager, teachers, student |
 | `local/notificationsagent:checkrulecontext` | Check the context of a rule | manager, teachers, student |
 | `local/notificationsagent:deleterule` | Delete a rule | manager, teachers, student |
 | `local/notificationsagent:updaterulestatus` | Pause or resume a rule | manager, teachers, student |
 | `local/notificationsagent:exportrule` | Export a rule | manager, teachers |
 | `local/notificationsagent:importrule` | Import a rule | manager, teachers |
 | `local/notificationsagent:assignrule` | Assign a template to courses and categories | manager |
-| `local/notificationsagent:forcerule` | Force a template on courses | manager |
+| `local/notificationsagent:forcerule` | Make a rule required on its courses, and change, pause, delete or share one that is: its author no longer can | manager |
 | `local/notificationsagent:updateruleshare` | Ask for a rule to be shared as a template | manager, teachers |
 | `local/notificationsagent:shareruleall` | Approve the sharing of a rule | manager |
 | `local/notificationsagent:unshareruleall` | Reject the sharing of a rule | manager |

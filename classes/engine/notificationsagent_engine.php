@@ -75,6 +75,10 @@ class notificationsagent_engine {
             if ($rule->uses_disabled_subplugin()) {
                 continue;
             }
+            // Skipped whole too: without the exception that names another course's activity it would reach more people.
+            if ($rule->names_activity_of_another_course((int) $courseid)) {
+                continue;
+            }
             // Whoever the trigger is for: a user, or everybody at once in a rule that fires for the whole course.
             $subjects = [(int) $userid];
             if ($userid == notificationsagent::GENERIC_USERID && !$rule->get_isgeneric()) {
@@ -173,13 +177,14 @@ class notificationsagent_engine {
     ): array {
         $actionparams = json_decode($action->get_parameters(), true);
         $hasuser = (int) ($actionparams[notificationplugin::UI_USER] ?? 0);
-        // Somebody who runs the course's rules is told about each student; anybody else, only about themselves.
         $personal = $hasuser && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $hasuser);
 
         if ($subjectid !== notificationsagent::GENERIC_USERID) {
-            // If the action has a specific user, send the action only to that user.
+            // A student is told about themselves only. Anybody else the rule names, a tutor or a manager, is told about
+            // each student.
+            $another = $personal && $hasuser !== $subjectid && notificationsagent::has_student_role($hasuser, $coursecontext);
             // What the course's firing did once for everybody is not done again for somebody who came later.
-            $skipped = ($personal && $hasuser !== $subjectid) || ($late && !rule::is_action_for($action, $subjectid));
+            $skipped = $another || ($late && !rule::is_action_for($action, $subjectid));
 
             return $skipped ? [] : [$subjectid];
         }

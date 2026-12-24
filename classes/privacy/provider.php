@@ -40,15 +40,17 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\contextlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request;
+use local_notificationsagent\local\recipient;
 use local_notificationsagent\local\rule_eraser;
 
 /**
  * Provider user data class
  *
  * A rule is its creator's data in every course or category it is assigned to, and in the system context
- * once nothing is assigned (a soft-deleted rule keeps its row). The report, launched, triggers and cache
- * rows are their user's data in the course they name. Every finder below reads the same sets the delete
- * methods act on: {@see self::rules_of_users()} and {@see self::COURSE_USER_TABLES}.
+ * once nothing is assigned (a soft-deleted rule keeps its row). An action that writes to one person is that
+ * person's data in the same contexts as its rule. The report, launched, triggers and cache rows are their
+ * user's data in the course they name. Every finder below reads the same sets the delete methods act on:
+ * {@see self::rules_of_users()}, {@see self::actions_in_context()} and {@see self::COURSE_USER_TABLES}.
  */
 class provider implements
     \core_privacy\local\metadata\provider,
@@ -81,6 +83,12 @@ class provider implements
                 'createdat' => 'privacy:metadata:createdat',
             ],
             'privacy:metadata:notificationsagentrule'
+        );
+
+        $collection->add_database_table(
+            'notificationsagent_action',
+            ['parameters' => 'privacy:metadata:notificationsagent_action:parameters'],
+            'privacy:metadata:notificationsagent_action'
         );
 
         $collection->add_database_table(
@@ -138,6 +146,8 @@ class provider implements
      * @return  contextlist   $contextlist  The contextlist containing the list of contexts used in this plugin.
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
+        global $DB;
+
         $contextlist = new contextlist();
 
         foreach (self::ASSIGNMENT_LEVELS as $level) {
@@ -149,7 +159,21 @@ class provider implements
             $contextlist->add_from_sql($sql, ['assignmentlevel' => $level, 'contextlevel' => $level, 'userid' => $userid]);
         }
 
-        if (rule_eraser::unassigned_rules([$userid])) {
+        $addressing = recipient::rules_addressing($userid);
+        if ($addressing) {
+            [$rulesql, $ruleparams] = $DB->get_in_or_equal($addressing, SQL_PARAMS_NAMED, 'rule');
+            foreach (self::ASSIGNMENT_LEVELS as $level) {
+                $contextlist->add_from_sql(
+                    "SELECT ctx.id
+                       FROM {notificationsagent_context} nctx
+                       JOIN {context} ctx ON ctx.instanceid = nctx.objectid AND ctx.contextlevel = :contextlevel
+                      WHERE nctx.contextid = :assignmentlevel AND nctx.ruleid {$rulesql}",
+                    ['assignmentlevel' => $level, 'contextlevel' => $level] + $ruleparams
+                );
+            }
+        }
+
+        if (rule_eraser::unassigned_rules([$userid]) || array_intersect($addressing, rule_eraser::unassigned_rules())) {
             $contextlist->add_system_context();
         }
 
@@ -167,7 +191,9 @@ class provider implements
     /**
      * Export all user data for the specified user, in the specified contexts.
      *
-     * Each context gets only its own rows: the rules assigned to it and the rows naming its course.
+     * Each context gets only its own rows: the rules assigned to it, their actions that write to the user, and the rows
+     * naming its course. A report row about a message somebody else was sent goes without its text, as the report
+     * itself keeps it from the user ({@see recipient::sql_is_another()}).
      *
      * @param approved_contextlist $contextlist The approved contexts to export information for.
      */
@@ -195,11 +221,35 @@ class provider implements
                 );
             }
 
+            $actions = array_filter(
+                self::actions_in_context($context),
+                static fn(\stdClass $action): bool => $action->recipientid === $userid
+            );
+            if ($actions) {
+                request\writer::with_context($context)->export_data(
+                    ['notificationsagent_action'],
+                    (object) ['actions' => array_values($actions)]
+                );
+            }
+
             if ($context->contextlevel != CONTEXT_COURSE) {
                 continue;
             }
+            [$anothersql, $anotherparams] = recipient::sql_is_another('actiondetail', $userid);
+            $forothers = $DB->get_records_select_menu(
+                'notificationsagent_report',
+                "userid = :userid AND courseid = :courseid AND {$anothersql}",
+                ['userid' => $userid, 'courseid' => $context->instanceid] + $anotherparams,
+                '',
+                'id, userid'
+            );
             foreach (self::COURSE_USER_TABLES as $table) {
                 $records = $DB->get_records($table, ['userid' => $userid, 'courseid' => $context->instanceid], 'id');
+                if ($table === 'notificationsagent_report') {
+                    foreach (array_intersect_key($records, $forothers) as $record) {
+                        $record->actiondetail = null;
+                    }
+                }
                 if ($records) {
                     request\writer::with_context($context)->export_data([$table], (object) ['records' => array_values($records)]);
                 }
@@ -246,6 +296,7 @@ class provider implements
                  LEFT JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id
                      WHERE nctx.id IS NULL";
             $userlist->add_from_sql('createdby', $sql, []);
+            self::add_recipients($userlist);
             return;
         }
 
@@ -263,6 +314,7 @@ class provider implements
             $sql,
             ['assignmentlevel' => $context->contextlevel, 'objectid' => $context->instanceid]
         );
+        self::add_recipients($userlist);
 
         if ($context->contextlevel == CONTEXT_COURSE) {
             foreach (self::COURSE_USER_TABLES as $table) {
@@ -298,6 +350,9 @@ class provider implements
 
         if ($context instanceof \context_system) {
             rule_eraser::erase_unassigned_rules($userids);
+            if ($userids !== null) {
+                recipient::forget($userids, rule_eraser::unassigned_rules());
+            }
             return;
         }
 
@@ -319,6 +374,43 @@ class provider implements
         }
 
         rule_eraser::detach_context($context->contextlevel, $context->instanceid, $userids);
+        if ($userids !== null) {
+            // The rules other people wrote stay, without the person they wrote to.
+            recipient::forget($userids, rule_eraser::rules_in_context($context->contextlevel, $context->instanceid));
+        }
+    }
+
+    /**
+     * Add the people the actions of the context's rules write to.
+     *
+     * @param userlist $userlist The userlist, its context one a rule can live in
+     * @return void
+     */
+    private static function add_recipients(userlist $userlist): void {
+        global $DB;
+
+        $userids = array_column(self::actions_in_context($userlist->get_context()), 'recipientid');
+        if ($userids) {
+            [$usersql, $params] = $DB->get_in_or_equal(array_unique($userids), SQL_PARAMS_NAMED);
+            $userlist->add_from_sql('id', "SELECT id FROM {user} WHERE id {$usersql}", $params);
+        }
+    }
+
+    /**
+     * The actions that write to one person, of the rules that live in the context.
+     *
+     * @param \context $context Course, category or system context
+     * @return array Action rows ({@see recipient::actions_of_rules()})
+     */
+    private static function actions_in_context(\context $context): array {
+        if ($context instanceof \context_system) {
+            return recipient::actions_of_rules(rule_eraser::unassigned_rules());
+        }
+        if (!in_array($context->contextlevel, self::ASSIGNMENT_LEVELS)) {
+            return [];
+        }
+
+        return recipient::actions_of_rules(rule_eraser::rules_in_context($context->contextlevel, $context->instanceid));
     }
 
     /**

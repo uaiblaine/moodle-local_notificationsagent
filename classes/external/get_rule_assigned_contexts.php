@@ -86,7 +86,7 @@ class get_rule_assigned_contexts extends external_api {
                 $context,
                 $ruleid,
                 'local/notificationsagent:assignrule',
-                rule::EFFECT_MANAGE
+                rule::EFFECT_ASSIGN
             );
             $assigned = rule_assignment::get_assigned_contexts($instance->get_id());
             $result['category'] = array_map('intval', $assigned['category']);

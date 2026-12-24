@@ -684,6 +684,22 @@ abstract class notificationplugin {
     }
 
     /**
+     * Whether the element names an activity that is not one of the course's.
+     *
+     * A rule assigned to several courses, or to a category, names an activity of one of them.
+     *
+     * @param int $courseid Course id
+     * @return bool False for an element that names no activity
+     */
+    public function names_activity_of_another_course(int $courseid): bool {
+        global $DB;
+
+        $cmid = (int) ($this->get_activity_cmid(json_decode($this->get_parameters() ?? '', true), $courseid) ?? 0);
+
+        return $cmid > 0 && !$DB->record_exists('course_modules', ['id' => $cmid, 'course' => $courseid]);
+    }
+
+    /**
      * Save data (insert/update/delete)
      *
      * An update or a delete writes only a row of the rule being saved: the element's id comes from

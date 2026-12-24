@@ -120,8 +120,10 @@ class itemgraded extends notificationconditionplugin {
      * @return bool
      */
     private static function is_grade_visible_to(object $item, object $grade, int $courseid, int $userid): bool {
-        // Core folds the item's hidden state into the grade's (grade_grade::is_hidden()), so the item test is a floor.
-        if (empty($item->hidden) && empty($grade->hidden)) {
+        // Core folds the item's hidden state into the grade's (grade_grade::is_hidden()), so the item test is a floor. The
+        // grade itself keeps the date it is hidden until, which only is_hidden() compares with today.
+        $hidden = $grade instanceof \grade_grade ? $grade->is_hidden() : !empty($item->hidden) || !empty($grade->hidden);
+        if (!$hidden) {
             return true;
         }
 
@@ -148,7 +150,38 @@ class itemgraded extends notificationconditionplugin {
             return notificationsagent::now();
         }
 
+        // Nothing happens on the day a hidden grade is shown, so the grade that will meet the condition then names it.
+        if (!$isachieved) {
+            $estimate = $this->shown_on(
+                json_decode($context->get_params()),
+                (int) $context->get_courseid(),
+                (int) $context->get_userid()
+            );
+        }
+
         return $estimate;
+    }
+
+    /**
+     * When a grade that meets the condition stops being hidden.
+     *
+     * @param \stdClass $params Condition parameters
+     * @param int $courseid Course id
+     * @param int $userid User id
+     * @return int|null Null when it is not hidden until a date still to come, or does not meet the condition
+     */
+    private function shown_on(\stdClass $params, int $courseid, int $userid): ?int {
+        $itemid = (int) ($params->{self::UI_GRADEITEM} ?? 0)
+            ?: $this->first_grade_item_id((int) ($params->{self::UI_ACTIVITY} ?? 0));
+        $item = $itemid ? \grade_item::fetch(['id' => $itemid, 'courseid' => $courseid, 'itemtype' => 'mod']) : false;
+        $grade = $item ? $item->get_grade($userid, false) : false;
+        if (!$grade || $grade->finalgrade === null) {
+            return null;
+        }
+        $until = (int) $grade->get_hidden();
+        $meets = notificationsagent::evaluate_expression($params->{self::UI_OP}, $grade->finalgrade, $params->{self::UI_GRADE});
+
+        return $meets && $until > notificationsagent::now() ? $until : null;
     }
 
     /**
