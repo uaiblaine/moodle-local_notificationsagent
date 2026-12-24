@@ -898,6 +898,7 @@ class notificationsagent {
         $insertdata = [];
         $rule = null;
         if ($contextuser <= 0 && !$content) {
+            // The gate asks the rule, and an availability restriction reads its owner there: without one it admits nobody.
             $rule = $context->get_rule() ?? rule::create_instance((int) $ruleid);
             $context->set_rule($rule);
         }
