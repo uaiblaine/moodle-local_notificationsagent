@@ -57,10 +57,14 @@ or until a privacy request erases them.
   subplugins is disabled is skipped.
 - Dates are looked at every night. A rule that reaches a course by assignment, resume, restore or because the course is
   shown is scheduled in the background for dates still to come or at most a week old; saving the rule has no such limit in
-  its course or, for a site rule, in the courses it was scheduled in. Of a rule with several dates the latest counts.
+  its course. Of a rule with several dates the latest counts.
   Exceptions, days of the week and "on dates" days that have begun are not dates of their own: "two days after the course
   start, except at the weekend" is not sent to a course of last year. Neither is "two days after the course start, except
   who is in group A": only a condition about each student is news there.
+- Saving a site rule, or a rule assigned to other courses too, schedules nobody new outside its own course. What it was
+  waiting for there, a date or a student, is asked again with the new conditions within the hour; an interval between two
+  messages goes on to its end; a rule that has ended or stopped somewhere does not start again. A student the edited rule
+  newly covers is reached after their next event or the nightly look at the dates.
 - When nobody meets the availability restriction on the day a rule is due, the rule asks again every day and goes out once
   somebody does. A repeating rule goes on from there.
 - A message to a chosen person who is not a student of the course, such as a tutor, is sent for each student a rule is

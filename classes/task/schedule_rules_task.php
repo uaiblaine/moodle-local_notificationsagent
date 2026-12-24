@@ -34,8 +34,7 @@ use local_notificationsagent\rule;
  * Schedules rules after a resume, a restore, an assignment, a reset, or a course or category that is shown.
  *
  * It only adds what is missing: what a rule has scheduled stays, and a date long past is not announced
- * ({@see rule::rebuild_triggers_for_course()}). A site rule saved in the editor is scheduled anew in the courses it was
- * scheduled in, as a save in a course does there.
+ * ({@see rule::rebuild_triggers_for_course()}).
  */
 class schedule_rules_task extends adhoc_task {
     /**
@@ -54,22 +53,16 @@ class schedule_rules_task extends adhoc_task {
      * @param int[] $courseids Courses
      * @param int[] $categoryids Categories, for the courses at any depth in them; a rule is scheduled there only where it
      *                           has nothing scheduled yet
-     * @param bool $saved Whether the rule was saved in the editor, and is scheduled in the courses
      * @return void
      */
-    public static function queue(int $ruleid, array $courseids, array $categoryids = [], bool $saved = false): void {
+    public static function queue(int $ruleid, array $courseids, array $categoryids = []): void {
         $courseids = array_values(array_diff(array_map('intval', $courseids), [(int) SITEID]));
         $categoryids = array_values(array_map('intval', $categoryids));
         if (!$courseids && !$categoryids) {
             return;
         }
         $task = new self();
-        $task->set_custom_data((object) [
-            'ruleid' => $ruleid,
-            'courseids' => $courseids,
-            'categoryids' => $categoryids,
-            'saved' => $saved,
-        ]);
+        $task->set_custom_data((object) ['ruleid' => $ruleid, 'courseids' => $courseids, 'categoryids' => $categoryids]);
         manager::queue_adhoc_task($task, true);
     }
 
@@ -84,7 +77,7 @@ class schedule_rules_task extends adhoc_task {
         notificationsagent::reset_course_visibility_cache();
 
         foreach ($data->courseids ?? [] as $courseid) {
-            $this->schedule((int) $courseid, $ruleid, $ruleid === 0, !empty($data->saved));
+            $this->schedule((int) $courseid, $ruleid, $ruleid === 0);
         }
         foreach ($data->categoryids ?? [] as $categoryid) {
             foreach (notificationsagent::get_course_ids_in_category((int) $categoryid) as $courseid) {
@@ -102,16 +95,15 @@ class schedule_rules_task extends adhoc_task {
      * @param int $courseid Course id
      * @param int $ruleid Rule id, or 0 for every rule
      * @param bool $onlynew Leave alone a rule with something scheduled in the course
-     * @param bool $saved Whether the rule was saved in the editor; a paused one is scheduled too, and waits
      * @return void
      */
-    private function schedule(int $courseid, int $ruleid, bool $onlynew, bool $saved = false): void {
+    private function schedule(int $courseid, int $ruleid, bool $onlynew): void {
         global $DB;
 
         if (!notificationsagent::is_course_visible_for_rules($courseid)) {
             return;
         }
-        $applying = $saved ? [$ruleid => true] : broken_rule::rules_applying_to_course($courseid);
+        $applying = broken_rule::rules_applying_to_course($courseid);
         foreach (array_keys($ruleid ? array_intersect_key($applying, [$ruleid => true]) : $applying) as $id) {
             if ($onlynew) {
                 $assigned = $DB->record_exists(
@@ -129,7 +121,7 @@ class schedule_rules_task extends adhoc_task {
             $rule->rebuild_triggers_for_course(
                 $courseid,
                 notificationsagent::get_rebuild_token($id, $courseid),
-                !$saved
+                true
             );
         }
     }

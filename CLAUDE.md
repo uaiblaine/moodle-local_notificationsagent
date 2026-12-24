@@ -158,8 +158,11 @@ yui/src/form/                          the rule form's YUI module (upstream code
   `names_activity_of_another_course()`, never the parameter.
 - **A group is also deleted by a course deletion and by a restore over the course**, and the rules go after it: its
   observers use `broken_rule::pause_and_notify_later()`.
-- **A trigger tells where a rule is under way**, so a save never deletes one that nothing replaces: a site rule's stay until
-  `schedule_rules_task` (its `saved` flag) rebuilds each course, and those of a hidden course until it is shown.
+- **A save schedules nobody new outside its own course; it wakes what waits** (`rule::wake_triggers()`: due now, for the
+  engine to ask with the new conditions). A trigger is one user's, and tells nothing about the course or the class: read as
+  "the rule is under way here", one visit wrote to a class of last year. A row with `ruleoff` (interval, end, stop) is left.
+- **A cache row belongs to the parameters it was worked out from**: an edit that changes them drops it
+  (`insert_update_delete()`), one that does not keeps the news a rule holds.
 - **A catch-up is not a save.** Tasks and rebuilds nobody asked for in the editor (`set_catchup(true)`) announce no date older
   than a week or than the upgrade (`catchupsince`); a new door that schedules rules goes through `schedule_rules_task`. The age
   is the whole rule's (`is_missed_moment()`), whichever condition or exception is scheduled: any of them brings the rule to be
