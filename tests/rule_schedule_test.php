@@ -423,33 +423,200 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
-     * An edited site rule is scheduled again, with its new date, in the courses it was scheduled in.
+     * An edited site rule has its new date where it was waiting, as soon as the trigger task has run.
      *
      * @return void
      */
     public function test_an_edited_site_rule_is_scheduled_again(): void {
-        global $DB;
-
         $course = $this->course(self::NOW + 3 * DAYSECS);
         $ruleid = $this->rule(SITEID, [], [], [$course->id]);
         $this->night('coursestart');
         $this->assertSame([self::NOW + 5 * DAYSECS], $this->dates($ruleid, $course->id));
 
         $this->edit($ruleid, SITEID, 7);
-        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->cron(self::NOW);
         $this->assertSame([self::NOW + 10 * DAYSECS], $this->dates($ruleid, $course->id));
+    }
 
-        // Saved again, a repetition that the upgrade had left stopped starts again, however old its date.
+    /**
+     * A site rule that had gone out, or had stopped, in the courses of past years does not start again there when it is
+     * edited: the marks an upgrade leaves are of what is over.
+     *
+     * @return void
+     */
+    public function test_an_edit_of_a_site_rule_leaves_what_is_over(): void {
+        global $DB;
+
         $old = $this->course(self::NOW - YEARSECS);
-        $stopped = $this->rule(SITEID, [], [], [$old->id], 3);
-        $this->launched($stopped, $old->id, notificationsagent::GENERIC_USERID, 1, self::NOW - 40 * DAYSECS);
-        $this->trigger($stopped, $old->id, notificationsagent::GENERIC_USERID, 0, self::NOW - 40 * DAYSECS);
-        $DB->set_field('notificationsagent_triggers', 'startdate', null, ['ruleid' => $stopped]);
+        $current = $this->course(self::NOW - DAYSECS);
+        foreach ([$old, $current] as $course) {
+            $this->getDataGenerator()->create_and_enrol($course, 'student');
+        }
+        $courseids = [$old->id, $current->id];
+        $finished = $this->rule(SITEID, [], [], $courseids);
+        $stopped = $this->rule(SITEID, [], [], $courseids, 5);
+        foreach ([$finished => 1, $stopped => 2] as $ruleid => $timesfired) {
+            $this->launched($ruleid, $old->id, notificationsagent::GENERIC_USERID, $timesfired, self::NOW - 300 * DAYSECS);
+            $this->trigger($ruleid, $old->id, notificationsagent::GENERIC_USERID, 0, self::NOW - 300 * DAYSECS);
+        }
+        $DB->set_field('notificationsagent_triggers', 'startdate', null);
         $this->night('coursestart');
-        $this->assertFalse($DB->record_exists_select('notificationsagent_triggers', 'ruleid = ? AND startdate > 0', [$stopped]));
-        $this->edit($stopped, SITEID, 3);
+        $sink = $this->redirectMessages();
+
+        // One is to go out twice from now on, a word of the other is corrected.
+        $this->edit($finished, SITEID, 2, 2);
+        $this->edit($stopped, SITEID, 2);
+        for ($day = 0; $day < 4; $day++) {
+            $this->runAdhocTasks(schedule_rules_task::class);
+            $this->cron(self::NOW + $day * DAYSECS);
+            $this->night('coursestart');
+        }
+        foreach ([$finished => 2, $stopped => 3] as $ruleid => $times) {
+            $this->assertEquals(
+                array_fill(0, $times, $current->id),
+                $DB->get_fieldset('notificationsagent_report', 'courseid', ['ruleid' => $ruleid]),
+                'control: it goes out in the course that has just begun, and in no other'
+            );
+        }
+        $this->assertCount(5, $sink->get_messages());
+    }
+
+    /**
+     * One student who opens a course of last year is no reason to write to its class when a site rule is edited.
+     *
+     * @return void
+     */
+    public function test_an_edit_of_a_site_rule_reaches_only_whom_it_waited_for(): void {
+        global $DB;
+
+        $category = $this->getDataGenerator()->create_category();
+        $old = $this->course(self::NOW - YEARSECS, ['category' => $category->id]);
+        $ruleid = $this->rule(SITEID, [['sessionend', '{"time":' . 7 * DAYSECS . '}']]);
+        [$ana, $bruno] = [$this->classmate($old), $this->classmate($old)];
+        rule_assignment::set_assigned_contexts($ruleid, [$category->id]);
         $this->runAdhocTasks(schedule_rules_task::class);
-        $this->assertSame([self::NOW], $this->dates($stopped, $old->id));
+        $this->visit($old, $ana);
+        $this->assertSame([self::NOW + 7 * DAYSECS], $this->dates($ruleid, $old->id));
+        $sink = $this->redirectMessages();
+
+        $this->save($ruleid, SITEID, ['sessionend' => ['days' => 3, 'hours' => 0, 'minutes' => 0]]);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->cron(self::NOW + HOURSECS);
+        $this->assertSame([], $sink->get_messages());
+        $this->cron(self::NOW + 3 * DAYSECS + HOURSECS);
+        $this->assertCount(1, $sink->get_messages());
+        $told = $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid]);
+        $this->assertEquals([$ana->id], $told, "control: the edit counts for whom the rule waited, not for {$bruno->id}");
+    }
+
+    /**
+     * A site rule about each student that an edit leaves with dates alone is scheduled as after an assignment: what waited
+     * for one student does not announce the start of a course that began long ago to its class.
+     *
+     * @return void
+     */
+    public function test_an_edit_into_a_rule_of_dates_announces_nothing_long_past(): void {
+        global $DB;
+
+        $courses = [$this->course(self::NOW - YEARSECS), $this->course(self::NOW - DAYSECS)];
+        $class = [];
+        foreach ($courses as $course) {
+            $class[$course->id] = [$this->classmate($course), $this->classmate($course)];
+        }
+        $ruleid = $this->rule(SITEID, [
+            ['coursestart', '{"time":' . 2 * DAYSECS . '}'],
+            ['sessionend', '{"time":' . 7 * DAYSECS . '}'],
+        ], [], array_column($courses, 'id'));
+        foreach ($courses as $course) {
+            $this->visit($course, $class[$course->id][0]);
+            $this->assertCount(1, $this->dates($ruleid, $course->id));
+        }
+        $sink = $this->redirectMessages();
+
+        $this->save($ruleid, SITEID, ['coursestart' => ['days' => 2, 'hours' => 0, 'minutes' => 0], 'sessionend' => null]);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->cron(self::NOW + HOURSECS);
+        $this->night('coursestart');
+        $this->assertSame([], $this->dates($ruleid, $courses[0]->id));
+        $this->assertSame([self::NOW + DAYSECS], $this->dates($ruleid, $courses[1]->id));
+        $this->cron(self::NOW + DAYSECS);
+        $this->assertCount(2, $sink->get_messages());
+        $this->assertEqualsCanonicalizing(
+            array_column($class[$courses[1]->id], 'id'),
+            $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid])
+        );
+    }
+
+    /**
+     * An edit keeps the news a site rule holds for its day, unless it is now about something else.
+     *
+     * @return void
+     */
+    public function test_an_edit_of_a_site_rule_keeps_the_news_it_holds(): void {
+        $course = $this->course(self::NOW - 40 * DAYSECS);
+        $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $rules = [];
+        foreach (['Same', 'Other'] as $text) {
+            $rules[$text] = $this->rule(
+                SITEID,
+                [['activitynewcontent', '{"modname":"page"}'], ['weekdays', '{"weekdays":[2]}']],
+                [],
+                [$course->id],
+                1,
+                ['messageagent', json_encode(['title' => 'T', 'message' => ['text' => $text]])]
+            );
+        }
+        $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        $this->cron(self::NOW);
+        $sink = $this->redirectMessages();
+
+        $this->save($rules['Same'], SITEID, ['activitynewcontent' => ['modname' => 'page']]);
+        $this->save($rules['Other'], SITEID, ['activitynewcontent' => ['modname' => 'quiz']]);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        for ($hour = 1; $hour < 48; $hour++) {
+            $this->cron(self::NOW + $hour * HOURSECS);
+        }
+        $sent = array_map(fn($message) => trim(strip_tags($message->fullmessage)), $sink->get_messages());
+        $this->assertSame(['Same'], $sent);
+    }
+
+    /**
+     * A date worked out from what the condition said before an edit does not hold the rule back later.
+     *
+     * @return void
+     */
+    public function test_an_edit_forgets_the_dates_of_the_old_condition(): void {
+        $course = $this->course(self::NOW - 5 * DAYSECS);
+        $student = $this->classmate($course);
+        $ruleid = $this->rule(SITEID, [
+            ['coursestart', '{"time":' . 90 * DAYSECS . '}'],
+            ['sessionend', '{"time":' . 7 * DAYSECS . '}'],
+        ], [], [$course->id]);
+        $this->night('coursestart');
+        $this->assertSame([self::NOW + 85 * DAYSECS], $this->dates($ruleid, $course->id));
+
+        $this->edit($ruleid, SITEID, 10);
+        $this->cron(self::NOW);
+        $this->assertSame([self::NOW + 5 * DAYSECS], $this->dates($ruleid, $course->id));
+        $this->visit($course, $student);
+        $this->assertSame([self::NOW + 7 * DAYSECS], $this->dates($ruleid, $course->id));
+    }
+
+    /**
+     * A rule saved in its course has its new date in the other courses it is assigned to as well.
+     *
+     * @return void
+     */
+    public function test_an_edited_rule_has_its_new_date_in_its_other_courses(): void {
+        $home = $this->course(self::NOW - DAYSECS);
+        $other = $this->course(self::NOW - DAYSECS);
+        $ruleid = $this->rule($home->id, [['coursestart', '{"time":' . 90 * DAYSECS . '}']], [], [$other->id]);
+        $this->night('coursestart');
+
+        $this->edit($ruleid, (int) $home->id, 10);
+        $this->assertSame([self::NOW + 9 * DAYSECS], $this->dates($ruleid, $home->id), 'control: its own course');
+        $this->cron(self::NOW);
+        $this->assertSame([self::NOW + 9 * DAYSECS], $this->dates($ruleid, $other->id));
     }
 
     /**
@@ -600,6 +767,7 @@ final class rule_schedule_test extends \advanced_testcase {
             }
             $this->edit($ruleid, (int) $home, 3);
         }
+        $this->assertSame([self::NOW + 22 * HOURSECS], $this->dates($repeating, $course->id), 'the interval goes on');
         $this->runAdhocTasks(schedule_rules_task::class);
         $this->runAdhocTasks(rebuild_rule_triggers_task::class);
         $this->cron(self::NOW + HOURSECS);
@@ -650,9 +818,10 @@ final class rule_schedule_test extends \advanced_testcase {
 
         $this->assertSame([], update_rule_status::execute($ruleid, true)['warnings']);
         $this->edit($ruleid, SITEID, 45);
-        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->cron(self::NOW);
         $this->assertSame([], update_rule_status::execute($ruleid, false)['warnings']);
         $this->runAdhocTasks(schedule_rules_task::class);
+        $this->cron(self::NOW);
         $this->assertSame([self::NOW + 5 * DAYSECS], $this->dates($ruleid, $course->id));
     }
 
@@ -1256,32 +1425,80 @@ final class rule_schedule_test extends \advanced_testcase {
      * @param int $ruleid Rule id
      * @param int $courseid Course the editor is opened in
      * @param int $days Days after the course start
+     * @param int|null $timesfired How many times it fires; as many as before by default
      * @return void
      */
-    private function edit(int $ruleid, int $courseid, int $days): void {
+    private function edit(int $ruleid, int $courseid, int $days, ?int $timesfired = null): void {
+        $this->save($ruleid, $courseid, ['coursestart' => ['days' => $days, 'hours' => 0, 'minutes' => 0]], $timesfired);
+    }
+
+    /**
+     * Save a rule in the editor.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course the editor is opened in
+     * @param array $conditions Condition name to the values of its fields, or to null to take the condition out
+     * @param int|null $timesfired How many times it fires; as many as before by default
+     * @return void
+     */
+    private function save(int $ruleid, int $courseid, array $conditions, ?int $timesfired = null): void {
         global $DB;
 
-        $conditionid = $DB->get_field(
-            'notificationsagent_condition',
-            'id',
-            ['ruleid' => $ruleid, 'pluginname' => 'coursestart'],
-            MUST_EXIST
-        );
-        rule::create_instance($ruleid)->save_form((object) [
+        $elements = [];
+        $fields = [];
+        foreach ($conditions as $name => $values) {
+            $id = $DB->get_field('notificationsagent_condition', 'id', ['ruleid' => $ruleid, 'pluginname' => $name], MUST_EXIST);
+            $elements[$id] = [
+                'pluginname' => $name,
+                'action' => $values === null
+                    ? editrule_form::FORM_JSON_ACTION_DELETE
+                    : editrule_form::FORM_JSON_ACTION_UPDATE,
+            ];
+            foreach ($values ?? [] as $field => $value) {
+                $fields["{$id}_{$name}_{$field}"] = $value;
+            }
+        }
+        rule::create_instance($ruleid)->save_form((object) ($fields + [
             'title' => 'Edited',
             'type' => rule::RULE_TYPE,
             'courseid' => $courseid,
-            'timesfired' => $DB->get_field('notificationsagent_rule', 'timesfired', ['id' => $ruleid]),
+            'timesfired' => $timesfired ?? $DB->get_field('notificationsagent_rule', 'timesfired', ['id' => $ruleid]),
             'runtime_group' => ['runtime_days' => 1, 'runtime_hours' => 0, 'runtime_minutes' => 0],
-            editrule_form::FORM_JSON_CONDITION => json_encode([
-                $conditionid => ['pluginname' => 'coursestart', 'action' => editrule_form::FORM_JSON_ACTION_UPDATE],
-            ]),
+            editrule_form::FORM_JSON_CONDITION => json_encode($elements),
             editrule_form::FORM_JSON_EXCEPTION => '[]',
             editrule_form::FORM_JSON_ACTION => '[]',
-            $conditionid . '_coursestart_days' => $days,
-            $conditionid . '_coursestart_hours' => 0,
-            $conditionid . '_coursestart_minutes' => 0,
-        ]);
+        ]));
+        rule::reset_isgeneric_cache();
+    }
+
+    /**
+     * A student of a course who was last there a year ago.
+     *
+     * @param \stdClass $course Course
+     * @return \stdClass
+     */
+    private function classmate(\stdClass $course): \stdClass {
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_user_course_lastaccess($student, $course, self::NOW - YEARSECS);
+
+        return $student;
+    }
+
+    /**
+     * A student opens a course now.
+     *
+     * @param \stdClass $course Course
+     * @param \stdClass $student Student
+     * @return void
+     */
+    private function visit(\stdClass $course, \stdClass $student): void {
+        global $DB;
+
+        $visited = ['courseid' => $course->id, 'userid' => $student->id];
+        $DB->set_field('user_lastaccess', 'timeaccess', $this->clock->time(), $visited);
+        $this->setUser($student);
+        \core\event\course_viewed::create(['context' => \context_course::instance($course->id)])->trigger();
+        $this->setAdminUser();
     }
 
     /**

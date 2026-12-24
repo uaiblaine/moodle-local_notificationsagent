@@ -46,7 +46,6 @@ use local_notificationsagent\notificationsagent;
 use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\helper\helper;
 use local_notificationsagent\local\rule_eraser;
-use local_notificationsagent\task\schedule_rules_task;
 use notificationscondition_ac\ac;
 use notificationscondition_ac\custominfo;
 use stdClass;
@@ -876,6 +875,27 @@ class rule {
     }
 
     /**
+     * Make what waits for the rule due now, wherever it does, so the next cron asks it with the rule as it is saved.
+     *
+     * A save schedules nobody new outside its own course: a trigger is one user's, and says nothing about the others of the
+     * course. A row with its ruleoff marks an interval, or a rule that ended or stopped for the user, and is left.
+     *
+     * @return void
+     */
+    private function wake_triggers(): void {
+        global $DB;
+
+        $now = notificationsagent::now();
+        $DB->set_field_select(
+            'notificationsagent_triggers',
+            'startdate',
+            $now,
+            'ruleid = :ruleid AND ruleoff IS NULL AND startdate > :now',
+            ['ruleid' => $this->get_id(), 'now' => $now]
+        );
+    }
+
+    /**
      * Whether the rule's messages are for a course: it is a rule, not a template nor one an older version marked as deleted,
      * and is assigned to the course, to its category or to one above.
      *
@@ -951,22 +971,6 @@ class rule {
              AND conditionid IN (SELECT id FROM {notificationsagent_condition} WHERE ruleid = :ruleid)',
             ['courseid' => $courseid, 'ruleid' => $this->get_id()]
         );
-    }
-
-    /**
-     * Delete all cache records of the rule/conditions
-     *
-     * @return void
-     */
-    private function delete_cache() {
-        global $DB;
-
-        $conditions = $this->get_conditions();
-        if (!empty($conditions)) {
-            $conditionsid = array_keys($conditions);
-            [$insql, $inparams] = $DB->get_in_or_equal($conditionsid);
-            $DB->delete_records_select('notificationsagent_cache', "conditionid $insql", $inparams);
-        }
     }
 
     /**
@@ -1868,21 +1872,9 @@ class rule {
             $this->update($data);
         }
 
+        $this->wake_triggers();
         $this->save_form_conditions_exceptions($data);
         $this->save_form_actions($data);
-
-        if ($data->courseid == SITEID) {
-            // The courses it was scheduled in are scheduled again with the new conditions. Its triggers stay until then:
-            // they tell where the rule was under way, and a hidden course is not scheduled before it is shown.
-            $courseids = $DB->get_fieldset_select(
-                'notificationsagent_triggers',
-                'DISTINCT courseid',
-                'ruleid = ?',
-                [$this->get_id()]
-            );
-            $this->delete_cache();
-            schedule_rules_task::queue((int) $this->get_id(), $courseids, [], true);
-        }
         $transaction->allow_commit();
 
         notificationsagent::invalidate_conditions_cache();
@@ -1967,7 +1959,7 @@ class rule {
 
         // Delete triggers from concrete courseid, only if not SITEID.
         if ($courseid != SITEID) {
-            // Those of a hidden course stay, for nothing replaces them now: they wake the rule once the course is shown.
+            // Those of a hidden course stay, for nothing replaces them now: due, they wake the rule once the course is shown.
             if (notificationsagent::is_course_visible_for_rules($courseid)) {
                 $this->delete_triggers($courseid);
             }

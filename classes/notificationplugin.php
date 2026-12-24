@@ -734,8 +734,13 @@ abstract class notificationplugin {
             // Update plugin.
         } else if ($action == editrule_form::FORM_JSON_ACTION_UPDATE) {
             $dataplugin->id = $id;
+            $stored = $DB->get_field($table, 'parameters', ['id' => $id]);
             if (!$DB->update_record($table, $dataplugin)) {
                 throw new moodle_exception('errorupdating', 'notificationplugin');
+            }
+            // The dates worked out from the old parameters, and the events recorded for them, say nothing about the new ones.
+            if ($this->get_type() != self::TYPE_ACTION && $stored !== $dataplugin->parameters) {
+                $DB->delete_records('notificationsagent_cache', ['conditionid' => $id]);
             }
             return true;
 

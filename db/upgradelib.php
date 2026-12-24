@@ -392,7 +392,7 @@ function local_notificationsagent_upgrade_settle_news(int $until): void {
  * It used to read only what fell due after the last trigger it had handled, so everything older was never read again.
  * It now reads everything that is due: left as they are, years of old triggers would all go out in its first run. A
  * trigger is deleted, as good as it was; the row that marks the interval between two firings loses its date and keeps
- * its mark, so a rule that had stopped for somebody stays stopped until it is saved again. The content those rules
+ * its mark, so a rule that had stopped for somebody stays stopped until it is saved in its course. The content those rules
  * were about goes with them ({@see local_notificationsagent_upgrade_settle_news()}).
  *
  * The last trigger handled may be months old, where the task had stopped: what was due more than a week ago is as old
