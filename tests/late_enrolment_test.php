@@ -182,19 +182,19 @@ final class late_enrolment_test extends \advanced_testcase {
         $instance = $DB->get_record('enrol', ['courseid' => $this->course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
         $manual->update_user_enrol($instance, $early->id, ENROL_USER_SUSPENDED);
         $this->run_trigger_cron($fireat + $runtime);
+        // The only one there now is an hour short of their own interval: the rule waits for them.
+        $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
+        $this->run_trigger_cron($fireat + $runtime + HOURSECS);
         $this->assertSame(2, (int) $DB->get_field('notificationsagent_launched', 'timesfired', [
             'ruleid' => $ruleid,
             'courseid' => $this->course->id,
             'userid' => notificationsagent::GENERIC_USERID,
         ]));
         $this->assertSame(1, $this->reports($ruleid, (int) $early->id));
-        // An hour short of the late student's own interval.
-        $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
-        $this->run_trigger_cron($fireat + $runtime + HOURSECS);
         $this->assertSame(2, $this->reports($ruleid, (int) $late->id));
 
         // Back in the course, the early student is owed the one they missed: scheduled once.
-        $back = $fireat + $runtime + HOURSECS;
+        $back = $fireat + $runtime + 2 * HOURSECS;
         $this->mock_clock_with_frozen($back);
         $manual->update_user_enrol($instance, $early->id, ENROL_USER_ACTIVE);
         role_unassign($copyrole, $early->id, $this->coursecontext->id);

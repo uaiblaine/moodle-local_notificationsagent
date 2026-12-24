@@ -190,6 +190,12 @@ final class timeline_test extends \advanced_testcase {
                 ]),
                 [[5, 130]],
             ],
+            'an upgraded rule for the whole course goes on with those it had begun with' => [
+                self::spec([[-5440, null]], [[-5488, null], [-5488, null]], [
+                    'conditions' => [['dates', -2, 14]], 'law' => true, 'times' => 2, 'every' => 3, 'made' => -672,
+                ], [], true),
+                [[-48, 24], [-48, 24]],
+            ],
             'who joins late is told of a rule for some days of the week' => [
                 self::spec([[-645, null]], [[-693, -76]], ['conditions' => [['weekdays', [1, 4]]]], [
                     [4, 'create', 0], [200, 'enrol', 0, 1],

@@ -162,7 +162,8 @@ yui/src/form/                          the rule form's YUI module (upstream code
 - **More times, set elsewhere, are not for whom the rule had finished with**: `rule::update()` lifts their count with it, and a
   save in their course counts again from the report.
 - **A student's own trigger of a course-wide rule** is a latecomer's (`rule::owes()`, told once), that of somebody it had begun for
-  before an edit, or else the course's: the engine then runs it for everybody.
+  before an edit, or else the course's: the engine then runs it for everybody. A course firing leaves out who may not be
+  written to yet: they are told when their own interval ends, and when that is everybody the course waits with them.
 - **Every trigger the cron reads leaves the due set** (deleted or dated later): the queue has no lower bound, so a row left due
   would be read every hour ahead of the others. A hidden course and a paused rule are left out by the query and stay due.
 - **Whether a rule is for a course is asked when it is due, not when a trigger is written.** `rule::runs_in_course()` (a rule,

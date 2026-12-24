@@ -154,11 +154,15 @@ class notificationsagent_engine {
 
         $transaction = $DB->start_delegated_transaction();
         try {
-            if (gate::admits($rule, $context) && !$rule->waits_for_interval($context) && $rule->evaluate($context)) {
+            $fires = gate::admits($rule, $context) && !$rule->waits_for_interval($context) && $rule->evaluate($context);
+            $class = $fires && $subjectid === notificationsagent::GENERIC_USERID ? $rule->get_audience($context) : [];
+            $reached = $rule->filter_reachable($courseid, $class);
+            if ($class && !$reached) {
+                // Nobody may be written to now: it had gone out student by student, and goes on with them.
+                $rule->join_class($context, $class);
+            } else if ($fires) {
                 [$times] = $rule->get_history($courseid, $subjectid);
                 $context->set_usertimesfired($times + 1);
-                $class = $subjectid === notificationsagent::GENERIC_USERID ? $rule->get_audience($context) : [];
-                $reached = $rule->filter_reachable($courseid, $class);
                 $context->set_audience($reached);
                 foreach ($rule->get_actions() as $action) {
                     foreach (self::recipients($rule, $context, $action, $subjectid, $late, $coursecontext) as $recipientid) {

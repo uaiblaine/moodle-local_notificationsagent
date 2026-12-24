@@ -2820,6 +2820,9 @@ class rule {
     public function filter_reachable(int $courseid, array $students): array {
         global $DB;
 
+        if (!$students) {
+            return [];
+        }
         $held = $DB->get_fieldset_select(
             'notificationsagent_launched',
             'userid',
@@ -2834,6 +2837,35 @@ class rule {
         );
 
         return array_diff_key($students, array_flip($held));
+    }
+
+    /**
+     * Go on for the course as a whole from where the rule is with its students, none of whom may be written to now.
+     *
+     * @param evaluationcontext $context The context, for the course as a whole
+     * @param array $students Users keyed by id
+     * @return void
+     */
+    public function join_class(evaluationcontext $context, array $students): void {
+        global $DB;
+
+        $course = ['ruleid' => $this->get_id(), 'courseid' => $context->get_courseid()];
+        $going = array_filter(
+            $DB->get_records('notificationsagent_launched', $course, '', 'userid, timesfired, timemodified'),
+            fn($launched) => isset($students[$launched->userid]) && $launched->timesfired < $this->get_timesfired()
+        );
+        if (!$going) {
+            return;
+        }
+        $generic = $course + ['userid' => notificationsagent::GENERIC_USERID];
+        [$times] = $this->get_history((int) $context->get_courseid(), notificationsagent::GENERIC_USERID);
+        $DB->delete_records('notificationsagent_launched', $generic);
+        $DB->insert_record('notificationsagent_launched', (object) ($generic + [
+            'timesfired' => max($times, min(array_column($going, 'timesfired'))),
+            'timecreated' => notificationsagent::now(),
+            'timemodified' => min(array_column($going, 'timemodified')),
+        ]));
+        $this->waits_for_interval($context);
     }
 
     /**
