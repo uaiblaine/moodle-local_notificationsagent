@@ -89,7 +89,8 @@ named `<upstream release>+uai.<N>`.
   The firings a course-wide rule had counted for the person it writes to, or student by student because of its availability
   restriction, are counted for the course. Content added or changed before the upgrade that a rule of dates had told nobody
   of, for its restriction or for an exception about each student, is forgotten, unless none of the rule's days had come
-  since. A date more than a week old that such a rule had not announced for the same reasons is not announced either.
+  since. A date more than a week old that such a rule had not announced for the same reasons is not announced either. On a
+  site whose scheduled task had stopped, nothing that fell due more than a week before the upgrade goes out.
 - A rule that an assignment, a resume or a nightly task would schedule is judged by all its dates: when the latest one is long
   past, neither an exception, one about each student included, nor a condition about days of the week sends it to courses
   that began long ago.
@@ -115,7 +116,10 @@ named `<upstream release>+uai.<N>`.
 - "N days after the activity opens" waits for an activity that has not opened yet instead of going out within the hour, and
   "N days after the calendar event" is scheduled for an event still to come.
 - A rule saved in a hidden course, resumed, restored or assigned to a course or category is scheduled there, and so is an
-  edited site rule in the courses it was scheduled in.
+  edited site rule in the courses it was scheduled in: a repetition goes on, and a rule that waited for its day still does,
+  however old its date, also when it is edited while paused or while a course is hidden.
+- A rule taken off a course or category, or whose course moves out of the category, sends nothing more there; what had been
+  scheduled went out all the same. A template sends nothing, whatever it is assigned to.
 - A trigger evaluated false leaves the queue. A few thousand of them due at one moment stopped every notification of the
   site, and one could end a repeating rule for a student for good. `numberoftimes` names its next date.
 - A trigger that comes due while its course is hidden or its rule paused goes out when that ends, new content included.

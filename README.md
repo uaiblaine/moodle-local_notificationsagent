@@ -55,15 +55,19 @@ or until a privacy request erases them.
   messages to staff are not repeated.
 - A rule waits while its course is hidden or it is paused, and goes out when that ends. What falls due while one of its
   subplugins is disabled is skipped.
-- Dates are looked at every night. A rule that reaches a course by assignment, resume, restore or because the course is shown
-  is scheduled in the background for dates still to come or at most a week old; saving the rule in the course has no such
-  limit. Of a rule with several dates the latest counts. Exceptions, days of the week and "on dates" days that have begun are
-  not dates of their own: "two days after the course start, except at the weekend" is not sent to a course of last year.
-  Neither is "two days after the course start, except who is in group A": only a condition about each student is news there.
+- Dates are looked at every night. A rule that reaches a course by assignment, resume, restore or because the course is
+  shown is scheduled in the background for dates still to come or at most a week old; saving the rule has no such limit in
+  its course or, for a site rule, in the courses it was scheduled in. Of a rule with several dates the latest counts.
+  Exceptions, days of the week and "on dates" days that have begun are not dates of their own: "two days after the course
+  start, except at the weekend" is not sent to a course of last year. Neither is "two days after the course start, except
+  who is in group A": only a condition about each student is news there.
 - When nobody meets the availability restriction on the day a rule is due, the rule asks again every day and goes out once
   somebody does. A repeating rule goes on from there.
 - A message to a chosen person who is not a student of the course, such as a tutor, is sent for each student a rule is
   evaluated for. A chosen student is written to about themselves only.
+- Whether a rule is assigned to the course is asked again when a message is due: once it is taken off a course or category,
+  or the course moves to another category, nothing more goes out there. A template assigned to a course or category is only
+  offered to its teachers and sends nothing.
 - A rule that names an activity runs only in that activity's course, also when it is assigned to a category.
 - The days of the "on dates" condition are days of the server's time zone.
 - Pop-up notifications are shown on the course page of the site, to the student in person; the Moodle app does not show them.

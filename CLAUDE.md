@@ -149,11 +149,17 @@ yui/src/form/                          the rule form's YUI module (upstream code
   never moves the count.
 - **Every trigger the cron reads leaves the due set** (deleted or dated later): the queue has no lower bound, so a row left due
   would be read every hour ahead of the others. A hidden course and a paused rule are left out by the query and stay due.
+- **Whether a rule is for a course is asked when it is due, not when a trigger is written.** `rule::runs_in_course()` (a rule,
+  not a template; assigned to the course or a category of its path) is the one answer, asked by the engine before anything
+  else, so no door that assigns, moves or forgets has to clean up. The pause and the course's visibility are not part of it:
+  the query leaves those triggers waiting.
 - **`rebuildstate` may vanish at any moment.** Only a higher token cancels a rebuild; a missing one never does.
 - **`cmid` is a group or a calendar event in three conditions.** Ask `get_activity_cmid()`, or
   `names_activity_of_another_course()`, never the parameter.
 - **A group is also deleted by a course deletion and by a restore over the course**, and the rules go after it: its
   observers use `broken_rule::pause_and_notify_later()`.
+- **A trigger tells where a rule is under way**, so a save never deletes one that nothing replaces: a site rule's stay until
+  `schedule_rules_task` (its `saved` flag) rebuilds each course, and those of a hidden course until it is shown.
 - **A catch-up is not a save.** Tasks and rebuilds nobody asked for in the editor (`set_catchup(true)`) announce no date older
   than a week or than the upgrade (`catchupsince`); a new door that schedules rules goes through `schedule_rules_task`. The age
   is the whole rule's (`is_missed_moment()`), whichever condition or exception is scheduled: any of them brings the rule to be

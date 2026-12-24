@@ -247,6 +247,7 @@ class rule {
             $this->set_forced($this->ruleaction == self::RULE_CLONE ? self::NONFORCED_RULE : $rule->forced);
             $this->set_timesfired($rule->timesfired);
             $this->set_runtime($rule->runtime);
+            $this->set_deleted((int) $rule->deleted);
         }
 
         // Set load additional rule details if ruleaction is not RULE_ONLY.
@@ -875,6 +876,40 @@ class rule {
     }
 
     /**
+     * Whether the rule's messages are for a course: it is a rule, not a template nor one an older version marked as deleted,
+     * and is assigned to the course, to its category or to one above.
+     *
+     * The one answer for whoever schedules or sends. The assignment and the course's category change after a trigger is
+     * written, so the engine asks again when it is due. A paused rule or a hidden course only waits, and is not asked here.
+     *
+     * @param int $courseid Course identifier
+     * @return bool
+     */
+    public function runs_in_course(int $courseid): bool {
+        if ((int) $this->get_template() !== self::RULE_TYPE || $this->get_deleted()) {
+            return false;
+        }
+        $assigned = $this->get_assignedcontext();
+
+        return in_array($courseid, array_map('intval', $assigned['course']), true)
+            || array_intersect(
+                array_map('intval', $assigned['category']),
+                notificationsagent::get_category_ids_of_course($courseid)
+            );
+    }
+
+    /**
+     * Drop what is scheduled and cached for the rule in a course. The counts stay.
+     *
+     * @param int $courseid Course identifier
+     * @return void
+     */
+    public function forget_course(int $courseid): void {
+        $this->delete_triggers($courseid);
+        $this->delete_cache_for_course($courseid);
+    }
+
+    /**
      * Delete stale generic-user cache rows for a mixed rule in a course.
      *
      * @param int $courseid Course identifier
@@ -1009,8 +1044,7 @@ class rule {
         }
 
         if (!$catchup) {
-            $this->delete_triggers($courseid);
-            $this->delete_cache_for_course($courseid);
+            $this->forget_course($courseid);
         }
 
         $subplugintuples = [];
@@ -1838,16 +1872,16 @@ class rule {
         $this->save_form_actions($data);
 
         if ($data->courseid == SITEID) {
-            // The courses it was scheduled in are scheduled again with the new conditions.
+            // The courses it was scheduled in are scheduled again with the new conditions. Its triggers stay until then:
+            // they tell where the rule was under way, and a hidden course is not scheduled before it is shown.
             $courseids = $DB->get_fieldset_select(
                 'notificationsagent_triggers',
                 'DISTINCT courseid',
                 'ruleid = ?',
                 [$this->get_id()]
             );
-            $this->delete_triggers();
             $this->delete_cache();
-            schedule_rules_task::queue((int) $this->get_id(), $courseids);
+            schedule_rules_task::queue((int) $this->get_id(), $courseids, [], true);
         }
         $transaction->allow_commit();
 
@@ -1933,16 +1967,18 @@ class rule {
 
         // Delete triggers from concrete courseid, only if not SITEID.
         if ($courseid != SITEID) {
+            // Those of a hidden course stay, for nothing replaces them now: they wake the rule once the course is shown.
+            if (notificationsagent::is_course_visible_for_rules($courseid)) {
+                $this->delete_triggers($courseid);
+            }
             if (!self::is_rule_generic($this->get_id())) {
                 $this->delete_generic_user_cache($courseid);
                 $token = notificationsagent::bump_rebuild_token($this->get_id(), $courseid);
-                $this->delete_triggers($courseid);
                 $this->delete_cache_for_course($courseid);
                 self::queue_rebuild_triggers_task($this->get_id(), $courseid, $token);
                 $this->rebuildqueued = true;
                 return;
             }
-            $this->delete_triggers($courseid);
         }
 
         $this->save_form_triggers($data, $arraytimer, $context);

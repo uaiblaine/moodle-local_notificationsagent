@@ -248,7 +248,7 @@ class notificationsagent {
      * @param int $courseid Course id
      * @return int[]
      */
-    private static function get_category_ids_of_course(int $courseid): array {
+    public static function get_category_ids_of_course(int $courseid): array {
         global $DB;
 
         $path = $DB->get_field_sql(
