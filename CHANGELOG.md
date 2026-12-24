@@ -64,6 +64,63 @@ named `<upstream release>+uai.<N>`.
 - `adminmanageplugins.php` alone decides access to the subplugin manager (`require_admin()` and the
   session key); the manager's duplicate check is gone.
 
+- Who a rule reaches is one question with one answer. A rule started by an event (a visit, a grade, a group) now reaches
+  the active students only, as the rules started by a task do: co-teachers, visitors and students whose enrolment ended are
+  no longer messaged or added to groups. A learner whose role does not have the student archetype was reached by event
+  rules until now and is not any more.
+- An availability restriction beside date conditions chooses the students the rule reaches, instead of being evaluated once
+  for nobody in particular. A rule with an inclusive restriction ("must belong to group A") went out only to the students who
+  met it when the rule was saved; it now goes out to whoever meets it when its date comes.
+- A rule a manager made required is changed, paused, deleted or shared only by who may require rules (`forcerule`,
+  `manageallrule`, or `managesiterule` on the site course). Its author sees it as before and may copy it; the links on its
+  card were disabled and the pages and services behind them were not.
+- A teacher edits, or pauses, somebody else's rule that is also assigned to other courses only when they run the rules of
+  every one of them (`manageallrule` for a category). A save rewrites the rule in all its courses and makes the editor its
+  owner. Such a teacher makes a copy.
+- The days of the `ondates` condition are days of the server's calendar, whoever chooses or reads them. A rule saved by
+  somebody in another time zone keeps the dates it was stored with: check them once in the editor.
+- A rule about the course end is no longer accepted in a course with no end date, where it could never go out. Such a rule
+  now shows as broken and cannot be resumed until the course has an end date.
+- The owner of a rule paused because its group, grouping or recipient was deleted is told an hour later instead of at once.
+- The conditions about dates (`activityend`, `activityopen`, `calendareventto`, `calendarstart`, `courseend`,
+  `coursestart`) are looked at every night instead of on day 30 of each month.
+- **When a rule goes out is decided at one place, just before it does**, from the course's dates, when each of its conditions
+  became true, what it has sent to whom and when it was last saved in that course. It keeps the seven promises listed in the
+  README, whoever scheduled it:
+  - In a course whose end date has passed nothing goes out, except by what a student does there or a save of the rule in the
+    course after the end. Repetitions used to go on after the end, and grades given then were announced.
+  - What fell due more than a week ago is not announced, except by a save of the rule in the course: not by an assignment, a
+    resume, a nightly task, a stopped cron that runs again, or an availability restriction that admits somebody weeks later.
+    "N days before the course ends" is such a date too. Somebody who joins late is told if they joined in the last week.
+  - Nobody is sent a rule more often than its number of times or before its interval is over. The interval is exact, and a
+    student told late has their own.
+  - An edit of a site rule, an assignment, a resume or a nightly task does not write to a course or student the rule had
+    finished with, also when the rule is to go out more times than before; a save in the course does.
+  - A rule with nothing that tells since when it is due ("department is Law", "on Mondays") needs the course to be under way:
+    begun, and with an end date still to come or, with none, no older than the site's course duration; after that it reaches
+    a student who joined or opened the course in the last week.
+- A student told alone, for joining late, of a rule that goes out several times is not told again by each second enrolment
+  method, second role or new enrolment; nor after an upgrade, when the rule's last firing had reached them.
+- Who joins a course after a rule went out there is told once, whatever the rule asks: days of the week and restrictions
+  included, and also when they joined while the rule was paused or the course hidden. One observer does it instead of nine.
+- Who an old submission holds back is asked about daily for a week, and told if it is taken back.
+- Who joined late and was held back by an exception is told when it ends, also when it is undone or the rule was saved
+  meanwhile. A save in the course reaches whom a course-wide rule had left out there: correcting a typo sends a rule that had
+  finished, however old its date, to the current students it had left out.
+- Who joins a course before it begins, after a rule with no date had gone out there, is told once when it begins.
+- What happens to a student while the course is hidden (a grade, a group, a completion) is told once it is shown, also when the
+  rule waits there for somebody else.
+- A course-wide rule counts for each student it reaches, not only for the course.
+- An edited site rule reaches only whom it was waiting for. Changed conditions are asked within the hour wherever it had
+  something scheduled. An edit of the text alone leaves every date as it was.
+- The nightly tasks and assignments look at the students of a rule evaluated student by student in every course of a
+  category, and schedule those for whom it is still news.
+- **Upgrade.** What each rule had sent, read from the report, is counted for each student, and the triggers the scheduled task
+  had passed by are dropped. After that the promises above hold: nothing older than a week goes out, on a site whose scheduled
+  task had stopped too, and what a rule had begun goes on in the courses that are under way.
+- A rule of dates whose availability restriction nobody meets on the day asks again every day for a week, and goes out once
+  somebody does.
+
 ### Removed
 
 - Upstream's GitHub workflows (Moodle directory release, issue auto-assignment).
@@ -73,6 +130,65 @@ named `<upstream release>+uai.<N>`.
 - Switching the language on the rule editor no longer fails with "A required parameter (action)
   was missing", and switching it on the report keeps the course and rule: both pages now keep
   their parameters in the page URL the language menu reloads.
+
+- Every action of a course-wide rule runs for everybody it is for. Until now the second action reached one student only, and
+  a message to one named student sent every other action to that student alone.
+- A message to a named person in a repeating course-wide rule keeps the rule's interval; it was sent every hour, or every
+  night.
+- A student who enrols late no longer makes a rule post in the forum again or message the teacher again, and is never
+  written to more often than the rule fires.
+- "N days after the activity opens" waits for an activity that has not opened yet instead of going out within the hour, and
+  "N days after the calendar event" is scheduled for an event still to come.
+- A rule saved in a hidden course, resumed, restored or assigned to a course or category is scheduled there. An edit of a
+  site rule ends nothing: a repetition goes on, and a rule that waited for its day still does, with the new content it
+  holds, also when it is edited while paused or while a course is hidden.
+- A rule taken off a course or category, or whose course moves out of the category, sends nothing more there; what had been
+  scheduled went out all the same. A template sends nothing, whatever it is assigned to.
+- A trigger evaluated false leaves the queue. A few thousand of them due at one moment stopped every notification of the
+  site, and one could end a repeating rule for a student for good. `numberoftimes` names its next date.
+- The nightly tasks look at every course of a rule evaluated student by student; they stopped at the first one.
+- A rule edited in its course keeps the new content it was holding, as a site rule does.
+- Adding an exception about each student to a repeating rule, or taking it out, keeps its count and its interval; the whole
+  class was written to again at once. Taking it out no longer ends the rule for those it had begun for.
+- "Except N days after the last session" and "except N days after the first session" no longer keep a rule from every student
+  who opens the course: the rule waited for the one moment the exception holds it back.
+- A copy of a rule that was offered to the site, or approved for it, is a plain rule of whoever copies it; it was listed as
+  offered, and its owner could not withdraw it.
+- After a course reset with new dates or a new class, "first session" and "entry in the activity" count from the new term.
+- A student who enrols is told of new or changed content only when there is some. A rule with an exception about each student
+  told every newcomer that a page had been added when none had.
+- A rule that asks only a restriction goes on once a student meets it again.
+- A trigger that comes due while its course is hidden or its rule paused goes out when that ends within a week, new content
+  included.
+- New content told alone to somebody who joined late is still told to the rest of the class, and only once to them.
+- `itemgraded` tells the students of a blind-marked assignment when its identities are revealed, however long before that each
+  was graded.
+- A repetition that waits more than a week for `numberoftimes`, or for the date of an exception ("except 14 days before the
+  event"), goes on also in a course with no end date.
+- A repeating rule asks each time whether its condition still holds (last access, unanswered thread, group, completion,
+  submission) and tells new content once. Leaving a group schedules the rules that name it as an exception.
+- A rule assigned to a hidden category no longer stops the event rules of other courses, and a category rule is found
+  whatever course ids exist.
+- The dates of a course are read from the course, so a reset or a restore is seen at once; a reset that changes them starts
+  the course's rules again.
+- `{Follow_Link}` in a rule on a group or a calendar event, or on an activity without a page, is the course's address instead
+  of an error that paused the rule.
+- The private forum reply answers only the threads that waited as long as the rule's "forum without reply" condition says.
+- A message to a chosen tutor, non-editing teacher or manager in a rule evaluated student by student is sent for each
+  student; it was dropped without a word unless that person could manage the course's rules.
+- A rule assigned to a category that names an activity of one course no longer runs in the others.
+- Grades hidden until a date count from that date in `itemgraded`, and a grade that will meet the condition is looked at
+  again that day.
+- "Log in as" a student no longer shows, and so uses up, the student's pop-up notifications, nor counts as their first
+  visit to the course or to an activity. A course opened in the Moodle app leaves the pop-ups for the next page the
+  student opens on the site.
+- A cache purge between a save and its background rebuild no longer leaves the rule with nothing scheduled, and a rebuild
+  whose process died no longer holds the rule back for ever.
+- Deleting a group pauses only the rules of its course whose actions name it. Deleting a course, or restoring over its
+  contents, no longer writes to the owners of rules that go with it, and a rule that runs in another course keeps running.
+- A restore of a course over itself, with users, remembers that a rule already went out to the whole course.
+- Opening a course updates the schedule of that student only, on indexed columns, and the firing counts are read from the
+  database instead of a shared cache two web nodes could overwrite.
 
 Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.md`, D1-D13):
 
@@ -98,6 +214,10 @@ Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.
   Deleting a user, a category or an activity cleans the rows that name it.
 - The "item graded" condition ignores grades hidden from the student, and no longer lists a grade
   item whose activity is missing.
+- A student no longer reads, in the rule report or its filters, a message a rule sent to somebody else about them. Their
+  data export has the row without its text.
+- Privacy: the person a "message to a user" action writes to is found, exported and erased. The action is left with nobody
+  to write to, and a rule of that one course is paused; the same happens when the account is deleted.
 - Resuming a paused rule runs the element checks of a save, as the user resuming it: a rule a
   restore paused, or one using a subplugin since disabled or no longer allowed, stays paused.
 - The scheduled task skips the remaining triggers of a rule it paused or dropped earlier in the

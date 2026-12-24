@@ -208,6 +208,60 @@ final class privateforummessage_test extends \advanced_testcase {
     }
 
     /**
+     * Only the threads that have waited as long as the rule says are answered, and all of them without such a condition.
+     *
+     * @return void
+     */
+    public function test_only_threads_that_waited_long_enough_are_answered(): void {
+        global $DB;
+
+        $this->setAdminUser();
+        $now = self::COURSE_DATESTART + 20 * DAYSECS;
+        $this->mock_clock_with_frozen($now);
+        $generator = self::getDataGenerator()->get_plugin_generator('mod_forum');
+        $forum = $generator->create_instance(['course' => self::$coursetest->id]);
+        $other = $generator->create_instance(['course' => self::$coursetest->id]);
+        $threads = [];
+        foreach (['old' => 4 * DAYSECS, 'due' => 3 * DAYSECS, 'new' => MINSECS] as $name => $age) {
+            $threads[$name] = $generator->create_discussion((object) [
+                'course' => self::$coursetest->id,
+                'userid' => self::$user->id,
+                'forum' => $forum->id,
+                'timemodified' => $now - $age,
+            ]);
+        }
+        $ruleid = (new rule())->create((object) [
+            'title' => 'Unanswered',
+            'type' => 1,
+            'courseid' => self::$coursetest->id,
+            'timesfired' => 1,
+            'runtime_group' => ['runtime_days' => 1, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+        ]);
+        // The time asked of another forum says nothing about this one.
+        foreach ([[$forum, 3 * DAYSECS], [$other, 30 * DAYSECS]] as [$named, $time]) {
+            $DB->insert_record('notificationsagent_condition', (object) [
+                'ruleid' => $ruleid,
+                'type' => 'condition',
+                'pluginname' => 'forumnoreply',
+                'parameters' => json_encode(['time' => $time, 'cmid' => (int) $named->cmid]),
+                'cmid' => $named->cmid,
+            ]);
+        }
+        self::$context->set_usertimesfired(1);
+        $answer = function () use ($DB, $ruleid, $forum, $threads): array {
+            self::$context->set_rule(rule::create_instance($ruleid));
+            $action = json_encode(['title' => 'Sorry', 'message' => 'Nobody yet', 'cmid' => (int) $forum->cmid]);
+            self::$subplugin->execute_action(self::$context, $action);
+            return array_map(fn($thread) => $DB->count_records('forum_posts', ['discussion' => $thread->id]) - 1, $threads);
+        };
+        $this->assertSame(['old' => 1, 'due' => 1, 'new' => 0], $answer());
+        $this->assertSame(['old' => 1, 'due' => 1, 'new' => 0], $answer(), 'an answered thread is left alone');
+
+        $DB->delete_records('notificationsagent_condition', ['ruleid' => $ruleid]);
+        $this->assertSame(['old' => 1, 'due' => 1, 'new' => 1], $answer());
+    }
+
+    /**
      * Data provider for test_execute_action.
      *
      */

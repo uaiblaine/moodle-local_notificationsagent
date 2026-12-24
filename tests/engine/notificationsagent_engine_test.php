@@ -70,7 +70,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
     /**
      * Date start for the course
      */
-    public const COURSE_DATESTART = 1704099600; // 01/01/2024 10:00:00.
+    public const COURSE_DATESTART = 1704790800; // 09/01/2024 10:00:00.
 
     /**
      * Date end for the course
@@ -87,11 +87,11 @@ final class notificationsagent_engine_test extends \advanced_testcase {
     /**
      * User first access to a course
      */
-    public const USER_FIRSTACCESS = 1704099600; // 30/01/2024 10:00:00,
+    public const USER_FIRSTACCESS = 1704790800; // 09/01/2024 10:00:00,
     /**
      * User last access to a course
      */
-    public const USER_LASTACCESS = 1704099600; // 01/01/2024 10:00:00.
+    public const USER_LASTACCESS = 1704790800; // 09/01/2024 10:00:00.
     /**
      *  Random id for activity
      */
@@ -105,7 +105,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
     /**
      * Weekend date used by generic weekend scenarios.
      */
-    private const WEEKEND_DATE = 1701511761;
+    private const WEEKEND_DATE = 1705140561;
 
     /**
      * Hybrid conditions (non-generic rule).
@@ -206,7 +206,8 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $dataform->type = 1;
         $dataform->courseid = self::$course->id;
         $dataform->timesfired = $timesfired;
-        $dataform->runtime_group = ['runtime_days' => 5, 'runtime_hours' => 0, 'runtime_minutes' => 0];
+        // An interval within the trigger task's hour: the tests fire a rule more than once at one moment.
+        $dataform->runtime_group = ['runtime_days' => 0, 'runtime_hours' => 0, 'runtime_minutes' => 1];
         // The rule's owner, whose capabilities the actions run with in the course.
         $USER->id = get_admin()->id;
         $ruleid = self::$rule->create($dataform);
@@ -269,6 +270,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
      * @param int $date Evaluation timestamp
      */
     private function evaluate_engine(int $ruleid, int $conditionid, int $userid, int $date): void {
+        $this->mock_clock_with_frozen($date);
         notificationsagent_engine::notificationsagent_engine_evaluate_rule(
             [$ruleid],
             $date,
@@ -372,6 +374,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
             $userid = -1;
         }
 
+        $this->mock_clock_with_frozen($date);
         $courseid = self::$course->id;
 
         // Context.
@@ -468,22 +471,16 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $launched = $DB->get_records('notificationsagent_launched');
         if ($expected) {
             $this->assertNotEmpty($launched);
-            $expectstudentlaunched = false;
-            foreach ($actiondata as $action) {
-                if (($action['pluginname'] ?? '') === 'usermessageagent') {
-                    $expectstudentlaunched = true;
-                    break;
-                }
-            }
             foreach ($launched as $launch) {
                 $this->assertEquals($launch->ruleid, self::$rule->get_id());
                 $this->assertEquals($launch->courseid, self::$course->id);
-                if ($genericuser == 2 || $genericuser == 3 || ($genericuser == 1 && $expectstudentlaunched)) {
+                if ($genericuser == 2 || $genericuser == 3) {
                     $expectedlaunchuserid = (int) self::$user->id;
                 } else {
                     $expectedlaunchuserid = notificationsagent::GENERIC_USERID;
                 }
-                $this->assertEquals($expectedlaunchuserid, (int) $launch->userid);
+                // What goes out for the whole course counts for each student it reached too.
+                $this->assertContains((int) $launch->userid, [$expectedlaunchuserid, (int) self::$user->id]);
                 $this->assertEquals($launch->timesfired, 1);
             }
         } else {
@@ -937,12 +934,15 @@ final class notificationsagent_engine_test extends \advanced_testcase {
             ]),
         ]], [], 3);
 
+        $DB->set_field('notificationsagent_rule', 'runtime', HOURSECS, ['id' => $ruleid]);
         unset_config('noemailever');
         $sink = $this->redirectMessages();
         $expectedblocks = ['Hybrid one', 'Hybrid two', 'Hybrid three'];
 
         for ($execution = 0; $execution < 3; $execution++) {
-            $this->evaluate_engine($ruleid, $conditionid, notificationsagent::GENERIC_USERID, self::ENGINE_DATE);
+            // Each at the interval of the one before.
+            $date = self::ENGINE_DATE + $execution * HOURSECS;
+            $this->evaluate_engine($ruleid, $conditionid, notificationsagent::GENERIC_USERID, $date);
             $messages = $sink->get_messages();
             $this->assertCount($execution + 1, $messages);
             $this->assertStringContainsString($expectedblocks[$execution], $messages[$execution]->fullmessage);
@@ -982,12 +982,15 @@ final class notificationsagent_engine_test extends \advanced_testcase {
             3
         );
 
+        $DB->set_field('notificationsagent_rule', 'runtime', HOURSECS, ['id' => $ruleid]);
         unset_config('noemailever');
         $sink = $this->redirectMessages();
         $expectedblocks = ['Block one', 'Block two', 'Block three'];
 
         for ($execution = 0; $execution < 3; $execution++) {
-            $this->evaluate_engine($ruleid, $conditionid, notificationsagent::GENERIC_USERID, self::WEEKEND_DATE);
+            // Each at the interval of the one before.
+            $date = self::WEEKEND_DATE + $execution * HOURSECS;
+            $this->evaluate_engine($ruleid, $conditionid, notificationsagent::GENERIC_USERID, $date);
             $messages = $sink->get_messages();
             $this->assertCount($execution + 1, $messages);
             $this->assertStringContainsString($expectedblocks[$execution], $messages[$execution]->fullmessage);
@@ -997,7 +1000,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $launched = $DB->get_record('notificationsagent_launched', [
             'ruleid' => $ruleid,
             'courseid' => self::$course->id,
-            'userid' => self::$user->id,
+            'userid' => notificationsagent::GENERIC_USERID,
         ]);
         $this->assertNotFalse($launched);
         $this->assertEquals(3, $launched->timesfired);
@@ -1310,6 +1313,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         );
         $elements = $DB->count_records('notificationsagent_condition', ['ruleid' => $ruleid])
             + $DB->count_records('notificationsagent_action', ['ruleid' => $ruleid]);
+        $DB->set_field('notificationsagent_rule', 'runtime', HOURSECS, ['id' => $ruleid]);
         unset_config('noemailever');
 
         // Control: every subplugin enabled, the rule fires for the student.
@@ -1340,7 +1344,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         // Enabled again: the rule, unchanged, fires.
         $this->assertTrue($plugininfo::enable_plugin($pluginname, 1));
         $sink = $this->redirectMessages();
-        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE + HOURSECS);
         $this->assertCount(1, $sink->get_messages());
         $sink->close();
         $this->assertCount(2, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));
@@ -1419,6 +1423,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
             ['ruleid' => $ruleid, 'pluginname' => 'sessionend'],
             MUST_EXIST
         );
+        $DB->set_field('notificationsagent_rule', 'runtime', HOURSECS, ['id' => $ruleid]);
         unset_config('noemailever');
 
         // Control: the plugin enabled, the rule fires.
@@ -1438,7 +1443,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
 
         $this->assertTrue(\core\plugininfo\availability::enable_plugin('date', 1));
         $sink = $this->redirectMessages();
-        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE);
+        $this->evaluate_engine($ruleid, $conditionid, (int) self::$user->id, self::ENGINE_DATE + HOURSECS);
         $this->assertCount(1, $sink->get_messages());
         $sink->close();
         $this->assertCount(2, $DB->get_records('notificationsagent_report', ['ruleid' => $ruleid]));

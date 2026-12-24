@@ -260,7 +260,10 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
         // Only import the history of rules launched if the source and target course is the same.
         if ($this->task->get_old_courseid() == $this->task->get_courseid()) {
             $ruleid = $this->get_restored_ruleid($data['ruleid']);
-            $userid = $this->get_restored_userid((int) $data['userid']);
+            // The count of a rule that fires for the whole course is nobody's: -1, and 0 in older backups.
+            $userid = (int) $data['userid'] > 0
+                ? $this->get_restored_userid((int) $data['userid'])
+                : (empty($this->get_setting_value('users')) ? 0 : \local_notificationsagent\notificationsagent::GENERIC_USERID);
             if (empty($ruleid) || empty($userid)) {
                 return;
             }
@@ -269,9 +272,17 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
             $record->ruleid = $ruleid;
             $record->courseid = $this->get_mappingid('course', $data['courseid']);
             $record->userid = $userid;
-            $record->timesfired = $data['timesfired'];
-            $record->timecreated = $data['timecreated'];
-            $record->timemodified = $data['timemodified'];
+            if (
+                $DB->record_exists(
+                    'notificationsagent_launched',
+                    ['ruleid' => $ruleid, 'courseid' => $record->courseid, 'userid' => $userid]
+                )
+            ) {
+                return;
+            }
+            $record->timesfired = min(rule::MAXIMUM_EXECUTION, max(0, (int) $data['timesfired']));
+            $record->timecreated = (int) $data['timecreated'];
+            $record->timemodified = (int) $data['timemodified'];
 
             $DB->insert_record('notificationsagent_launched', $record);
         }
@@ -404,6 +415,7 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
             }
             if (in_array($ruleid, $this->toresume, true)) {
                 $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
+                \local_notificationsagent\task\schedule_rules_task::queue((int) $ruleid, [$courseid]);
             }
         }
     }

@@ -42,6 +42,7 @@ use external_warnings;
 use external_single_structure;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use local_notificationsagent\task\schedule_rules_task;
 
 defined('MOODLE_INTERNAL') || die();
 global $CFG;
@@ -113,6 +114,11 @@ class update_rule_status extends external_api {
             $request->status = $status ? rule::PAUSE_RULE : rule::RESUME_RULE;
             $DB->update_record('notificationsagent_rule', $request);
             notificationsagent::invalidate_conditions_cache();
+            if (!$status) {
+                // The events and tasks of the pause passed the rule by.
+                $assigned = $instance->get_assignedcontext();
+                schedule_rules_task::queue((int) $instance->get_id(), $assigned['course'], $assigned['category']);
+            }
         } catch (\moodle_exception $e) {
             $result['warnings'][] = [
                     'item' => 'local_notificationsagent',

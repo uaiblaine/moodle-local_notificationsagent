@@ -76,24 +76,12 @@ class activitylastsend extends notificationconditionplugin {
      */
     public function evaluate(evaluationcontext $context): bool {
         // Params being like "time": "cmid":"" .
-        global $DB;
-        $meetcondition = false;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
+        $params = json_decode($context->get_params(), false);
+        $time = $params->{self::UI_TIME};
         $timeaccess = $context->get_timeaccess();
-        $conditionid = $this->get_id();
+        $lastsend = self::get_cmidfiles($params->{self::UI_ACTIVITY}, $context->get_userid(), $time, $timeaccess);
 
-        $timelastsend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
-
-        if (!empty($timelastsend)) {
-            ($timeaccess >= $timelastsend) ? $meetcondition = true : $meetcondition = false;
-        }
-        return $meetcondition;
+        return !empty($lastsend->timemodified) && $timeaccess >= $lastsend->timemodified + $time;
     }
 
     /** Estimate next time when this condition will be true.
@@ -309,5 +297,38 @@ class activitylastsend extends notificationconditionplugin {
         );
 
         return $records ? reset($records) : false;
+    }
+
+    /**
+     * Whether nothing but its task sees the element change: a file is submitted without an event this plugin reads.
+     *
+     * @return bool
+     */
+    public function is_seen_by_task_only(): bool {
+        return true;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * That long after the student last submitted a file
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $time = $params->{self::UI_TIME};
+        $file = self::get_cmidfiles($params->{self::UI_ACTIVITY}, $context->get_userid(), $time, $context->get_timeaccess());
+
+        return $file ? (int) $file->timemodified + (int) $time : null;
     }
 }

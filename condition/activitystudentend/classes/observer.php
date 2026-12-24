@@ -35,7 +35,6 @@
 use core\event\course_module_viewed;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationsagent;
-use local_notificationsagent\rule;
 use notificationscondition_activitystudentend\activitystudentend;
 
 /**
@@ -51,6 +50,10 @@ class notificationscondition_activitystudentend_observer {
         $pluginname = activitystudentend::NAME;
         // Bypass the event handler if the plugin is disabled.
         if (!local_notificationsagent\plugininfo\notificationscondition::is_plugin_enabled($pluginname)) {
+            return;
+        }
+        // Somebody else looking around as the user: they have not been there.
+        if (\core\session\manager::is_loggedinas()) {
             return;
         }
         $courseid = $event->courseid;

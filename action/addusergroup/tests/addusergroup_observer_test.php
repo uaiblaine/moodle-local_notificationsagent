@@ -155,4 +155,55 @@ final class addusergroup_observer_test extends \advanced_testcase {
         $rule = self::$rule::create_instance($ruleid);
         $this->assertEquals(rule::PAUSE_RULE, $rule->get_status());
     }
+
+    /**
+     * Deleting a group pauses only the active rules of its course that name it, and queues one notice for each.
+     */
+    public function test_deleting_a_group_pauses_only_the_rules_of_its_course_that_name_it(): void {
+        global $DB;
+
+        self::setAdminUser();
+        $other = self::getDataGenerator()->create_course();
+        $keptgroup = self::getDataGenerator()->create_group(['courseid' => self::$course->id]);
+        $create = static function (int $courseid, int $groupid, int $status) use ($DB): int {
+            $ruleid = (int) (new rule())->create((object) [
+                'title' => 'Rule',
+                'type' => rule::RULE_TYPE,
+                'courseid' => $courseid,
+                'timesfired' => 1,
+                'runtime_group' => ['runtime_days' => 1, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+            ]);
+            $DB->set_field('notificationsagent_rule', 'status', $status, ['id' => $ruleid]);
+            foreach (['addusergroup', 'removeusergroup'] as $name) {
+                $DB->insert_record('notificationsagent_action', (object) [
+                    'ruleid' => $ruleid,
+                    'type' => 'action',
+                    'pluginname' => $name,
+                    'parameters' => json_encode(['cmid' => $groupid]),
+                ]);
+            }
+
+            return $ruleid;
+        };
+        $groupid = (int) self::$group->id;
+        $own = $create((int) self::$course->id, $groupid, rule::RESUME_RULE);
+        $kept = $create((int) self::$course->id, (int) $keptgroup->id, rule::RESUME_RULE);
+        $paused = $create((int) self::$course->id, $groupid, rule::PAUSE_RULE);
+        $elsewhere = $create((int) $other->id, $groupid, rule::RESUME_RULE);
+
+        $sink = $this->redirectMessages();
+        groups_delete_group($groupid);
+
+        $status = static fn(int $ruleid): int => (int) $DB->get_field('notificationsagent_rule', 'status', ['id' => $ruleid]);
+        $this->assertSame(rule::PAUSE_RULE, $status($own));
+        $this->assertSame(rule::RESUME_RULE, $status($kept));
+        $this->assertSame(rule::RESUME_RULE, $status($elsewhere));
+        $notices = \core\task\manager::get_adhoc_tasks(\local_notificationsagent\task\notify_broken_rule_task::class);
+        $this->assertEquals(
+            [(object) ['ruleid' => $own, 'courseid' => (int) self::$course->id]],
+            array_map(static fn($task) => $task->get_custom_data(), array_values($notices))
+        );
+        $this->assertSame([], $sink->get_messages());
+        $this->assertSame(rule::PAUSE_RULE, $status($paused));
+    }
 }

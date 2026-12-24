@@ -150,13 +150,15 @@ class ondates extends notificationconditionplugin {
         $startdateselector = $mform->createElement(
             'date_selector',
             $this->get_name_ui(self::STARTDATE),
-            get_string('editrule_condition_element_startdate', 'notificationscondition_ondates')
+            get_string('editrule_condition_element_startdate', 'notificationscondition_ondates'),
+            ['timezone' => \core_date::get_server_timezone()]
         );
 
         $enddatesselector = $mform->createElement(
             'date_selector',
             $this->get_name_ui(self::ENDDATE),
-            get_string('editrule_condition_element_enddate', 'notificationscondition_ondates')
+            get_string('editrule_condition_element_enddate', 'notificationscondition_ondates'),
+            ['timezone' => \core_date::get_server_timezone()]
         );
 
         $mform->insertElementBefore($startdateselector, 'new' . $type . '_group');
@@ -196,12 +198,23 @@ class ondates extends notificationconditionplugin {
     /**
      * Normalise a form or import date to a Unix timestamp.
      *
+     * The dates are days of the server's calendar from the selector to the card, whoever writes or reads the rule: in
+     * each person's own zone, the day shown to one would not be the day another chose.
+     *
      * @param mixed $value Timestamp or date_selector array (day, month, year).
      * @return int
      */
     private function date_to_timestamp($value): int {
         if (is_array($value) && isset($value['year'], $value['month'], $value['day'])) {
-            return make_timestamp((int) $value['year'], (int) $value['month'], (int) $value['day']);
+            return make_timestamp(
+                (int) $value['year'],
+                (int) $value['month'],
+                (int) $value['day'],
+                0,
+                0,
+                0,
+                \core_date::get_server_timezone()
+            );
         }
 
         return (int) $value;
@@ -221,8 +234,8 @@ class ondates extends notificationconditionplugin {
      */
     public function process_markups(&$content, $courseid, $options = null) {
         $jsonparams = json_decode($this->get_parameters());
-        $date1 = userdate($jsonparams->{self::STARTDATE});
-        $date2 = userdate($jsonparams->{self::ENDDATE});
+        $date1 = userdate($jsonparams->{self::STARTDATE}, '', \core_date::get_server_timezone());
+        $date2 = userdate($jsonparams->{self::ENDDATE}, '', \core_date::get_server_timezone());
         $elements = $this->get_elements();
         $humanvalue = $this->replace_first($elements[0], $date1, $this->get_title());
         $humanvalue = $this->replace_first($elements[1], $date2, $humanvalue);

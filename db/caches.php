@@ -37,14 +37,6 @@ use local_notificationsagent\notificationplugin;
 defined('MOODLE_INTERNAL') || die();
 
 $definitions = [
-        'launched' => [
-                'mode' => cache_store::MODE_APPLICATION,
-                'simpledata' => true,
-        ],
-        'course' => [
-                'mode' => cache_store::MODE_APPLICATION,
-                'simpledata' => true,
-        ],
         notificationplugin::TYPE_CONDITION => [
                 'mode' => cache_store::MODE_APPLICATION,
                 'simpledata' => true,

@@ -36,6 +36,7 @@ namespace local_notificationsagent\reportbuilder\local\systemreports;
 
 use core_reportbuilder\system_report;
 use local_notificationsagent\local\entities\rule;
+use local_notificationsagent\local\recipient;
 use core_reportbuilder\local\entities\course;
 
 /**
@@ -84,6 +85,10 @@ class rules extends system_report {
 
         if (!$this->can_view_all()) {
             $this->add_base_condition_simple("{$narralias}.userid", $USER->id);
+            // A rule evaluated for a student may write to a teacher about them: that text is not the student's to read.
+            // The row is left out whole, or the filters and the sorting would still tell what it says.
+            [$anothersql, $params] = recipient::sql_is_another("{$narralias}.actiondetail", (int) $USER->id);
+            $this->add_base_condition_sql("NOT {$anothersql}", $params);
         }
     }
 

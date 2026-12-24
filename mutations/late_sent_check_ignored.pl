@@ -1,2 +1,2 @@
-# The late scheduler ignores what the student was already sent.
-s~if \(rule::get_times_sent\(\$ruleid, \$courseid, \$userid\) >= \$owed \|\| self::is_ruleoff\(~if (self::is_ruleoff(~;
+# A newcomer is owed a rule that has written to them as often as it went out.
+s~\$missed = \$times < \$wentout && \$last < \$latest;~\$missed = true;~;

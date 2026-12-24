@@ -195,6 +195,13 @@ final class courseend_observer_test extends \advanced_testcase {
             'pluginname' => courseend::NAME,
             'parameters' => '{"time":"' . $offset . '"}',
         ]);
+        // What the late student is owed.
+        $DB->insert_record('notificationsagent_action', (object) [
+            'ruleid' => $ruleid,
+            'type' => 'action',
+            'pluginname' => 'messageagent',
+            'parameters' => '{"title":"Title","message":{"text":"Message"}}',
+        ]);
         self::$rule::create_instance($ruleid);
         notificationsagent::invalidate_conditions_cache();
 

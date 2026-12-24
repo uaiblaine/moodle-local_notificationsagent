@@ -82,21 +82,11 @@ class activitynewcontent extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
         $meetcondition = false;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
-
-        $timelastsend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
+        $timelastsend = $this->get_recorded($context);
 
         if (!empty($timelastsend)) {
-            $meetcondition = true;
+            $meetcondition = $context->is_complementary() || self::is_untold($timelastsend, $context);
         }
 
         return $meetcondition;
@@ -260,5 +250,25 @@ class activitynewcontent extends notificationconditionplugin {
      */
     public function is_generic() {
         return true;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_CONTENT;
+    }
+
+    /**
+     * When the content was last added or changed
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        return $this->get_recorded($context) ?: null;
     }
 }

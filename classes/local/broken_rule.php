@@ -28,6 +28,7 @@ use local_notificationsagent\helper\helper;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use local_notificationsagent\task\notify_broken_rule_task;
 
 /**
  * Pauses a broken rule for the system, not for a user.
@@ -69,15 +70,16 @@ final class broken_rule {
     }
 
     /**
-     * Active, non-deleted rules assigned to the course, directly or through its category or a parent category.
+     * Non-deleted rules, the active ones by default, assigned to the course, directly or through its category or a parent category.
      *
      * The observers that find a deleted activity, group or grouping ask only these rules: a rule of another
      * course names items this course does not have, so its validation here would fail without being broken.
      *
      * @param int $courseid Course id
+     * @param bool $paused The paused ones too
      * @return array Rule ids as keys, true as values
      */
-    public static function rules_applying_to_course(int $courseid): array {
+    public static function rules_applying_to_course(int $courseid, bool $paused = false): array {
         global $DB;
 
         $categoryids = [];
@@ -90,7 +92,6 @@ final class broken_rule {
         $params = [
             'courselevel' => CONTEXT_COURSE,
             'courseid' => $courseid,
-            'active' => rule::RESUME_RULE,
         ];
         if ($categoryids) {
             [$catsql, $catparams] = $DB->get_in_or_equal($categoryids, SQL_PARAMS_NAMED, 'cat');
@@ -98,10 +99,11 @@ final class broken_rule {
             $params += ['categorylevel' => CONTEXT_COURSECAT] + $catparams;
         }
 
+        $active = $paused ? '' : ' AND nr.status = 0';
         $ruleids = $DB->get_fieldset_sql(
             "SELECT DISTINCT ctx.ruleid
                FROM {notificationsagent_context} ctx
-               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0 AND nr.status = :active
+               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0{$active}
               WHERE {$select}",
             $params
         );
@@ -153,6 +155,42 @@ final class broken_rule {
     }
 
     /**
+     * The active rules that apply to the course with an action of a plugin that names the item.
+     *
+     * @param string $pluginname Action subplugin name
+     * @param int $courseid Course the deleted item belonged to
+     * @param int $objectid The deleted item id
+     * @return int[] Rule ids
+     */
+    public static function rules_with_action_naming(string $pluginname, int $courseid, int $objectid): array {
+        global $DB;
+
+        $courserules = self::rules_applying_to_course($courseid);
+        if (!$courserules) {
+            return [];
+        }
+
+        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($courserules), SQL_PARAMS_NAMED, 'rule');
+        $actions = $DB->get_records_select(
+            'notificationsagent_action',
+            "pluginname = :name AND ruleid {$insql}",
+            ['name' => $pluginname] + $inparams,
+            '',
+            'id, ruleid, parameters'
+        );
+
+        $ruleids = [];
+        foreach ($actions as $action) {
+            $parameters = json_decode((string) $action->parameters, true);
+            if (is_array($parameters) && (int) ($parameters[notificationplugin::UI_ACTIVITY] ?? 0) === $objectid) {
+                $ruleids[(int) $action->ruleid] = (int) $action->ruleid;
+            }
+        }
+
+        return array_values($ruleids);
+    }
+
+    /**
      * Pause the rule and tell its owner, as the observers that find a missing activity or group do.
      *
      * @param int $ruleid Rule id
@@ -162,5 +200,26 @@ final class broken_rule {
     public static function pause_and_notify(int $ruleid, int $courseid): void {
         self::pause($ruleid);
         helper::broken_rule_notify($courseid, $ruleid);
+    }
+
+    /**
+     * Pause a rule that lost its group, grouping or recipient, and tell its owner once it is known that the rule stays.
+     *
+     * A course being deleted takes its own rules with it, and does not break a rule for the other courses it is
+     * assigned to: nothing is paused then. {@see notify_broken_rule_task} covers a restore that replaces the contents.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course where the rule was found broken
+     * @return void
+     */
+    public static function pause_and_notify_later(int $ruleid, int $courseid): void {
+        global $DB;
+
+        // Read from the table: the course record core passes around may be older than the mark.
+        if ($DB->get_field('course', 'deletioninprogress', ['id' => $courseid])) {
+            return;
+        }
+        self::pause($ruleid);
+        notify_broken_rule_task::queue($ruleid, $courseid);
     }
 }

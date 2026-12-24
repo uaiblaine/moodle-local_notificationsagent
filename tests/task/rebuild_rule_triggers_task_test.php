@@ -469,4 +469,55 @@ final class rebuild_rule_triggers_task_test extends \advanced_testcase {
 
         $this->assertCount(1, $this->get_rebuild_tasks_for_rule($ruleid));
     }
+
+    /**
+     * A cache that lost its entries between the save and the rebuild leaves the rule with its triggers all the same.
+     */
+    public function test_a_purge_does_not_cancel_the_rebuild(): void {
+        global $DB;
+
+        $this->setAdminUser();
+        $this->set_user_course_lastaccess();
+        $rule = new rule(null, rule::RULE_TYPE, rule::RULE_ADD);
+        $rule->save_form($this->build_sessionend_save_form_data(self::$course->id));
+        $params = ['ruleid' => $rule->get_id(), 'courseid' => self::$course->id];
+        $task = $this->get_rebuild_tasks_for_rule($rule->get_id())[0];
+        $this->assertFalse($DB->record_exists('notificationsagent_triggers', $params));
+
+        \cache::make('local_notificationsagent', 'rebuildstate')->purge();
+        $task->execute();
+
+        $this->assertTrue($DB->record_exists('notificationsagent_triggers', $params));
+    }
+
+    /**
+     * The end of one rebuild does not put its own token over that of a save made meanwhile.
+     */
+    public function test_a_rebuild_that_ends_leaves_the_token_of_a_later_save(): void {
+        $courseid = (int) self::$course->id;
+        notificationsagent::bump_rebuild_token(7, $courseid);
+        notificationsagent::set_rebuild_in_progress(7, $courseid, true);
+        $token = notificationsagent::bump_rebuild_token(7, $courseid);
+
+        // The mark is not kept in the token's entry: neither write carries an old copy of the other.
+        $cache = \cache::make('local_notificationsagent', 'rebuildstate');
+        $this->assertSame($token, $cache->get('7_' . $courseid));
+        $this->assertTrue(notificationsagent::is_rebuild_in_progress(7, $courseid));
+        notificationsagent::set_rebuild_in_progress(7, $courseid, false);
+        $this->assertSame($token, notificationsagent::get_rebuild_token(7, $courseid));
+        $this->assertTrue(notificationsagent::is_rebuild_superseded(7, $courseid, $token - 1));
+        $this->assertFalse(notificationsagent::is_rebuild_superseded(7, $courseid, $token));
+    }
+
+    /**
+     * The mark of a rebuild whose process died stops holding the rule's events back.
+     */
+    public function test_a_dead_rebuild_does_not_hold_the_rule_for_ever(): void {
+        $clock = $this->mock_clock_with_frozen(self::COURSE_DATESTART);
+        notificationsagent::set_rebuild_in_progress(8, (int) self::$course->id, true);
+        $clock->bump(HOURSECS - 1);
+        $this->assertTrue(notificationsagent::is_rebuild_in_progress(8, (int) self::$course->id));
+        $clock->bump(1);
+        $this->assertFalse(notificationsagent::is_rebuild_in_progress(8, (int) self::$course->id));
+    }
 }

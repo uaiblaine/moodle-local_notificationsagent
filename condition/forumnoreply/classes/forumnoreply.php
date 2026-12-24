@@ -79,45 +79,28 @@ class forumnoreply extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
-
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
         $cmid = json_decode($context->get_params())->{self::UI_ACTIVITY};
         $timenowandtime = json_decode($context->get_params())->{self::UI_TIME};
 
-        $meetcondition = false;
-        $conditionid = $this->get_id();
-
         $timeaccess = $context->get_timeaccess();
 
-        $time = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
-
-        if (empty($time)) {
-            try {
-                $threads = self::get_unanswered_threads(
-                    $cmid,
-                    $courseid,
-                    $timeaccess,
-                    $timenowandtime,
-                    $userid
-                );
-            } catch (\moodle_exception $e) {
-                debugging($e->getMessage(), DEBUG_DEVELOPER);
-                return false;
-            }
-            return !empty(
-                $threads
+        try {
+            $threads = self::get_unanswered_threads(
+                $cmid,
+                $courseid,
+                $timeaccess,
+                $timenowandtime,
+                $userid
             );
+        } catch (\moodle_exception $e) {
+            debugging($e->getMessage(), DEBUG_DEVELOPER);
+            return false;
         }
-
-        ($timeaccess >= $time) ? $meetcondition = true : $meetcondition = false;
-        return $meetcondition;
+        return !empty(
+            $threads
+        );
     }
 
     /**
@@ -346,5 +329,34 @@ class forumnoreply extends notificationconditionplugin {
      */
     private static function is_plain_integer($value): bool {
         return is_int($value) || (is_string($value) && ctype_digit($value));
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * When the student's latest thread had waited that long for a reply
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $threads = self::get_unanswered_threads(
+            $params->{self::UI_ACTIVITY},
+            $context->get_courseid(),
+            $context->get_timeaccess(),
+            $params->{self::UI_TIME},
+            $context->get_userid()
+        );
+
+        return $threads ? max(array_column($threads, 'timemodified')) + (int) $params->{self::UI_TIME} : null;
     }
 }

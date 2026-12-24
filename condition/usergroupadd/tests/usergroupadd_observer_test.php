@@ -185,13 +185,19 @@ final class usergroupadd_observer_test extends \advanced_testcase {
         $trigger = $DB->get_record('notificationsagent_triggers', ['conditionid' => $conditionid]);
         $cache = $DB->get_record('notificationsagent_cache', ['conditionid' => $conditionid]);
         $this->assertInstanceOf('\core\event\group_member_added', $event);
-        $this->assertEquals($cache->pluginname, $pluginname);
-        $this->assertEquals($cache->userid, self::$user->id);
-        $this->assertEquals($cache->courseid, self::$course->id);
+        if ($role === 'editingteacher') {
+            // The rules of a course are for its students.
+            $this->assertFalse($cache);
+            $this->assertFalse($trigger);
+        } else {
+            $this->assertEquals($cache->pluginname, $pluginname);
+            $this->assertEquals($cache->userid, self::$user->id);
+            $this->assertEquals($cache->courseid, self::$course->id);
 
-        $this->assertEquals($trigger->ruleid, $ruleid);
-        $this->assertEquals($trigger->userid, self::$user->id);
-        $this->assertEquals($trigger->courseid, self::$course->id);
+            $this->assertEquals($trigger->ruleid, $ruleid);
+            $this->assertEquals($trigger->userid, self::$user->id);
+            $this->assertEquals($trigger->courseid, self::$course->id);
+        }
         $this->assertTrue(self::$rule->can_delete());
         self::$rule->reject_share_rule($ruleid);
         $this->assertEquals(self::$rule->get_default_context(), self::$course->id);
@@ -304,6 +310,9 @@ final class usergroupadd_observer_test extends \advanced_testcase {
 
         $sink = $this->redirectMessages();
         groups_delete_group($id);
+        foreach (\core\task\manager::get_adhoc_tasks(\local_notificationsagent\task\notify_broken_rule_task::class) as $task) {
+            $task->execute();
+        }
         $messages = $sink->get_messages();
         $sink->close();
 

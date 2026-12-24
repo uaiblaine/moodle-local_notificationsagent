@@ -322,10 +322,7 @@ final class notificationsagent_hidden_course_test extends \advanced_testcase {
             ]
         );
 
-        $triggers = notificationsagent::get_triggersbytimeinterval(
-            self::TRIGGER_DATE + 60,
-            self::TRIGGER_DATE - 60
-        );
+        $triggers = notificationsagent::get_triggersbytimeinterval(self::TRIGGER_DATE + 60);
 
         $this->assertEmpty($triggers);
     }
