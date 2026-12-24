@@ -261,4 +261,13 @@ class activitynewcontent extends notificationconditionplugin {
     public function is_generic() {
         return true;
     }
+
+    /**
+     * Which activity was added, and when, is written down by the event alone.
+     *
+     * @return bool
+     */
+    public function is_known_by_event_only(): bool {
+        return true;
+    }
 }

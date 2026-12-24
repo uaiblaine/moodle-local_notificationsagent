@@ -880,38 +880,60 @@ class notificationsagent {
     }
 
     /**
-     * Whether a catch-up has come too late to announce the moment a condition is about.
+     * Whether a catch-up has come too late to announce the dates a rule is about.
      *
      * The tasks and the rebuilds nobody asked for in the rule's editor schedule what is still to come and what passed
      * in the last week; a course that began a year ago is not told so because its category got a rule today. A moment
      * from before the upgrade that brought the daily catch-up is left alone, so no old rule starts to send by itself.
      * A save of the rule in its course has no such limit.
      *
-     * @param notificationconditionplugin $subplugin The condition
-     * @param evaluationcontext $context Its evaluation context, with the course and parameters set
+     * The question is the rule's, whichever condition or exception is scheduled: every one of them brings the whole
+     * rule to be evaluated, and the past dates would be found true. A rule with several dates is due at the latest, so
+     * one that is not missed is enough. A condition about each student is not asked: what the student did, or did not
+     * do, is news whenever the course began.
+     *
+     * @param notificationconditionplugin $subplugin The condition or exception to schedule
+     * @param evaluationcontext $context Its evaluation context, with the course set
      * @return bool
      */
     private static function is_missed_moment(notificationconditionplugin $subplugin, evaluationcontext $context): bool {
-        if (!$context->is_catchup() || $context->is_complementary()) {
+        if (!$context->is_catchup() || !$subplugin->is_generic()) {
             return false;
         }
-        $moment = $subplugin->get_moment($context);
-        if ($moment === null) {
+        $rule = $context->get_rule() ?? rule::create_instance((int) $subplugin->rule->id);
+        if (!$rule) {
             return false;
         }
-        $since = (int) get_config('local_notificationsagent', 'catchupsince');
-        if (!$subplugin->has_deadline()) {
-            $since = max($since, self::now() - WEEKSECS);
+        // A task asks for each course of the rule with the same context.
+        $context->set_rule($rule);
+
+        $missed = false;
+        foreach ($rule->get_conditions() as $condition) {
+            $asked = clone $context;
+            $asked->set_params($condition->get_parameters());
+            $asked->set_complementary(false);
+            $moment = $condition->get_moment($asked);
+            if ($moment === null) {
+                continue;
+            }
+            $since = (int) get_config('local_notificationsagent', 'catchupsince');
+            if (!$condition->has_deadline()) {
+                $since = max($since, self::now() - WEEKSECS);
+            }
+            if ($moment >= $since) {
+                return false;
+            }
+            $missed = true;
         }
 
-        return $moment < $since;
+        return $missed;
     }
 
     /**
      *  Generate cache and triggers function.
      *
      * While the rule waits out its interval for a user, only the cache is written: what happens meanwhile is read
-     * when the interval ends.
+     * when the interval ends. A catch-up leaves alone a condition whose rows are the one record of an event.
      *
      * @param object $subplugin
      * @param evaluationcontext $context
@@ -962,6 +984,9 @@ class notificationsagent {
         }
         $ruleid = $subplugin->rule->id;
         if ($subplugin::NAME === self::CONDITION_AVAILABILITY && rule::restricts_audience($ruleid)) {
+            return;
+        }
+        if ($context->is_catchup() && $subplugin->is_known_by_event_only()) {
             return;
         }
         if (self::is_missed_moment($subplugin, $context)) {

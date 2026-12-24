@@ -194,6 +194,15 @@ abstract class notificationconditionplugin extends notificationplugin {
     }
 
     /**
+     * Whether only the event that writes the condition's rows knows what it is about, so nothing can estimate them again.
+     *
+     * @return bool
+     */
+    public function is_known_by_event_only(): bool {
+        return false;
+    }
+
+    /**
      * Whether something that happened at a moment came after the rule last fired for the evaluated user.
      *
      * For a condition whose fact is an event and leaves nothing to read again: what the rule has told once is not
