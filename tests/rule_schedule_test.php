@@ -819,7 +819,12 @@ final class rule_schedule_test extends \advanced_testcase {
         }
         $this->cron(self::NOW + 3 * DAYSECS);
         $this->cron(self::NOW + 8 * DAYSECS);
-        $told = fn(int $ruleid) => $DB->get_fieldset('notificationsagent_report', 'courseid', ['ruleid' => $ruleid]);
+        $told = fn(int $ruleid) => $DB->get_fieldset_select(
+            'notificationsagent_report',
+            'courseid',
+            'ruleid = ? ORDER BY id',
+            [$ruleid]
+        );
         $this->assertEquals([$courses['under way']->id], $told($dates));
         $this->assertEquals([$courses['under way']->id], $told($absent));
 

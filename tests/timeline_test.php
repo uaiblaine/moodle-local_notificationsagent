@@ -336,11 +336,18 @@ final class timeline_test extends \advanced_testcase {
     #[DataProvider('found')]
     public function test_a_promise_once_broken_holds(array $spec, array $expected): void {
         $this->assertSame([], $this->live($spec));
-        // Students told in one run come in the order the database gives them.
-        $sent = $this->timeline->sent[0][0] ?? [];
+        // Who is told in one run comes in the order the database gives; the hours of each keep theirs.
+        $sent = $this->timeline->sent;
         ksort($sent);
-        $this->assertSame($expected, $sent);
-        $this->assertSame([0], array_keys($this->timeline->sent[0]));
+        foreach ($sent as $r => $courses) {
+            ksort($courses);
+            foreach ($courses as $c => $students) {
+                ksort($students);
+                $courses[$c] = $students;
+            }
+            $sent[$r] = $courses;
+        }
+        $this->assertSame([0 => [0 => $expected]], $sent);
     }
 
     /**
