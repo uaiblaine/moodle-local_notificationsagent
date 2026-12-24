@@ -658,8 +658,12 @@ final class rule_run_test extends \advanced_testcase {
      */
     #[DataProvider('long_waits')]
     public function test_a_repetition_waits_as_long_as_the_rule_says(array $element, array $days): void {
+        global $DB;
+
         $course = $this->getDataGenerator()->create_course(['startdate' => self::START, 'enddate' => 0]);
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Dora']);
+        // Core stamps an enrolment with the machine's time: who joined this week is seen this week.
+        $DB->set_field('user_enrolments', 'timecreated', self::START, ['userid' => $student->id]);
         $event = $this->getDataGenerator()->create_event([
             'eventtype' => 'course', 'courseid' => $course->id, 'timestart' => self::START + 16 * DAYSECS,
         ]);
