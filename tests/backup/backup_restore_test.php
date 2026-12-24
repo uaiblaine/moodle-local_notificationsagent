@@ -256,8 +256,12 @@ final class backup_restore_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->create_course_with_rules();
-        $ruleid = $this->get_rule_id(self::TEACHER_RULE);
-        foreach ([rule::SAVED_USERID => 0, notificationsagent::GENERIC_USERID => 3] as $userid => $times) {
+        $ruleids = [$this->get_rule_id(self::TEACHER_RULE), $this->get_rule_id(self::STUDENT_RULE)];
+        // A restore keeps one row for nobody in particular, the first it reads, and databases order them differently: the rule
+        // that was only saved shows a row that got through whichever comes first.
+        $counts = [[$ruleids[0], rule::SAVED_USERID, 0], [$ruleids[0], notificationsagent::GENERIC_USERID, 3]];
+        $counts[] = [$ruleids[1], rule::SAVED_USERID, 0];
+        foreach ($counts as [$ruleid, $userid, $times]) {
             $DB->delete_records('notificationsagent_launched', ['ruleid' => $ruleid, 'userid' => $userid]);
             $DB->insert_record('notificationsagent_launched', (object) [
                 'ruleid' => $ruleid, 'courseid' => $course->id, 'userid' => $userid, 'timesfired' => $times,
@@ -265,14 +269,13 @@ final class backup_restore_test extends \advanced_testcase {
             ]);
         }
         $this->restore_into_same_course($course, true);
-        $restored = $DB->get_records_select_menu(
-            'notificationsagent_launched',
-            'courseid = ? AND ruleid <> ?',
-            [$course->id, $ruleid],
-            '',
-            'userid, timesfired'
+        [$insql, $params] = $DB->get_in_or_equal($ruleids, SQL_PARAMS_QM, 'param', false);
+        $this->assertSame(2, $DB->count_records_select('notificationsagent_rule', "id {$insql}", $params), 'both are restored');
+        $restored = $DB->get_records_select('notificationsagent_launched', "ruleid {$insql}", $params);
+        $this->assertEquals(
+            [[notificationsagent::GENERIC_USERID, 3]],
+            array_values(array_map(fn($count) => [(int) $count->userid, (int) $count->timesfired], $restored))
         );
-        $this->assertEquals([notificationsagent::GENERIC_USERID => 3], $restored);
     }
 
     /**

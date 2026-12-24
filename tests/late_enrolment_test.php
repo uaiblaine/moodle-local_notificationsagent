@@ -392,9 +392,10 @@ final class late_enrolment_test extends \advanced_testcase {
         $this->mock_clock_with_frozen($fireat + HOURSECS);
         $late = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($late->id, $this->course->id, 'student');
+        $this->assertSame(1, $this->triggers($ruleid, (int) $late->id));
+        $this->assertSame(0, $this->triggers($quiet, (int) $late->id), 'a rule that has not gone out reaches them with everybody');
         $this->run_trigger_cron($fireat + HOURSECS);
         $this->assertSame(0, $this->reports($ruleid, (int) $late->id));
-        $this->assertSame(0, $this->triggers($quiet, (int) $late->id), 'a rule that has not gone out reaches them with everybody');
 
         $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
         $this->run_trigger_cron($fireat + 2 * HOURSECS);
