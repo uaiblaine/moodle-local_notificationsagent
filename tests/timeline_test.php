@@ -181,6 +181,15 @@ final class timeline_test extends \advanced_testcase {
                 ], [[1, 'create', 0], [30, 'visit', 0, 1]]),
                 [1 => [78]],
             ],
+            'content told student by student is no news for the class' => [
+                self::spec([[-428, null]], [[-476, -286]], [
+                    'conditions' => [['away', 3], ['news']], 'times' => 2, 'every' => 4,
+                ], [
+                    [1, 'create', 0], [5, 'news', 0], [120, 'save', 0, 0, ['swap', ['weekdays', range(0, 6)]]],
+                    [130, 'news', 0],
+                ]),
+                [[5, 130]],
+            ],
             'who joins late is told of a rule for some days of the week' => [
                 self::spec([[-645, null]], [[-693, -76]], ['conditions' => [['weekdays', [1, 4]]]], [
                     [4, 'create', 0], [200, 'enrol', 0, 1],

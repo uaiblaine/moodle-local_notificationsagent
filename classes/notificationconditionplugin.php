@@ -233,7 +233,8 @@ abstract class notificationconditionplugin extends notificationplugin {
     }
 
     /**
-     * Whether something that happened at a moment came after the rule last fired for the evaluated user.
+     * Whether something that happened at a moment came after the rule last went out for the evaluated user or, for the course as
+     * a whole, for anybody in it.
      *
      * For a condition whose fact is an event and leaves nothing to read again: what the rule has told once is not
      * news when it repeats.
@@ -244,9 +245,18 @@ abstract class notificationconditionplugin extends notificationplugin {
      * @return bool
      */
     protected static function is_untold($happened, evaluationcontext $context): bool {
-        $history = $context->get_rule()?->get_history((int) $context->get_courseid(), (int) $context->get_userid());
+        global $DB;
 
-        return $happened > ($history[1] ?? 0);
+        $userid = (int) $context->get_userid();
+        $ruleid = (int) $context->get_rule()?->get_id();
+
+        return !$DB->record_exists_select(
+            'notificationsagent_launched',
+            'ruleid = :ruleid AND courseid = :courseid AND timesfired > 0 AND timemodified >= :happened'
+                . ($userid === notificationsagent::GENERIC_USERID ? '' : ' AND userid = :userid'),
+            ['ruleid' => $ruleid, 'courseid' => $context->get_courseid(), 'happened' => $happened]
+                + ($userid === notificationsagent::GENERIC_USERID ? [] : ['userid' => $userid])
+        );
     }
 
     /**

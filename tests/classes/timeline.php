@@ -734,6 +734,10 @@ final class timeline {
             if ($steadyall >= max($told) || max($course) !== max($told) || $person['from'] > min($course)) {
                 return null;
             }
+            if (!self::is_personal($rule) && $changed > ($due['at'] ?? self::EVER)) {
+                // They were away when it first went out for the course, and have the rest of it.
+                return null;
+            }
             $next = $out(max(max($told) + $rule['every'] * self::DAY, $due['at'] ?? self::EVER));
 
             return $next !== null && $in($next, $calendar ? 26 : 3) ? 'R6 repetition' : null;
