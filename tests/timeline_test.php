@@ -72,6 +72,7 @@ final class timeline_test extends \advanced_testcase {
         require_once($CFG->dirroot . '/course/lib.php');
         require_once($CFG->dirroot . '/group/lib.php');
         require_once($CFG->libdir . '/completionlib.php');
+        require_once($CFG->libdir . '/gradelib.php');
         $this->resetAfterTest();
         $this->setTimezone('UTC', 'UTC');
         $this->setAdminUser();
@@ -190,6 +191,46 @@ final class timeline_test extends \advanced_testcase {
                 ]),
                 [[5, 130]],
             ],
+            'who joins late and is told of new content leaves it untold to nobody else' => [
+                self::spec([[-300, null]], [[-300, -290]], ['conditions' => [['news']], 'times' => 5, 'every' => 7], [
+                    [1, 'create', 0], [20, 'news', 0], [44, 'news', 0], [68, 'enrol', 0, 1],
+                ]),
+                [[20, 188], [68]],
+            ],
+            'who joins late is told of new content once, however late the class is told' => [
+                self::spec([[-300, null]], [[-300, -290]], ['conditions' => [['news']], 'times' => 5, 'every' => 3], [
+                    [1, 'create', 0], [20, 'news', 0], [44, 'news', 0], [68, 'enrol', 0, 1], [80, 'stop'], [160, 'start'],
+                ]),
+                [[20, 160], [68]],
+            ],
+            'a grade counts from when the student got it, not from when it was given' => [
+                self::spec([[-300, 600]], [[-300, -290], [-300, -290]], [
+                    'home' => 0, 'cats' => [], 'conditions' => [['graded']],
+                ], [[1, 'create', 0], [280, 'graded', 0, 0, 264], [280, 'graded', 0, 1, 24]]),
+                [[280], [280]],
+            ],
+            'a grade is not news again when its rule is resumed' => [
+                self::spec([[-300, 600]], [[-300, -290], [-300, -290]], [
+                    'home' => 0, 'cats' => [], 'conditions' => [['graded']], 'law' => true,
+                ], [
+                    [1, 'create', 0], [10, 'law', 0], [50, 'graded', 0, 0, 0], [148, 'pause', 0], [150, 'resume', 0],
+                    [290, 'graded', 0, 1, 264], [300, 'law', 0],
+                ]),
+                [1 => [290]],
+            ],
+            'a repetition waits for its number of times in a course with no end date' => [
+                self::spec([[-300, null]], [[-300, -160]], [
+                    'conditions' => [['away', 7], ['count', 3, 14]], 'times' => 3,
+                ], [[1, 'create', 0]]),
+                [[8, 344]],
+            ],
+            'a repetition waits for the event its exception is about' => [
+                self::spec([[-300, null, 0, 400]], [[-300, -290]], [
+                    'home' => 0, 'cats' => [], 'conditions' => [['weekdays', range(0, 6)]], 'exceptions' => [['exam', 14]],
+                    'times' => 4,
+                ], [[1, 'create', 0]]),
+                [[1, 25, 49, 401]],
+            ],
             'an upgraded rule for the whole course goes on with those it had begun with' => [
                 self::spec([[-5440, null]], [[-5488, null], [-5488, null]], [
                     'conditions' => [['dates', -2, 14]], 'law' => true, 'times' => 2, 'every' => 3, 'made' => -672,
@@ -220,7 +261,7 @@ final class timeline_test extends \advanced_testcase {
     /**
      * A timeline of a site rule assigned to the category of its courses.
      *
-     * @param array $courses Each: start, end, and category, 0 by default
+     * @param array $courses Each: start, end, category, 0 by default, and the hour of an event, none by default
      * @param array $students Those of the first course: when they enrolled and were last there
      * @param array $rule What the rule has other than a rule of the site that goes out once
      * @param array $ops The operations
@@ -237,7 +278,7 @@ final class timeline_test extends \advanced_testcase {
         return [
             'upgrade' => $upgrade, 'stopped' => 0,
             'courses' => array_map(fn(array $course): array => [
-                'start' => $course[0], 'end' => $course[1], 'cat' => $course[2] ?? 0, 'news' => [],
+                'start' => $course[0], 'end' => $course[1], 'cat' => $course[2] ?? 0, 'news' => [], 'exam' => $course[3] ?? null,
             ], $courses),
             'people' => $people, 'law' => [true, true, true], 'ops' => $ops,
             'rules' => [$rule + [
@@ -419,7 +460,14 @@ final class timeline_test extends \advanced_testcase {
                 $this->ids['course'][$c] = $id;
                 $this->ids['group'][$c] = $generator->create_group(['courseid' => $id])->id;
                 $this->ids['page'][$c] = $generator->create_module('page', ['course' => $id], ['completion' => 1])->cmid;
-                $this->ids['assign'][$c] = $generator->create_module('assign', ['course' => $id])->cmid;
+                $assign = $generator->create_module('assign', ['course' => $id]);
+                $this->ids['assign'][$c] = $assign->cmid;
+                $this->ids['instance'][$c] = $assign->id;
+                if (isset($course['exam'])) {
+                    $this->ids['exam'][$c] = $generator->create_event([
+                        'eventtype' => 'course', 'courseid' => $id, 'timestart' => self::EPOCH + $course['exam'] * HOURSECS,
+                    ])->id;
+                }
                 foreach ($spec['people'][$c] as $s => $person) {
                     if ($person['from'] === null) {
                         continue;
@@ -557,6 +605,12 @@ final class timeline_test extends \advanced_testcase {
                     'timecreated' => $this->clock->time(), 'timemodified' => $this->clock->time(),
                 ], 'Work');
                 break;
+            case 'graded':
+                // As an assignment does when its identities are revealed: the gradebook gets the time it was marked.
+                $this->do(fn() => grade_update('mod/assign', $courseid, 'mod', 'assign', $this->ids['instance'][$first], 0, [
+                    'userid' => $userid, 'rawgrade' => 80, 'dategraded' => $this->clock->time() - ($op[4] ?? 0) * HOURSECS,
+                ]));
+                break;
             case 'group':
                 $this->do(function () use ($userid, $first, $op): void {
                     global $DB;
@@ -667,7 +721,8 @@ final class timeline_test extends \advanced_testcase {
         $names = [
             'start' => 'coursestart', 'away' => 'sessionend', 'first' => 'sessionstart', 'news' => 'activitynewcontent',
             'done' => 'activitycompleted', 'submitted' => 'activitylastsend', 'grouped' => 'usergroupadd',
-            'weekdays' => 'weekdays', 'weekend' => 'weekend', 'dates' => 'ondates',
+            'weekdays' => 'weekdays', 'weekend' => 'weekend', 'dates' => 'ondates', 'graded' => 'itemgraded',
+            'exam' => 'calendareventto', 'count' => 'numberoftimes',
         ];
         $rule = $this->timeline->rules[$r];
         foreach (['conditions' => 0, 'exceptions' => 1] as $list => $complementary) {
@@ -702,6 +757,11 @@ final class timeline_test extends \advanced_testcase {
                     'submitted' => [
                         'cmid' => $this->ids['assign'][$rule['home']], 'days' => $element[1], 'hours' => 0, 'minutes' => 0,
                     ],
+                    'graded' => ['cmid' => $this->grade_item($rule['home']), 'op' => 1, 'grade' => 50],
+                    'exam' => [
+                        'cmid' => $this->ids['exam'][$rule['home']], 'days' => $element[1], 'hours' => 0, 'minutes' => 0,
+                    ],
+                    'count' => ['times' => $element[1], 'days' => $element[2], 'hours' => 0, 'minutes' => 0],
                     'weekend' => [],
                     default => ['days' => $element[1], 'hours' => 0, 'minutes' => 0],
                 };
@@ -723,6 +783,20 @@ final class timeline_test extends \advanced_testcase {
             editrule_form::FORM_JSON_AC => $rule['law'] ? self::LAW : '{"op":"&","c":[],"showc":[]}',
             editrule_form::FORM_JSON_ACTION => '[]',
         ]);
+    }
+
+    /**
+     * The grade item of a course's assignment.
+     *
+     * @param int $c Course
+     * @return int
+     */
+    private function grade_item(int $c): int {
+        global $DB;
+
+        return (int) $DB->get_field('grade_items', 'id', [
+            'itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $this->ids['instance'][$c],
+        ], MUST_EXIST);
     }
 
     /**

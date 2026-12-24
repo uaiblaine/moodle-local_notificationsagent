@@ -143,7 +143,8 @@ class itemgraded extends notificationconditionplugin {
         $isachieved = $this->evaluate($context);
 
         if ($isachieved && !$context->is_complementary()) {
-            return notificationsagent::now();
+            // The event says when the student got the grade, and nothing else does: whoever schedules later keeps it.
+            return ($context->get_observer() ? null : $this->get_moment($context)) ?: notificationsagent::now();
         }
 
         if (!$isachieved && $context->is_complementary()) {
@@ -616,6 +617,8 @@ class itemgraded extends notificationconditionplugin {
     /**
      * When the student got the grade, or will see it
      *
+     * The gradebook keeps when it was given: the grades of a blind-marked assignment are given long before it has them.
+     *
      * @param evaluationcontext $context Context with the course, the user and the parameters set
      *
      * @return int|null
@@ -627,6 +630,8 @@ class itemgraded extends notificationconditionplugin {
             (int) $context->get_userid()
         );
 
-        return $grade ? max((int) ($grade->timemodified ?? 0), (int) $grade->get_hidden()) : null;
+        return $grade
+            ? max((int) ($grade->timemodified ?? 0), (int) $grade->get_hidden(), $this->get_recorded($context, true))
+            : null;
     }
 }

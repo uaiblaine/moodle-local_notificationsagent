@@ -58,7 +58,8 @@ somebody, nothing is sent. **Saving the rule in the course** is always the way t
    complete, submit or post something) or because the rule was saved in that course after its end. A grade, a group or new
    content is somebody else's doing and sends nothing. Correct a wrong end date, then save the rule.
 3. **Old.** What fell due more than a week ago is not announced, except by a save of the rule in that course. Of a rule with
-   several dates the latest counts, and one that had to wait for its days ("on dates", days of the week) is due when they come.
+   several dates the latest counts, and one that had to wait for its days is due when they come: "on dates", days of the week, a
+   number of times it asks for, or the end of the days an exception about a date leaves out.
    Somebody who joins late has a week from then.
 4. **Often.** Nobody is sent a rule more often than its number of times, nor again before its interval is over, whatever is
    edited, assigned or resumed meanwhile.
@@ -78,8 +79,14 @@ What that means in some cases:
   last (_Course default settings_), and after that only for a student who joined or opened it in the last week. This matters
   to rules with nothing that tells since when they are due, such as "department is Law" or "on Mondays". Give a course that
   stays open for years an end date far ahead.
-- A repetition that was interrupted for more than a week, by a pause, a hidden course or a stopped cron, goes on only in a
-  course with an end date still to come, or for a student who was there in the last week.
+- A repetition that was interrupted for more than a week, by a pause, a hidden course, a stopped cron, a restriction or an
+  exception about the student, goes on only in a course with an end date still to come, or for a student who was there in the
+  last week.
+- New content is told once to each student. Somebody who joins late and is told of it alone is left out when the rule goes
+  out for the course, and the others are told as if nobody had joined.
+- A grade counts from when it reaches the gradebook, or from the day it is hidden until. The grades of a blind-marked
+  assignment reach it when the identities are revealed. One that reaches it while the rule is paused or the course hidden
+  counts from when it was given.
 - A rule waits while its course is hidden or it is paused, and goes out when that ends if a week has not passed. What falls due
   while one of its subplugins is disabled is skipped.
 - A student who joins after a course-wide rule went out is sent what is addressed to each student. Its forum posts and its

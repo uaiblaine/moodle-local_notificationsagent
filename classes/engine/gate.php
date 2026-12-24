@@ -139,6 +139,9 @@ final class gate {
     /**
      * Whether, from a moment until a week ago, no day was one of the rule's: it has not been late, it had to wait.
      *
+     * Its days are what its other elements let through: days of the calendar, a number of times since it last went out, and
+     * whatever date an exception is about. A restriction, or an exception about a student, leaves nothing to tell since when.
+     *
      * @param rule $rule The rule
      * @param evaluationcontext $context The context
      * @param int $from The moment
@@ -148,7 +151,8 @@ final class gate {
         $asked = clone $context;
         $days = array_filter(
             [...$rule->get_conditions(), ...$rule->get_exceptions()],
-            fn($element) => $element->is_generic() && $element->tells() === notificationconditionplugin::TELLS_NOTHING
+            fn($element) => $element->tells() === notificationconditionplugin::TELLS_NOTHING
+                || ($element->get_iscomplementary() && $element->tells() === notificationconditionplugin::TELLS_DATE)
         );
         $now = notificationsagent::now();
         // Whatever days it asks for, they come round in a year.
