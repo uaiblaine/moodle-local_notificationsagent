@@ -1002,8 +1002,9 @@ class rule {
      * @param int $token Expected rebuild token
      * @param bool $keep Not a save of the rule, but a course, a resume or an assignment that brought it here: what is
      *                   already scheduled stays
+     * @param int[] $waiting Whom to leave alone: students, or everybody at once
      */
-    public function rebuild_triggers_for_course(int $courseid, int $token, bool $keep = false): void {
+    public function rebuild_triggers_for_course(int $courseid, int $token, bool $keep = false, array $waiting = []): void {
         if ($courseid == SITEID || !notificationsagent::is_course_visible_for_rules($courseid)) {
             return;
         }
@@ -1041,7 +1042,7 @@ class rule {
             $context->set_timeaccess(notificationsagent::now());
             $context->set_complementary($complementary);
 
-            notificationsagent::generate_cache_triggers($subplugin, $context, true);
+            notificationsagent::generate_cache_triggers($subplugin, $context, true, $waiting);
         }
     }
 

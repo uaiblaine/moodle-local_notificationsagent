@@ -888,9 +888,10 @@ class notificationsagent {
      * @param object $subplugin
      * @param evaluationcontext $context
      * @param bool $duringrebuild Skip rebuild-in-progress guard when called from adhoc rebuild
+     * @param int[] $waiting Whom to leave alone: students, or everybody at once
      * @return void
      */
-    public static function generate_cache_triggers($subplugin, $context, bool $duringrebuild = false) {
+    public static function generate_cache_triggers($subplugin, $context, bool $duringrebuild = false, array $waiting = []) {
         global $DB;
 
         $courseid = $context->get_courseid();
@@ -950,6 +951,7 @@ class notificationsagent {
             // Student or user is from event or cron per user.
             $userids = $contextuser > 0 ? [$contextuser] : array_keys(self::get_usersbycourse($coursecontext));
         }
+        $userids = array_diff($userids, $waiting);
 
         $userslimit = rule::get_limit_reached_by_users($courseid, $ruleid, $subplugin->rule->timesfired, $userids);
         $written = [];

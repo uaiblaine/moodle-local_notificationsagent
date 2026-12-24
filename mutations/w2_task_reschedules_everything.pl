@@ -1,2 +1,2 @@
-# Showing a course schedules rules that are scheduled already.
-s~if \(\$onlynew && ~if (false && ~;
+# Showing a course schedules again whom something is scheduled for already.
+s~\$waiting = \$onlynew~\$waiting = false~;
