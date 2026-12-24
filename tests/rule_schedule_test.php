@@ -1409,14 +1409,16 @@ final class rule_schedule_test extends \advanced_testcase {
 
         $course = $this->course(self::NOW - 40 * DAYSECS);
         $quiet = $this->course(self::NOW - 60 * DAYSECS);
-        $this->classmate($course);
+        $student = $this->classmate($course);
         $this->classmate($quiet);
         $home = $site ? SITEID : $course->id;
         $assigned = $site ? [$course->id, $quiet->id] : [];
         $start = ['coursestart', '{"time":' . 38 * DAYSECS . '}'];
         $generic = notificationsagent::GENERIC_USERID;
         $repeating = $this->rule($home, [$start], [], $assigned, 5);
-        $this->launched($repeating, $course->id, $generic, 2, self::NOW - 2 * HOURSECS);
+        foreach ([$generic, (int) $student->id] as $userid) {
+            $this->launched($repeating, $course->id, $userid, 2, self::NOW - 2 * HOURSECS);
+        }
         $this->trigger($repeating, $course->id, $generic, self::NOW + 22 * HOURSECS, self::NOW - 2 * HOURSECS);
         $waiting = $this->rule($home, [$start, ['weekdays', '{"weekdays":[2]}']], [], $assigned, 5);
         $this->trigger($waiting, $course->id, $generic, self::NOW + 15 * HOURSECS);
@@ -1767,6 +1769,187 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * What holds somebody back when they join, and whether the rule is saved in the course meanwhile.
+     *
+     * @return array Each: what holds them, and whether it is saved
+     */
+    public static function holds_on_a_newcomer(): array {
+        return [
+            'a completion' => ['activitycompleted', false],
+            'a completion, saved' => ['activitycompleted', true],
+            'a completion some time ago' => ['activitysinceend', false],
+            'a completion some time ago, saved' => ['activitysinceend', true],
+            'an absence' => ['sessionend', false],
+            'an absence, saved' => ['sessionend', true],
+            'a submission, saved' => ['activitylastsend', true],
+            'a restriction beside an exception, saved' => ['restriction', true],
+            'a restriction of the whole course, saved' => ['course restriction', true],
+            'a restriction of the whole course, after an upgrade, saved' => ['upgraded restriction', true],
+            'days of the whole course, saved' => ['ondates', true],
+        ];
+    }
+
+    /**
+     * Who joins after a rule went out and is held back then is told once when nothing holds them any more, also when the rule was
+     * saved in the course meanwhile: what the rule tells of has a date for the course, and none of their own.
+     *
+     * @param string $hold What holds them back
+     * @param bool $saved Whether the rule is saved in the course while it does
+     * @return void
+     */
+    #[DataProvider('holds_on_a_newcomer')]
+    public function test_a_newcomer_held_back_is_told_when_nothing_holds_them(string $hold, bool $saved): void {
+        global $CFG, $DB;
+
+        require_once($CFG->libdir . '/completionlib.php');
+        $CFG->enableavailability = 1;
+        set_config('enablecompletion', 1);
+        $course = $this->course(self::NOW - 3 * DAYSECS, ['enablecompletion' => 1]);
+        $ana = $this->classmate($course);
+        $this->visit($course, $ana);
+        $DB->set_field('user', 'department', 'Law', ['id' => $ana->id]);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id], ['completion' => 1]);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $news = ['activitynewcontent', '{"modname":"page"}'];
+        $start = ['coursestart', '{"time":' . 2 * DAYSECS . '}'];
+        $law = array_slice(self::rules_without_a_date()['restriction'], 0, 2);
+        $about = fn(int $cmid, int $time = 0) => json_encode(['time' => $time, 'cmid' => $cmid]);
+        $conditions = match ($hold) {
+            'sessionend' => [$news, [$hold, '{"time":' . 7 * DAYSECS . '}', 1]],
+            'restriction' => [$news, ['usergroupadd', $about((int) $group->id), 1], $law],
+            'course restriction', 'upgraded restriction' => [$start, $law],
+            'ondates' => [$start, [$hold, self::period(1, 3), 1]],
+            default => [$news, [$hold, $about((int) $assign->cmid, HOURSECS), 1]],
+        };
+        $ruleid = $this->rule($course->id, $conditions);
+        $DB->set_field('notificationsagent_condition', 'cmid', $assign->cmid, ['ruleid' => $ruleid, 'pluginname' => $hold]);
+        $DB->set_field('notificationsagent_condition', 'cmid', $group->id, ['ruleid' => $ruleid, 'pluginname' => 'usergroupadd']);
+        notificationsagent::invalidate_conditions_cache();
+        $sink = $this->redirectMessages();
+        $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        $told = fn() => array_map('intval', $DB->get_fieldset_select(
+            'notificationsagent_report',
+            'userid',
+            'ruleid = ? ORDER BY id',
+            [$ruleid]
+        ));
+        $day = function (int $day) use ($ruleid): void {
+            foreach ([0, 9] as $hour) {
+                $this->clock->set_to(self::NOW + $day * DAYSECS + $hour * HOURSECS);
+                foreach ($this->conditions_of($ruleid) as $name) {
+                    if (class_exists("\\notificationscondition_{$name}\\task\\{$name}_crontask")) {
+                        $this->night($name);
+                    }
+                }
+                $this->cron(self::NOW + $day * DAYSECS + $hour * HOURSECS);
+            }
+        };
+        $day(0);
+        $this->assertSame([(int) $ana->id], $told());
+        if ($hold === 'upgraded restriction') {
+            // The version before counted such a rule for each student, and its own turn comes a week later.
+            $DB->delete_records('notificationsagent_launched', ['userid' => notificationsagent::GENERIC_USERID]);
+            $DB->set_field('notificationsagent_rule', 'runtime', 7 * DAYSECS, ['id' => $ruleid]);
+        }
+
+        // Two join a day later, and something holds back both.
+        $this->clock->set_to(self::NOW + DAYSECS);
+        $completion = new \completion_info(get_course($course->id));
+        $cm = get_coursemodule_from_id('assign', $assign->cmid);
+        $area = [\context_module::instance($assign->cmid)->id, 'assignsubmission_file', 'submission_files'];
+        foreach (['caio', 'davi'] as $item => $name) {
+            $$name = $this->classmate($course, self::NOW + DAYSECS);
+            get_file_storage()->create_file_from_string([
+                'contextid' => $area[0], 'component' => $area[1], 'filearea' => $area[2], 'itemid' => $item, 'filepath' => '/',
+                'filename' => 'work.txt', 'userid' => $$name->id, 'timemodified' => self::NOW - DAYSECS,
+            ], 'Work');
+            $completion->update_state($cm, COMPLETION_COMPLETE, $$name->id);
+        }
+        $DB->set_field('course_modules_completion', 'timemodified', self::NOW, []);
+        $day(1);
+        $this->assertSame([(int) $ana->id], $told());
+
+        $this->clock->set_to(self::NOW + 2 * DAYSECS);
+        if ($saved) {
+            $this->save_as_it_is($ruleid, (int) $course->id);
+            $this->runAdhocTasks(rebuild_rule_triggers_task::class);
+        }
+        $day(2);
+        $this->assertSame([(int) $ana->id], $told(), 'they are held back still');
+
+        // One is let go; days end for everybody.
+        $this->clock->set_to(self::NOW + 4 * DAYSECS);
+        match ($hold) {
+            'sessionend' => $this->visit($course, $caio),
+            'activitylastsend' => get_file_storage()->delete_area_files(...[...$area, 0]),
+            'restriction', 'course restriction', 'upgraded restriction'
+                => $DB->set_field('user', 'department', 'Law', ['id' => $caio->id]),
+            'ondates' => null,
+            default => $completion->update_state($cm, COMPLETION_INCOMPLETE, $caio->id),
+        };
+        array_map($day, range(4, 6));
+        $expected = [$ana->id, $caio->id, ...($hold === 'ondates' ? [$davi->id] : [])];
+        $this->assertEqualsCanonicalizing($expected, $told(), 'control: who is held back is not told, nor is anybody again');
+        array_map($day, range(7, 11));
+        $this->assertEqualsCanonicalizing($expected, $told());
+        $this->assertCount(count($expected), $sink->get_messages());
+    }
+
+    /**
+     * Whom a rule of the whole course left out is told by a save there, and by no save elsewhere; whom it told alone is not told
+     * again by either.
+     *
+     * @return void
+     */
+    public function test_only_a_save_in_the_course_tells_whom_the_rule_left_out(): void {
+        global $CFG, $DB;
+
+        $CFG->enableavailability = 1;
+        $course = $this->course(self::NOW - 3 * DAYSECS);
+        $other = $this->course(self::NOW - 3 * DAYSECS);
+        $law = array_slice(self::rules_without_a_date()['restriction'], 0, 2);
+        $ruleid = $this->rule(SITEID, [['coursestart', '{"time":' . 2 * DAYSECS . '}'], $law], [], [$course->id, $other->id], 2);
+        $join = function (string $department, int $day) use ($DB, $course): int {
+            $this->clock->set_to(self::NOW + $day * DAYSECS);
+            $student = $this->classmate($course, self::NOW + $day * DAYSECS);
+            $DB->set_field('user', 'department', $department, ['id' => $student->id]);
+            return (int) $student->id;
+        };
+        $ana = $join('Law', 0);
+        $this->night('coursestart');
+        $days = function (int $from, int $to): void {
+            for ($day = $from; $day <= $to; $day++) {
+                $this->clock->set_to(self::NOW + $day * DAYSECS);
+                $this->night('coursestart');
+                $this->cron(self::NOW + $day * DAYSECS);
+            }
+        };
+        $sent = fn() => $DB->get_records_sql_menu(
+            'SELECT userid, COUNT(1) FROM {notificationsagent_report} WHERE ruleid = ? GROUP BY userid ORDER BY userid',
+            [$ruleid]
+        );
+        $days(0, 1);
+        $caio = $join('Law', 2);
+        $davi = $join('Arts', 2);
+        $days(2, 3);
+        $this->assertEquals([$ana => 2, $caio => 1], $sent(), 'one is told alone, and one is not of the restriction');
+
+        $DB->set_field('user', 'department', 'Law', ['id' => $davi]);
+        foreach ([SITEID, (int) $other->id] as $elsewhere) {
+            $this->save_as_it_is($ruleid, $elsewhere);
+            $days(4, 4);
+        }
+        $this->assertEquals([$ana => 2, $caio => 1], $sent());
+
+        $this->clock->set_to(self::NOW + 5 * DAYSECS);
+        $this->save_as_it_is($ruleid, (int) $course->id);
+        $days(5, 9);
+        $this->save_as_it_is($ruleid, (int) $course->id);
+        $days(10, 12);
+        $this->assertEquals([$ana => 2, $caio => 1, $davi => 1], $sent());
+    }
+
+    /**
      * What a repeating rule asks, which says whose interval it waits out.
      *
      * @return array
@@ -1957,6 +2140,60 @@ final class rule_schedule_test extends \advanced_testcase {
             'runtime_group' => ['runtime_days' => $runtime / DAYSECS, 'runtime_hours' => 0, 'runtime_minutes' => 0],
             editrule_form::FORM_JSON_CONDITION => json_encode($elements),
             editrule_form::FORM_JSON_EXCEPTION => json_encode($exceptions),
+            editrule_form::FORM_JSON_ACTION => '[]',
+        ]));
+        rule::reset_isgeneric_cache();
+    }
+
+    /**
+     * The names of what a rule asks.
+     *
+     * @param int $ruleid Rule id
+     * @return string[]
+     */
+    private function conditions_of(int $ruleid): array {
+        global $DB;
+
+        return $DB->get_fieldset_select('notificationsagent_condition', 'pluginname', 'ruleid = ?', [$ruleid]);
+    }
+
+    /**
+     * Open a rule in the editor and save it without a change.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course the editor is opened in
+     * @return void
+     */
+    private function save_as_it_is(int $ruleid, int $courseid): void {
+        global $DB;
+
+        $elements = [0 => [], 1 => []];
+        $fields = [];
+        foreach ($DB->get_records('notificationsagent_condition', ['ruleid' => $ruleid]) as $condition) {
+            if ($condition->pluginname === 'ac') {
+                $fields[editrule_form::FORM_JSON_AC] = $condition->parameters;
+                continue;
+            }
+            $elements[$condition->complementary][$condition->id] = [
+                'pluginname' => $condition->pluginname,
+                'action' => editrule_form::FORM_JSON_ACTION_UPDATE,
+            ];
+            $values = json_decode($condition->parameters, true);
+            $time = $values['time'] ?? 0;
+            $values += ['days' => intdiv($time, DAYSECS), 'hours' => intdiv($time % DAYSECS, HOURSECS), 'minutes' => 0];
+            foreach ($values as $field => $value) {
+                $fields["{$condition->id}_{$condition->pluginname}_{$field}"] = $value;
+            }
+        }
+        $rule = $DB->get_record('notificationsagent_rule', ['id' => $ruleid]);
+        rule::create_instance($ruleid)->save_form((object) ($fields + [
+            'title' => $rule->name,
+            'type' => rule::RULE_TYPE,
+            'courseid' => $courseid,
+            'timesfired' => $rule->timesfired,
+            'runtime_group' => ['runtime_days' => $rule->runtime / DAYSECS, 'runtime_hours' => 0, 'runtime_minutes' => 0],
+            editrule_form::FORM_JSON_CONDITION => json_encode($elements[0]),
+            editrule_form::FORM_JSON_EXCEPTION => json_encode($elements[1]),
             editrule_form::FORM_JSON_ACTION => '[]',
         ]));
         rule::reset_isgeneric_cache();

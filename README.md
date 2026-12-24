@@ -92,6 +92,9 @@ What that means in some cases:
 - A student who joins after a course-wide rule went out is sent what is addressed to each student. Its forum posts and its
   messages to staff are not repeated. A second enrolment method, a second role or enrolling again tells them nothing more,
   unless the rule went out for the course without them since they were last told.
+- Who joins after a rule went out, and is held back then by an exception or the restriction, is told once when that ends, if a
+  week has not passed. Of a course-wide rule its restriction did not admit them to, only when the rule is saved in the course,
+  which gives them a week from then; else they are told with everybody the next time it goes out.
 - When an edit makes a rule of each student one of the whole course, or the reverse, everybody keeps their count and interval.
   Outside the course it is saved in, it goes on for whom it had begun for.
 - Saving a site rule, or a rule assigned to other courses too, asks again within the hour what waits elsewhere, when a
