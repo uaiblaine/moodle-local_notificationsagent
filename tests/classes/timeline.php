@@ -96,7 +96,8 @@ final class timeline {
             if ($rule) {
                 $this->rules[$r] = $rule + [
                     'active' => true,
-                    'saved' => $spec['upgrade'] && $rule['home'] !== 'site' ? [$rule['home'] => $rule['made']] : [], 'changed' => self::EVER, 'told' => [], 'over' => [],
+                    'saved' => $spec['upgrade'] && $rule['home'] !== 'site' ? [$rule['home'] => $rule['made']] : [],
+                    'changed' => self::EVER, 'told' => [], 'over' => [],
                 ] + ($spec['upgrade'] ? ['ready' => true] : []);
             }
         }
@@ -197,10 +198,12 @@ final class timeline {
             $at = $hour();
             $later = min($at + $int(3, 300), self::LENGTH - 5);
             $rulewhere = $rules[$r]['home'] === 'site' ? $pick(['site', 'site', $c]) : $rules[$r]['home'];
-            array_push($ops, ...match ($pick([
+            $what = $pick([
                 'visit', 'visit', 'visit', 'visit', 'visit', 'save', 'save', 'save', 'assign', 'pause', 'hide',
                 'enrol', 'enrol', 'leave', 'news', 'done', 'submitted', 'submitted', 'law', 'group', 'stop', 'move', 'suspend',
-            ])) {
+                'noise', 'noise', 'noise',
+            ]);
+            array_push($ops, ...match ($what) {
                 'visit' => [[$at, 'visit', $c, $s]],
                 'save' => [[$at, 'save', $r, $rulewhere, $pick([
                     ['text'], ['text'], ['times', $int(1, 5)], ['every', $int(1, 7)], ['days', $int(0, 10)],
@@ -218,6 +221,8 @@ final class timeline {
                 'leave' => [[$at, 'leave', $c, $s], ...($chance(60) ? [[$later, 'enrol', $c, $s]] : [])],
                 'suspend' => [[$at, 'suspend', $c, $s], [$later, 'activate', $c, $s]],
                 'news' => [[$at, 'news', $c]],
+                // Somebody writes a trigger for no reason: for a student, or for the whole course.
+                'noise' => [[$at, 'noise', $r, $c, $chance(50) ? $s : null]],
                 'done' => [[$at, 'done', $c, $s]],
                 'submitted' => [[$at, 'submitted', $c, $s]],
                 'law' => [[$at, 'law', $s]],
@@ -247,6 +252,9 @@ final class timeline {
         [$at, $name] = $op;
         if (in_array($name, ['create', 'save', 'assign', 'pause', 'resume'])) {
             return isset($this->rules[$op[2]]) && $this->happen_to_rule($op);
+        }
+        if ($name === 'noise') {
+            return isset($this->rules[$op[2]]['ready']);
         }
         if (in_array($name, ['stop', 'start'])) {
             $this->cron = $name === 'stop' ? null : $at;
@@ -319,7 +327,7 @@ final class timeline {
      */
     private function happen_to_rule(array $op): bool {
         [$at, $name, $r] = $op;
-        $rule = &$this->rules[$r];
+        $rule = $this->rules[$r];
         if (isset($rule['ready']) === ($name === 'create')) {
             return false;
         }
@@ -373,10 +381,12 @@ final class timeline {
                 }
                 if ($op[4][0] === 'text') {
                     // Changes no date, wherever it is saved.
+                    $this->rules[$r] = $rule;
                     return true;
                 }
         }
         $rule['changed'] = $at;
+        $this->rules[$r] = $rule;
         return true;
     }
 
@@ -639,12 +649,12 @@ final class timeline {
         $underway = $this->is_under_way($c, $s, $at);
         $opened = null;
         foreach ($rule['conditions'] as $element) {
-            // The rule waited for these days to come,
+            // The rule waited for these days to come.
             $opened = $element[0] === 'dates' ? $element[1] * self::DAY : $opened;
         }
         foreach ($rule['exceptions'] as $element) {
             // Or for these to be over.
-            if ($element[0] === 'dates' && $due['at'] !== null && self::is_day($element, $due['at'])) {
+            if ($element[0] === 'dates' && $fell > self::EVER && self::is_day($element, $fell)) {
                 $opened = max($opened ?? self::EVER, ($element[2] + 1) * self::DAY);
             }
         }
@@ -731,9 +741,16 @@ final class timeline {
 
         $about = $due['earliest'] !== null;
         $course = array_merge([], ...array_values($this->sent[$r][$c] ?? []));
-        if (!$about && !$calendar && $due['at'] !== null && $course && min($course) < $person['from']) {
+        if (!$about && $due['at'] !== null && $course && min($course) < $person['from']) {
             // Came late.
-            return $steady < $person['from'] && $changed <= $person['from'] && $in($person['from'], 3) ? 'R6 joined late' : null;
+            $next = $out($person['from']);
+
+            return $steady < $person['from'] && $changed <= $person['from'] && $next !== null && $in($next, $calendar ? 26 : 3)
+                && (!$calendar || self::is_open($rule, $next + 23)) ? 'R6 joined late' : null;
+        }
+        if ($course && !self::is_personal($rule) && $person['from'] < min($course)) {
+            // It had left them out: when it next goes out for the course they are told with it.
+            return null;
         }
         if ($due['at'] === null) {
             // Nothing to go by but the course.
@@ -771,8 +788,8 @@ final class timeline {
                     continue;
                 }
                 $students = array_filter($this->people[$c], fn(array $person): bool => $person['active']);
-                $news = in_array('news', $elements) && $this->courses[$c]['news'] && max($this->courses[$c]['news']) >= $rule['made']
-                    ? max($this->courses[$c]['news']) : null;
+                $news = $this->courses[$c]['news'] ? max($this->courses[$c]['news']) : self::EVER;
+                $news = in_array('news', $elements) && $news >= $rule['made'] ? $news : null;
                 $firings = [];
                 foreach (array_keys($students) as $s) {
                     $firings[$s] = $this->past_firings($r, $c, $s, $until, (bool) $about, $news);

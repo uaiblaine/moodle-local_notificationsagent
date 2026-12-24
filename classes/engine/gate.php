@@ -90,6 +90,16 @@ final class gate {
             }
         }
         $unknown = $unknown || !$due;
+        if ($times) {
+            // It has begun, and goes on at its interval.
+            $due = max($due, $last + (int) $rule->get_runtime());
+            $unknown = false;
+        } else if ($userid > 0 && !$rule->is_about_each_student()) {
+            // Somebody who joins late is told then.
+            $joined = self::joined($courseid, $userid);
+            $others = max($others, $joined > $due ? $joined : 0);
+            $due = max($due, $joined);
+        }
         foreach ($rule->get_exceptions() as $exception) {
             // Days the rule was held on: it fell due when they were over.
             if (!$unknown && $exception->tells() === notificationconditionplugin::TELLS_NOTHING) {
@@ -100,17 +110,8 @@ final class gate {
                 $calendar = $exception->evaluate($asked) ? max($calendar, $exception->get_moment($asked)) : $calendar;
             }
         }
-        if ($times) {
-            // It has begun, and goes on at its interval.
-            $due = max($due, $last + (int) $rule->get_runtime());
-            $unknown = false;
-        } else if (!$unknown && $userid > 0 && !$rule->is_about_each_student()) {
-            // Somebody who joins late is told then.
-            $joined = self::joined($courseid, $userid);
-            $others = max($others, $joined > $due ? $joined : 0);
-            $due = max($due, $joined);
-        }
 
+        $recent = $now - WEEKSECS;
         $dates = helper::get_course_dates($courseid);
         $end = (int) $dates->enddate;
         $saved = $rule->get_time_saved($courseid);
@@ -121,7 +122,6 @@ final class gate {
                 return false;
             }
         }
-        $recent = $now - WEEKSECS;
         if (max($unknown ? 0 : $due, $saved) >= $recent) {
             return true;
         }
@@ -130,6 +130,10 @@ final class gate {
         // long as a course of the site lasts, and for whoever was there lately.
         if ($dates->startdate > $now) {
             return false;
+        }
+        if ($end && $end < $now) {
+            // Saved there for days that were still to come.
+            return $bysave && $calendar >= $recent;
         }
         $lasts = (int) get_config('moodlecourse', 'courseduration') ?: YEARSECS;
         $underway = $end >= $now || (!$end && $dates->startdate + $lasts > $now);

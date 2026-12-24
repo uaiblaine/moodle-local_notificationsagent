@@ -369,7 +369,7 @@ class notificationsagent {
     }
 
     /**
-     * Get conditions of type availability condition
+     * Get the availability restrictions of the rules with no condition beside them, which nothing else wakes
      *
      * @return array $data Availability conditions
      */
@@ -388,6 +388,7 @@ class notificationsagent {
                                         FROM {notificationsagent_rule} nraux
                                         JOIN {notificationsagent_condition} ncaux ON nraux.id = ncaux.ruleid
                                         WHERE nraux.id = nr.id AND ncaux.pluginname != :pluginnameaux
+                                              AND ncaux.complementary = 0
                                     )
         ';
         $conditions = $DB->get_recordset_sql(

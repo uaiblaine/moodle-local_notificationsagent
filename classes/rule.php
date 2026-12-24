@@ -1000,10 +1000,10 @@ class rule {
      *
      * @param int $courseid Course identifier
      * @param int $token Expected rebuild token
-     * @param bool $catchup Not a save of the rule, but a course, a resume or an assignment that brought it here: what is
-     *                      already scheduled stays, and a date long past is not announced
+     * @param bool $keep Not a save of the rule, but a course, a resume or an assignment that brought it here: what is
+     *                   already scheduled stays
      */
-    public function rebuild_triggers_for_course(int $courseid, int $token, bool $catchup = false): void {
+    public function rebuild_triggers_for_course(int $courseid, int $token, bool $keep = false): void {
         if ($courseid == SITEID || !notificationsagent::is_course_visible_for_rules($courseid)) {
             return;
         }
@@ -1012,7 +1012,7 @@ class rule {
             return;
         }
 
-        if (!$catchup) {
+        if (!$keep) {
             $this->delete_triggers($courseid);
             $this->delete_cache_for_course($courseid, true);
         }
@@ -1476,7 +1476,8 @@ class rule {
     /**
      * Whether the rule's availability restriction only chooses whom a rule of dates is for ({@see self::is_broadcast()}).
      *
-     * Such a restriction schedules nothing: the dates do, for the whole course.
+     * Such a restriction schedules nothing: the dates do, for the whole course. With exceptions alone beside it, nothing else
+     * says when to look.
      *
      * @param int $ruleid Rule id
      * @return bool
@@ -1484,7 +1485,7 @@ class rule {
     public static function restricts_audience($ruleid): bool {
         $rule = self::is_rule_generic($ruleid) ? self::create_instance($ruleid) : null;
 
-        return $rule && $rule->get_ac() && $rule->is_broadcast();
+        return $rule && $rule->get_ac() && $rule->is_broadcast() && $rule->get_conditions();
     }
 
     /**
@@ -2756,22 +2757,23 @@ class rule {
         global $DB;
 
         $course = ['ruleid' => $this->get_id(), 'courseid' => $courseid];
-        $DB->delete_records('notificationsagent_launched', $course + ['userid' => self::SAVED_USERID]);
-        $DB->insert_record('notificationsagent_launched', (object) ($course + [
-            'userid' => self::SAVED_USERID,
-            'timesfired' => 0,
-            'timecreated' => notificationsagent::now(),
-            'timemodified' => notificationsagent::now(),
-        ]));
+        $nobodys = $course + ['userid' => self::SAVED_USERID];
+        if ($DB->record_exists('notificationsagent_launched', $nobodys)) {
+            $DB->set_field('notificationsagent_launched', 'timemodified', notificationsagent::now(), $nobodys);
+        } else {
+            $DB->insert_record('notificationsagent_launched', (object) ($nobodys + [
+                'timesfired' => 0,
+                'timecreated' => notificationsagent::now(),
+                'timemodified' => notificationsagent::now(),
+            ]));
+        }
 
-        // The busiest action counts the firings.
+        // The actions of one firing have its time.
         $sent = array_map('intval', $DB->get_records_sql_menu(
-            'SELECT a.userid, MAX(a.times)
-               FROM (SELECT userid, actionid, COUNT(1) AS times
-                       FROM {notificationsagent_report}
-                      WHERE ruleid = :ruleid AND courseid = :courseid
-                   GROUP BY userid, actionid) a
-           GROUP BY a.userid',
+            'SELECT r.userid, COUNT(DISTINCT r.timestamp)
+               FROM {notificationsagent_report} r
+              WHERE r.ruleid = :ruleid AND r.courseid = :courseid
+           GROUP BY r.userid',
             $course
         ));
         if (!$sent) {

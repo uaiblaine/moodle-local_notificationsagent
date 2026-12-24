@@ -70,12 +70,13 @@ final class broken_rule {
     }
 
     /**
-     * Active, non-deleted rules assigned to the course, directly or through its category or a parent category.
+     * Non-deleted rules, the active ones by default, assigned to the course, directly or through its category or a parent category.
      *
      * The observers that find a deleted activity, group or grouping ask only these rules: a rule of another
      * course names items this course does not have, so its validation here would fail without being broken.
      *
      * @param int $courseid Course id
+     * @param bool $paused The paused ones too
      * @return array Rule ids as keys, true as values
      */
     public static function rules_applying_to_course(int $courseid, bool $paused = false): array {
@@ -98,10 +99,11 @@ final class broken_rule {
             $params += ['categorylevel' => CONTEXT_COURSECAT] + $catparams;
         }
 
+        $active = $paused ? '' : ' AND nr.status = 0';
         $ruleids = $DB->get_fieldset_sql(
             "SELECT DISTINCT ctx.ruleid
                FROM {notificationsagent_context} ctx
-               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0" . ($paused ? '' : ' AND nr.status = 0') . "
+               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0{$active}
               WHERE {$select}",
             $params
         );

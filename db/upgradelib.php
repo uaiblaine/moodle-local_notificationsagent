@@ -72,28 +72,23 @@ function local_notificationsagent_upgrade_named_recipients(): void {
 /**
  * Count for each student what a rule sent them when it went out for the whole course.
  *
- * Only the course's count told of it, and the report has a row for each student. The busiest action counts the firings.
+ * Only the course's count told of it. The report has a row for each student and action, and the actions of one firing have
+ * its time.
  *
  * @return void
  */
 function local_notificationsagent_upgrade_count_students(): void {
     global $DB;
 
-    $sent = 'SELECT r.ruleid, r.courseid, r.userid, r.actionid, COUNT(1) AS times,
+    $sent = 'SELECT r.ruleid, r.courseid, r.userid, COUNT(DISTINCT r.timestamp) AS times,
                     MIN(r.timestamp) AS firsttime, MAX(r.timestamp) AS lasttime
                FROM {notificationsagent_report} r
               WHERE r.userid > 0
-           GROUP BY r.ruleid, r.courseid, r.userid, r.actionid';
+           GROUP BY r.ruleid, r.courseid, r.userid';
     $join = '{notificationsagent_launched} l ON l.ruleid = s.ruleid AND l.courseid = s.courseid AND l.userid = s.userid';
 
     // Somebody with a count of their own, for what they were sent alone.
-    $low = $DB->get_recordset_sql(
-        "SELECT l.id, MAX(s.times) AS times, MAX(s.lasttime) AS lasttime
-           FROM ({$sent}) s
-           JOIN {$join}
-          WHERE s.times > l.timesfired
-       GROUP BY l.id"
-    );
+    $low = $DB->get_recordset_sql("SELECT l.id, s.times, s.lasttime FROM ({$sent}) s JOIN {$join} WHERE s.times > l.timesfired");
     foreach ($low as $count) {
         $DB->update_record('notificationsagent_launched', (object) [
             'id' => $count->id,
@@ -105,11 +100,10 @@ function local_notificationsagent_upgrade_count_students(): void {
 
     $DB->execute(
         "INSERT INTO {notificationsagent_launched} (ruleid, courseid, userid, timesfired, timecreated, timemodified)
-         SELECT s.ruleid, s.courseid, s.userid, MAX(s.times), MIN(s.firsttime), MAX(s.lasttime)
+         SELECT s.ruleid, s.courseid, s.userid, s.times, s.firsttime, s.lasttime
            FROM ({$sent}) s
       LEFT JOIN {$join}
-          WHERE l.id IS NULL
-       GROUP BY s.ruleid, s.courseid, s.userid"
+          WHERE l.id IS NULL"
     );
 }
 

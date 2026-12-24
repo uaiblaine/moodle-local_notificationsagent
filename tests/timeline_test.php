@@ -163,6 +163,24 @@ final class timeline_test extends \advanced_testcase {
                 ]),
                 [[22, 400]],
             ],
+            'a restriction with an exception beside it is looked at every day' => [
+                self::spec([[24, null]], [[-48, null], [-48, null]], $restricted + ['exceptions' => [['away', 7]]], [
+                    [7, 'create', 0], [60, 'visit', 0, 1], [240, 'visit', 0, 0],
+                ]),
+                [[24], [24]],
+            ],
+            'a rule saved in a course that is over is not for who joins it later' => [
+                self::spec([[$years, -2017]], [[$years, -3000], [$years, -40]], [
+                    'home' => 0, 'cats' => [], 'conditions' => [['weekdays', range(0, 6)]], 'exceptions' => [['away', 7]],
+                ], [[28, 'create', 0], [249, 'enrol', 0, 2]]),
+                [1 => [28]],
+            ],
+            'days that come round wake nobody in a course that is over' => [
+                self::spec([[$years, -695]], [[$years, -6067], [$years, -6067]], [
+                    'conditions' => [['away', 2], ['dates', 1, 7]],
+                ], [[1, 'create', 0], [30, 'visit', 0, 1]]),
+                [1 => [78]],
+            ],
             'who joins late is told of a rule for some days of the week' => [
                 self::spec([[-645, null]], [[-693, -76]], ['conditions' => [['weekdays', [1, 4]]]], [
                     [4, 'create', 0], [200, 'enrol', 0, 1],
@@ -192,7 +210,7 @@ final class timeline_test extends \advanced_testcase {
         $nobody = ['from' => null, 'first' => null, 'visits' => [], 'grouped' => null];
         $people = array_fill(0, count($courses), array_fill(0, 3, $nobody));
         foreach ($students as $s => [$from, $visit]) {
-            $people[0][$s] = ['from' => $from, 'first' => $visit, 'visits' => [$visit], 'grouped' => null];
+            $people[0][$s] = ['from' => $from, 'first' => $visit, 'visits' => array_filter([$visit]), 'grouped' => null];
         }
 
         return [
@@ -388,6 +406,9 @@ final class timeline_test extends \advanced_testcase {
                     $this->enrol($c, $s, $person['from']);
                     if ($person['grouped'] !== null) {
                         groups_add_member($this->ids['group'][$c], $this->ids['user'][$s]);
+                        $DB->set_field('groups_members', 'timeadded', self::EPOCH + $person['grouped'] * HOURSECS, [
+                            'groupid' => $this->ids['group'][$c], 'userid' => $this->ids['user'][$s],
+                        ]);
                     }
                     if ($person['first'] !== null) {
                         $where = ['userid' => $this->ids['user'][$s], 'courseid' => $id];
@@ -443,6 +464,15 @@ final class timeline_test extends \advanced_testcase {
 
         [, $name, $first] = $op + [2 => null];
         if (in_array($name, ['stop', 'start'])) {
+            return;
+        }
+        if ($name === 'noise') {
+            $ruleid = $this->ids['rule'][$first];
+            $DB->insert_record('notificationsagent_triggers', (object) [
+                'ruleid' => $ruleid, 'courseid' => $this->ids['course'][$op[3]], 'startdate' => $this->clock->time(),
+                'userid' => $op[4] === null ? notificationsagent::GENERIC_USERID : $this->ids['user'][$op[4]],
+                'conditionid' => $DB->get_field('notificationsagent_condition', 'MIN(id)', ['ruleid' => $ruleid]),
+            ]);
             return;
         }
         if ($name === 'law') {
@@ -615,8 +645,8 @@ final class timeline_test extends \advanced_testcase {
 
         $names = [
             'start' => 'coursestart', 'away' => 'sessionend', 'first' => 'sessionstart', 'news' => 'activitynewcontent',
-            'done' => 'activitycompleted', 'submitted' => 'activitylastsend', 'grouped' => 'usergroupadd', 'weekdays' => 'weekdays', 'weekend' => 'weekend',
-            'dates' => 'ondates',
+            'done' => 'activitycompleted', 'submitted' => 'activitylastsend', 'grouped' => 'usergroupadd',
+            'weekdays' => 'weekdays', 'weekend' => 'weekend', 'dates' => 'ondates',
         ];
         $rule = $this->timeline->rules[$r];
         foreach (['conditions' => 0, 'exceptions' => 1] as $list => $complementary) {
