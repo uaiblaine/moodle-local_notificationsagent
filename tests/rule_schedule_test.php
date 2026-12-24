@@ -1069,6 +1069,38 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * Who joins a course before it begins, after a rule of the days of the week went out there, is told once when it begins.
+     *
+     * @return void
+     */
+    public function test_who_joins_before_the_course_begins_is_told_when_it_does(): void {
+        global $DB;
+
+        $course = $this->course(self::NOW + 10 * DAYSECS);
+        $ana = $this->classmate($course);
+        $ruleid = $this->rule($course->id, [['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}']]);
+        foreach ([notificationsagent::GENERIC_USERID, (int) $ana->id] as $userid) {
+            $this->launched($ruleid, $course->id, $userid, 1, self::NOW - 9 * DAYSECS);
+        }
+        $caio = $this->classmate($course, self::NOW);
+        $sink = $this->redirectMessages();
+        for ($day = 0; $day < 10; $day++) {
+            $this->clock->set_to(self::NOW + $day * DAYSECS);
+            $this->night('weekdays');
+            $this->cron(self::NOW + $day * DAYSECS);
+        }
+        $this->assertCount(0, $sink->get_messages(), 'the course is not under way');
+        for ($day = 10; $day < 14; $day++) {
+            $this->clock->set_to(self::NOW + $day * DAYSECS);
+            $this->night('weekdays');
+            $this->cron(self::NOW + $day * DAYSECS);
+        }
+        $told = $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid]);
+        $this->assertEquals([$caio->id], $told, "control: {$ana->id} was told before");
+        $this->assertSame([], $this->dates($ruleid, $course->id));
+    }
+
+    /**
      * What tells that the content of a course is new.
      *
      * @return array

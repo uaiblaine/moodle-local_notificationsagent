@@ -106,6 +106,7 @@ named `<upstream release>+uai.<N>`.
 - Who an old submission holds back is asked about daily for a week, and told if it is taken back.
 - Who joined late and was held back by an exception is told when it ends, also when it is undone or the rule was saved
   meanwhile. A save in the course reaches whom a course-wide rule had left out there.
+- Who joins a course before it begins, after a rule with no date had gone out there, is told once when it begins.
 - What happens to a student while the course is hidden (a grade, a group, a completion) is told once it is shown, also when the
   rule waits there for somebody else.
 - A course-wide rule counts for each student it reaches, not only for the course.
