@@ -35,7 +35,6 @@
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\local\broken_rule;
 use local_notificationsagent\notificationsagent;
-use local_notificationsagent\rule;
 use notificationscondition_usergroupadd\usergroupadd;
 
 /**

@@ -84,33 +84,33 @@ named `<upstream release>+uai.<N>`.
 - The owner of a rule paused because its group, grouping or recipient was deleted is told an hour later instead of at once.
 - The conditions about dates (`activityend`, `activityopen`, `calendareventto`, `calendarstart`, `courseend`,
   `coursestart`) are looked at every night instead of on day 30 of each month.
-- **Upgrade.** No rule sends old messages. Triggers the scheduled task had already passed by are deleted, a repetition that
-  had stopped stays stopped until the rule is saved in its course or the student does something it is about, and the nightly
-  tasks announce no date from before the upgrade. A new thread without reply or a new submission counts as something the
-  student does; a rule about an activity that becomes available has to be saved. A site rule that asks only a restriction, or
-  days of the week, starts by itself in the courses with an end date still to come and in those that begin after the upgrade.
-  The firings a course-wide rule had counted for the person it writes to, or student by student because of its availability
-  restriction, are counted for the course. Content added or changed before the upgrade that a rule of dates had told nobody
-  of, for its restriction or for an exception about each student, is forgotten, unless none of the rule's days had come
-  since. A date more than a week old that such a rule had not announced for the same reasons is not announced either. On a
-  site whose scheduled task had stopped, nothing that fell due more than a week before the upgrade goes out.
+- **When a rule goes out is decided at one place, just before it does**, from the course's dates, when each of its conditions
+  became true, what it has sent to whom and when it was last saved in that course. It keeps the seven promises listed in the
+  README, whoever scheduled it:
+  - In a course whose end date has passed nothing goes out, except by what a student does there or a save of the rule in the
+    course after the end. Repetitions used to go on after the end, and grades given then were announced.
+  - What fell due more than a week ago is not announced, except by a save of the rule in the course: not by an assignment, a
+    resume, a nightly task, a stopped cron that runs again, or an availability restriction that admits somebody weeks later.
+    "N days before the course ends" is such a date too. Somebody who joins late is told if they joined in the last week.
+  - Nobody is sent a rule more often than its number of times or before its interval is over. The interval is exact, and a
+    student told late has their own.
+  - An edit of a site rule, an assignment, a resume or a nightly task does not write to a course or student the rule had
+    finished with, also when the rule is to go out more times than before; a save in the course does.
+  - A rule with nothing that tells since when it is due ("department is Law", "on Mondays") needs the course to be under way:
+    begun, and with an end date still to come or, with none, no older than the site's course duration; after that it reaches
+    a student who joined or opened the course in the last week.
+- Who joins a course after a rule went out there is told once, whatever the rule asks: days of the week and restrictions
+  included, and also when they joined while the rule was paused or the course hidden. One observer does it instead of nine.
+- A course-wide rule counts for each student it reaches, not only for the course.
 - An edited site rule reaches only whom it was waiting for. Changed conditions are asked within the hour wherever it had
-  something scheduled; courses and students where it has ended or stopped, those of past years among them, are left alone,
-  also when it is to go out more times than before. The same goes for the other courses of a rule saved in its own. An edit
-  of the text alone leaves every date as it was.
-- A rule with a condition about each student ("has not entered for 7 days") is started by what the student does. The nightly
-  tasks for days of the week and dates of the calendar no longer start it for whole classes, those of past years among them.
-- A rule that an assignment, a resume or a nightly task would schedule is judged by all its dates: when the latest one is long
-  past, neither an exception, one about each student included, nor a condition about days of the week sends it to courses
-  that began long ago.
-- Nothing is scheduled by itself in a course whose end date has passed: not by a nightly task, an assignment, a resume or
-  showing the course. What students do there and a save of the rule in the course still work.
-- A rule with neither a date nor a condition about each student ("department is Law", "on Mondays") that a
-  category or an assignment brings to a course needs the course to be under way: an end date still to come or, with no end
-  date, a start since the upgrade and no longer ago than the site's course duration. The nightly task for restrictions wrote
-  to every class of the category, those of past years included.
-- A rule of dates whose availability restriction nobody meets on the day asks again every day, and goes out once somebody
-  does.
+  something scheduled. An edit of the text alone leaves every date as it was.
+- The nightly tasks and assignments look at the students of a rule evaluated student by student in every course of a
+  category, and schedule those for whom it is still news.
+- **Upgrade.** What each rule had sent, read from the report, is counted for each student, and the triggers the scheduled task
+  had passed by are dropped. After that the promises above hold: nothing older than a week goes out, on a site whose scheduled
+  task had stopped too, and what a rule had begun goes on in the courses that are under way.
+- A rule of dates whose availability restriction nobody meets on the day asks again every day for a week, and goes out once
+  somebody does.
 
 ### Removed
 
@@ -132,21 +132,25 @@ named `<upstream release>+uai.<N>`.
   "N days after the calendar event" is scheduled for an event still to come.
 - A rule saved in a hidden course, resumed, restored or assigned to a course or category is scheduled there. An edit of a
   site rule ends nothing: a repetition goes on, and a rule that waited for its day still does, with the new content it
-  holds and however old its date, also when it is edited while paused or while a course is hidden.
+  holds, also when it is edited while paused or while a course is hidden.
 - A rule taken off a course or category, or whose course moves out of the category, sends nothing more there; what had been
   scheduled went out all the same. A template sends nothing, whatever it is assigned to.
 - A trigger evaluated false leaves the queue. A few thousand of them due at one moment stopped every notification of the
   site, and one could end a repeating rule for a student for good. `numberoftimes` names its next date.
 - The nightly tasks look at every course of a rule evaluated student by student; they stopped at the first one.
-- A rule that had stopped for a student before the upgrade starts again with what that student does next.
 - A rule edited in its course keeps the new content it was holding, as a site rule does.
 - Adding an exception about each student to a repeating rule, or taking it out, keeps its count and its interval; the whole
-  class was written to again at once. Taking it out no longer leaves the rule with nothing scheduled, in its own course nor in
-  the others of a site rule, where the fourth and later messages never went out.
+  class was written to again at once. Taking it out no longer ends the rule for those it had begun for.
+- "Except N days after the last session" and "except N days after the first session" no longer keep a rule from every student
+  who opens the course: the rule waited for the one moment the exception holds it back.
+- A copy of a rule that was offered to the site, or approved for it, is a plain rule of whoever copies it; it was listed as
+  offered, and its owner could not withdraw it.
+- After a course reset with new dates or a new class, "first session" and "entry in the activity" count from the new term.
 - A student who enrols is told of new or changed content only when there is some. A rule with an exception about each student
   told every newcomer that a page had been added when none had.
 - A rule that asks only a restriction goes on once a student meets it again.
-- A trigger that comes due while its course is hidden or its rule paused goes out when that ends, new content included.
+- A trigger that comes due while its course is hidden or its rule paused goes out when that ends within a week, new content
+  included.
 - A repeating rule asks each time whether its condition still holds (last access, unanswered thread, group, completion,
   submission) and tells new content once. Leaving a group schedules the rules that name it as an exception.
 - A rule assigned to a hidden category no longer stops the event rules of other courses, and a category rule is found

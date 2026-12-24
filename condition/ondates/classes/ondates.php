@@ -265,28 +265,6 @@ class ondates extends notificationconditionplugin {
     }
 
     /**
-     * The first day while it is still to come; once the days have begun they are a period, not a date to announce.
-     *
-     * @param evaluationcontext $context Context with the parameters set
-     *
-     * @return int|null
-     */
-    public function get_moment(evaluationcontext $context): ?int {
-        $startdate = (int) json_decode($context->get_params(), true)[self::STARTDATE];
-
-        return $startdate > notificationsagent::now() ? $startdate : null;
-    }
-
-    /**
-     * The days are the calendar's, not the course's.
-     *
-     * @return bool
-     */
-    public function is_same_in_every_course(): bool {
-        return true;
-    }
-
-    /**
      * Determine if is ondates given starttime, endtime and current time.
      *
      * @param int $today
@@ -368,5 +346,20 @@ class ondates extends notificationconditionplugin {
      */
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         return false;
+    }
+
+    /**
+     * The first of the days or, for an exception, when they are over
+     *
+     * They tell nothing by themselves: they are the same in every course, and say when a rule may go out.
+     *
+     * @param evaluationcontext $context Context with the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params(), true);
+
+        return $context->is_complementary() ? (int) $params[self::ENDDATE] + 1 : (int) $params[self::STARTDATE];
     }
 }

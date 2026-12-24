@@ -35,8 +35,10 @@
 namespace notificationscondition_forumnoreply\task;
 
 use core\task\scheduled_task;
+use local_notificationsagent\engine\gate;
 use local_notificationsagent\notificationplugin;
 use local_notificationsagent\notificationsagent;
+use local_notificationsagent\rule;
 use notificationscondition_forumnoreply\forumnoreply;
 use local_notificationsagent\evaluationcontext;
 
@@ -83,9 +85,13 @@ class forumnoreply_crontask extends scheduled_task {
                         $context->set_params($subplugin->get_parameters());
                         $context->set_complementary($subplugin->get_iscomplementary());
                         $context->set_timeaccess($this->get_timestarted());
-                        $context->set_catchup(true);
                         $context->set_courseid($courseid);
                         $context->set_userid($thread->userid);
+                        // The task finds a thread again every ten minutes, for years.
+                        $context->set_rule(rule::create_instance((int) $condition->ruleid));
+                        if (!gate::admits($context->get_rule(), $context)) {
+                            continue;
+                        }
 
                         notificationsagent::generate_cache_triggers($subplugin, $context);
                     }

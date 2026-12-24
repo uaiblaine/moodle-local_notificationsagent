@@ -33,6 +33,6 @@
  */
 
 defined('MOODLE_INTERNAL') || die();
-$plugin->version = 2026121000;
+$plugin->version = 2026122400;
 $plugin->requires = 2020061500;
 $plugin->component = 'notificationscondition_activitymodified';

@@ -121,12 +121,9 @@ class sessionstart extends notificationconditionplugin {
         $userid = $context->get_userid();
         $params = json_decode($context->get_params(), false);
         $firstacces = self::get_first_course_access($userid, $courseid);
-        // The student never has view the course.
-        if (empty($firstacces)) {
-            // Return null as we cannot provide a estimated date.
-            return null;
-        }
-        if ($context->is_complementary() && $context->get_timeaccess() >= $firstacces + $params->{self::UI_TIME}) {
+        // The student never has view the course. An exception names no date either: the one it could, when it becomes true, is
+        // the one moment the rule must not wait for.
+        if (empty($firstacces) || $context->is_complementary()) {
             return null;
         }
 
@@ -287,5 +284,27 @@ class sessionstart extends notificationconditionplugin {
      */
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         return false;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * That long after the student first opened the course
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $firstaccess = self::get_first_course_access((int) $context->get_userid(), (int) $context->get_courseid());
+
+        return $firstaccess ? $firstaccess + json_decode($context->get_params())->{self::UI_TIME} : null;
     }
 }

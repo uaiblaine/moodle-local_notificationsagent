@@ -127,21 +127,6 @@ class activitylastsend extends notificationconditionplugin {
     }
 
     /**
-     * When the student's latest file had been there as long as the condition says.
-     *
-     * @param evaluationcontext $context
-     *
-     * @return int|null
-     */
-    public function get_news_moment(evaluationcontext $context): ?int {
-        $params = json_decode($context->get_params());
-        $time = $params->{self::UI_TIME};
-        $file = self::get_cmidfiles($params->{self::UI_ACTIVITY}, $context->get_userid(), $time, $context->get_timeaccess());
-
-        return $file ? (int) $file->timemodified + (int) $time : null;
-    }
-
-    /**
      * Get the UI elements for the subplugin.
      *
      * @param \MoodleQuickForm $mform The mform object.
@@ -321,5 +306,29 @@ class activitylastsend extends notificationconditionplugin {
      */
     public function is_seen_by_task_only(): bool {
         return true;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * That long after the student last submitted a file
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $time = $params->{self::UI_TIME};
+        $file = self::get_cmidfiles($params->{self::UI_ACTIVITY}, $context->get_userid(), $time, $context->get_timeaccess());
+
+        return $file ? (int) $file->timemodified + (int) $time : null;
     }
 }

@@ -310,4 +310,31 @@ class usergroupadd extends notificationconditionplugin {
         notificationsagent::invalidate_conditions_cache();
         return true;
     }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_FACT;
+    }
+
+    /**
+     * When the student joined the group
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        global $DB;
+
+        $added = $DB->get_field('groups_members', 'timeadded', [
+            'groupid' => json_decode($context->get_params())->{self::UI_ACTIVITY},
+            'userid' => $context->get_userid(),
+        ]);
+
+        return $added === false ? null : (int) $added;
+    }
 }

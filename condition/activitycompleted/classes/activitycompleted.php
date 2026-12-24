@@ -217,4 +217,31 @@ class activitycompleted extends notificationconditionplugin {
     public function is_generic() {
         return false;
     }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * When the student completed the activity
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        global $DB;
+
+        $completed = $DB->get_field('course_modules_completion', 'timemodified', [
+            'coursemoduleid' => json_decode($context->get_params())->{self::UI_ACTIVITY},
+            'userid' => $context->get_userid(),
+        ]);
+
+        return $this->evaluate($context) ? (int) $completed : null;
+    }
 }

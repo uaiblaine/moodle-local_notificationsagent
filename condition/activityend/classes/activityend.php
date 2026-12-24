@@ -282,15 +282,6 @@ class activityend extends notificationconditionplugin {
     }
 
     /**
-     * The condition ends with the date it counts down to.
-     *
-     * @return bool
-     */
-    public function has_deadline(): bool {
-        return true;
-    }
-
-    /**
      * Whether a subluplugin is generic
      *
      * @return bool
@@ -309,5 +300,14 @@ class activityend extends notificationconditionplugin {
     public function set_default($form) {
         $params = $this->set_default_select_date();
         $form->set_data($params);
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_DATE;
     }
 }

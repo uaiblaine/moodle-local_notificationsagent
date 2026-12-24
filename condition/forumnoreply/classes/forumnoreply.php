@@ -129,26 +129,6 @@ class forumnoreply extends notificationconditionplugin {
     }
 
     /**
-     * When the student's latest unanswered thread had waited as long as the condition says.
-     *
-     * @param evaluationcontext $context
-     *
-     * @return int|null
-     */
-    public function get_news_moment(evaluationcontext $context): ?int {
-        $params = json_decode($context->get_params());
-        $threads = self::get_unanswered_threads(
-            $params->{self::UI_ACTIVITY},
-            $context->get_courseid(),
-            $context->get_timeaccess(),
-            $params->{self::UI_TIME},
-            $context->get_userid()
-        );
-
-        return $threads ? max(array_column($threads, 'timemodified')) + (int) $params->{self::UI_TIME} : null;
-    }
-
-    /**
      * Get the UI elements for the subplugin.
      *
      * @param \MoodleQuickForm $mform The form to which the elements will be added.
@@ -349,5 +329,34 @@ class forumnoreply extends notificationconditionplugin {
      */
     private static function is_plain_integer($value): bool {
         return is_int($value) || (is_string($value) && ctype_digit($value));
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * When the student's latest thread had waited that long for a reply
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $threads = self::get_unanswered_threads(
+            $params->{self::UI_ACTIVITY},
+            $context->get_courseid(),
+            $context->get_timeaccess(),
+            $params->{self::UI_TIME},
+            $context->get_userid()
+        );
+
+        return $threads ? max(array_column($threads, 'timemodified')) + (int) $params->{self::UI_TIME} : null;
     }
 }

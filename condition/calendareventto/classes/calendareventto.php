@@ -319,15 +319,6 @@ class calendareventto extends notificationconditionplugin {
     }
 
     /**
-     * The condition ends with the date it counts down to.
-     *
-     * @return bool
-     */
-    public function has_deadline(): bool {
-        return true;
-    }
-
-    /**
      * Whether a condition is generic or not
      *
      * @return bool
@@ -389,5 +380,14 @@ class calendareventto extends notificationconditionplugin {
             $DB->update_record('notificationsagent_condition', $record);
             notificationsagent::invalidate_conditions_cache();
         }
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_DATE;
     }
 }

@@ -235,15 +235,6 @@ class courseend extends notificationconditionplugin {
     }
 
     /**
-     * The condition ends with the date it counts down to.
-     *
-     * @return bool
-     */
-    public function has_deadline(): bool {
-        return true;
-    }
-
-    /**
      * Whether a subluplugin is generic
      *
      * @return bool
@@ -276,5 +267,14 @@ class courseend extends notificationconditionplugin {
      */
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         return false;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_DATE;
     }
 }

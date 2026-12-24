@@ -232,4 +232,13 @@ class coursestart extends notificationconditionplugin {
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         return false;
     }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_DATE;
+    }
 }

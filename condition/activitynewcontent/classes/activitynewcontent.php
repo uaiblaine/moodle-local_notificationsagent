@@ -253,11 +253,22 @@ class activitynewcontent extends notificationconditionplugin {
     }
 
     /**
-     * Which activity was added, and when, is written down by the event alone.
+     * What the condition has to tell ({@see self::get_moment()})
      *
-     * @return bool
+     * @return string
      */
-    public function is_known_by_event_only(): bool {
-        return true;
+    public function tells(): string {
+        return self::TELLS_CONTENT;
+    }
+
+    /**
+     * When the content was last added or changed
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        return $this->get_recorded($context) ?: null;
     }
 }

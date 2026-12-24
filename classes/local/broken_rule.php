@@ -78,7 +78,7 @@ final class broken_rule {
      * @param int $courseid Course id
      * @return array Rule ids as keys, true as values
      */
-    public static function rules_applying_to_course(int $courseid): array {
+    public static function rules_applying_to_course(int $courseid, bool $paused = false): array {
         global $DB;
 
         $categoryids = [];
@@ -91,7 +91,6 @@ final class broken_rule {
         $params = [
             'courselevel' => CONTEXT_COURSE,
             'courseid' => $courseid,
-            'active' => rule::RESUME_RULE,
         ];
         if ($categoryids) {
             [$catsql, $catparams] = $DB->get_in_or_equal($categoryids, SQL_PARAMS_NAMED, 'cat');
@@ -102,7 +101,7 @@ final class broken_rule {
         $ruleids = $DB->get_fieldset_sql(
             "SELECT DISTINCT ctx.ruleid
                FROM {notificationsagent_context} ctx
-               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0 AND nr.status = :active
+               JOIN {notificationsagent_rule} nr ON nr.id = ctx.ruleid AND nr.deleted = 0" . ($paused ? '' : ' AND nr.status = 0') . "
               WHERE {$select}",
             $params
         );

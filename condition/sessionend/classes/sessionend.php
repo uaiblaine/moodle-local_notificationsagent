@@ -74,18 +74,11 @@ class sessionend extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
         $timeaccess = $context->get_timeaccess();
         $params = json_decode($context->get_params());
         $meetcondition = false;
 
-        $lastaccess = $DB->get_field(
-            'user_lastaccess',
-            'timeaccess',
-            ['courseid' => $courseid, 'userid' => $userid],
-        );
+        $lastaccess = $this->get_last_access($context);
         if (empty($lastaccess)) {
             return $meetcondition;
         }
@@ -101,25 +94,13 @@ class sessionend extends notificationconditionplugin {
      * @param evaluationcontext $context
      */
     public function estimate_next_time(evaluationcontext $context) {
-        global $DB;
-
-        // Condition.
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
         $params = json_decode($context->get_params(), false);
 
-        $lastaccess = $DB->get_field(
-            'user_lastaccess',
-            'timeaccess',
-            ['courseid' => $courseid, 'userid' => $userid],
-        );
+        $lastaccess = $this->get_last_access($context);
 
-        // The student never has view the course.
-        if (empty($lastaccess)) {
-            // Return null as we cannot provide a estimated date.
-            return null;
-        }
-        if ($context->is_complementary() && $context->get_timeaccess() >= $lastaccess + $params->{self::UI_TIME}) {
+        // The student never has view the course. An exception names no date either: the one it could, when it becomes true, is
+        // the one moment the rule must not wait for.
+        if (empty($lastaccess) || $context->is_complementary()) {
             return null;
         }
 
@@ -221,5 +202,42 @@ class sessionend extends notificationconditionplugin {
      */
     public function update_after_restore($restoreid, $courseid, \base_logger $logger) {
         return false;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_ACT;
+    }
+
+    /**
+     * When the student has been away for that long
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $lastaccess = $this->get_last_access($context);
+
+        return $lastaccess ? $lastaccess + json_decode($context->get_params())->{self::UI_TIME} : null;
+    }
+
+    /**
+     * When the evaluated user was last in the course.
+     *
+     * @param evaluationcontext $context The evaluation context
+     * @return int 0 for never
+     */
+    private function get_last_access(evaluationcontext $context): int {
+        global $DB;
+
+        return (int) $DB->get_field('user_lastaccess', 'timeaccess', [
+            'courseid' => $context->get_courseid(),
+            'userid' => $context->get_userid(),
+        ]);
     }
 }

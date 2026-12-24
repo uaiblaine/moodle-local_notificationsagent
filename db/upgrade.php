@@ -361,15 +361,12 @@ function xmldb_local_notificationsagent_upgrade($oldversion) {
             }
         }
 
-        // No old rule starts to send by itself: what it had counted is kept, what was passed by stays passed by, and the
-        // daily catch-up announces no date from before now.
-        $lastread = (int) get_config('local_notificationsagent', 'cronlastrun');
-        local_notificationsagent_upgrade_held_dates($lastread);
-        local_notificationsagent_upgrade_restricted_rules();
+        // What each rule had sent, to whom it had. The engine decides from that what goes on.
         local_notificationsagent_upgrade_named_recipients();
-        local_notificationsagent_upgrade_settle_triggers($lastread);
+        local_notificationsagent_upgrade_count_students();
+        local_notificationsagent_upgrade_record_saves();
+        local_notificationsagent_upgrade_drop_old_triggers(time());
         unset_config('cronlastrun', 'local_notificationsagent');
-        set_config('catchupsince', time(), 'local_notificationsagent');
 
         // Notificationsagent savepoint reached.
         upgrade_plugin_savepoint(true, 2026122400, 'local', 'notificationsagent');

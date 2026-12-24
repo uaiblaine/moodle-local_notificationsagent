@@ -220,15 +220,6 @@ class activitymodified extends notificationconditionplugin {
     }
 
     /**
-     * When the activity was modified is written down by the event alone; its files tell it for a minute.
-     *
-     * @return bool
-     */
-    public function is_known_by_event_only(): bool {
-        return true;
-    }
-
-    /**
      * Checks if there has been new content in the activity 1 minute ago.
      *
      * @param int $cmid The course module ID.
@@ -262,5 +253,25 @@ class activitymodified extends notificationconditionplugin {
         ];
 
         return !empty($DB->get_records_sql($sql, $params, 0, 1));
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_CONTENT;
+    }
+
+    /**
+     * When the content was last added or changed
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        return $this->get_recorded($context) ?: null;
     }
 }

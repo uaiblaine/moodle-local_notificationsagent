@@ -133,23 +133,33 @@ class notificationsagent_engine {
                 return;
             }
         }
-        // A student's own trigger of a rule that fires for the whole course: they came after it fired. It pays them what they
-        // missed, and no more: the next firing reaches them with everybody.
-        $late = $subjectid > 0 && $ownermanages && $rule->is_broadcast();
+        $late = false;
+        $once = false;
+        if ($subjectid > 0 && $ownermanages && $rule->is_broadcast()) {
+            // A student's own trigger of a rule that goes out for the whole course.
+            [$times] = $rule->get_history($courseid, $subjectid);
+            [$wentout] = $rule->get_history($courseid, notificationsagent::GENERIC_USERID);
+            $late = $rule->owes($courseid, $subjectid);
+            if ($wentout && !$late) {
+                // The next firing reaches them with everybody.
+                return;
+            }
+            // An edit made the rule the course's while it was waiting for each student: it goes on for whom it had begun for,
+            // and has not gone out yet for the others.
+            $once = $late && ($wentout || !$times);
+            $late = $late || $times;
+            $subjectid = $late ? $subjectid : notificationsagent::GENERIC_USERID;
+            $context->set_userid($subjectid);
+        }
 
         $transaction = $DB->start_delegated_transaction();
         try {
-            $due = $late
-                ? notificationsagent::owes_late_run($ruleid, $courseid, $subjectid, (int) $rule->get_timesfired())
-                : $context->is_evaluate($rule);
-            if ($due && !$rule->waits_for_interval($context) && $rule->evaluate($context)) {
-                $timesfired = $late
-                    ? rule::get_times_sent($ruleid, $courseid, $subjectid)
-                    : $rule->count_firings($context);
-                $context->set_usertimesfired($timesfired + 1);
-                if ($subjectid === notificationsagent::GENERIC_USERID && $finished = $rule->get_finished_students($courseid)) {
-                    $context->set_audience(array_diff_key($rule->get_audience($context), array_flip($finished)));
-                }
+            if (gate::admits($rule, $context) && !$rule->waits_for_interval($context) && $rule->evaluate($context)) {
+                [$times] = $rule->get_history($courseid, $subjectid);
+                $context->set_usertimesfired($times + 1);
+                $class = $subjectid === notificationsagent::GENERIC_USERID ? $rule->get_audience($context) : [];
+                $reached = $rule->filter_reachable($courseid, $class);
+                $context->set_audience($reached);
                 foreach ($rule->get_actions() as $action) {
                     foreach (self::recipients($rule, $context, $action, $subjectid, $late, $coursecontext) as $recipientid) {
                         $context->set_userid($recipientid);
@@ -157,7 +167,12 @@ class notificationsagent_engine {
                     }
                     $context->set_userid($subjectid);
                 }
-                $rule->set_launched($context);
+                $rule->set_launched($context, array_keys($reached));
+                $rule->schedule_held($courseid, array_diff_key($class, $reached));
+                if ($once) {
+                    // Told once of what they missed. What is still to come reaches them with everybody.
+                    notificationsagent::forget_user($ruleid, $courseid, $subjectid);
+                }
             }
             $transaction->allow_commit();
         } catch (\Throwable $e) {
@@ -172,7 +187,7 @@ class notificationsagent_engine {
      * @param evaluationcontext $context The context, its user the subject
      * @param notificationactionplugin $action The action
      * @param int $subjectid The subject: a user, or everybody at once
-     * @param bool $late Whether the rule had fired for the whole course before the subject joined it
+     * @param bool $late Whether the rule is the whole course's and this is one student's part of it
      * @param \context_course $coursecontext The course
      * @return int[]
      */
@@ -198,8 +213,9 @@ class notificationsagent_engine {
             return $skipped ? [] : [$subjectid];
         }
         if ($personal) {
-            $reached = isset($rule->get_audience($context)[$hasuser])
-                || !notificationsagent::is_course_student($hasuser, $coursecontext);
+            $audience = $rule->get_audience($context);
+            $reached = isset($audience[$hasuser])
+                || ($audience && !notificationsagent::is_course_student($hasuser, $coursecontext));
 
             return $reached ? [$hasuser] : [];
         }

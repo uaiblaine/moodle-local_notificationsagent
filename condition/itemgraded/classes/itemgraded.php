@@ -152,25 +152,26 @@ class itemgraded extends notificationconditionplugin {
 
         // Nothing happens on the day a hidden grade is shown, so the grade that will meet the condition then names it.
         if (!$isachieved) {
-            $estimate = $this->shown_on(
+            $until = (int) $this->get_met_grade(
                 json_decode($context->get_params()),
                 (int) $context->get_courseid(),
                 (int) $context->get_userid()
-            );
+            )?->get_hidden();
+            $estimate = $until > notificationsagent::now() ? $until : null;
         }
 
         return $estimate;
     }
 
     /**
-     * When a grade that meets the condition stops being hidden.
+     * The user's grade that meets the condition, hidden or not.
      *
      * @param \stdClass $params Condition parameters
      * @param int $courseid Course id
      * @param int $userid User id
-     * @return int|null Null when it is not hidden until a date still to come, or does not meet the condition
+     * @return \grade_grade|null
      */
-    private function shown_on(\stdClass $params, int $courseid, int $userid): ?int {
+    private function get_met_grade(\stdClass $params, int $courseid, int $userid): ?\grade_grade {
         $itemid = (int) ($params->{self::UI_GRADEITEM} ?? 0)
             ?: $this->first_grade_item_id((int) ($params->{self::UI_ACTIVITY} ?? 0));
         $item = $itemid ? \grade_item::fetch(['id' => $itemid, 'courseid' => $courseid, 'itemtype' => 'mod']) : false;
@@ -178,10 +179,9 @@ class itemgraded extends notificationconditionplugin {
         if (!$grade || $grade->finalgrade === null) {
             return null;
         }
-        $until = (int) $grade->get_hidden();
-        $meets = notificationsagent::evaluate_expression($params->{self::UI_OP}, $grade->finalgrade, $params->{self::UI_GRADE});
 
-        return $meets && $until > notificationsagent::now() ? $until : null;
+        return notificationsagent::evaluate_expression($params->{self::UI_OP}, $grade->finalgrade, $params->{self::UI_GRADE})
+            ? $grade : null;
     }
 
     /**
@@ -602,5 +602,31 @@ class itemgraded extends notificationconditionplugin {
             }
         }
         return 0;
+    }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_FACT;
+    }
+
+    /**
+     * When the student got the grade, or will see it
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $grade = $this->get_met_grade(
+            json_decode($context->get_params()),
+            (int) $context->get_courseid(),
+            (int) $context->get_userid()
+        );
+
+        return $grade ? max((int) ($grade->timemodified ?? 0), (int) $grade->get_hidden()) : null;
     }
 }

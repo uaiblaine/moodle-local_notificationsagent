@@ -232,4 +232,24 @@ class activityavailable extends notificationconditionplugin {
     public function is_seen_by_task_only(): bool {
         return true;
     }
+
+    /**
+     * What the condition has to tell ({@see self::get_moment()})
+     *
+     * @return string
+     */
+    public function tells(): string {
+        return self::TELLS_FACT;
+    }
+
+    /**
+     * Nothing records when an activity became available to a student
+     *
+     * @param evaluationcontext $context Context with the course, the user and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        return $this->evaluate($context) ? 0 : null;
+    }
 }

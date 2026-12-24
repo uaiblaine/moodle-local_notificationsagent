@@ -35,7 +35,6 @@
 use core\event\course_module_viewed;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\notificationsagent;
-use local_notificationsagent\rule;
 use notificationscondition_activitystudentend\activitystudentend;
 
 /**

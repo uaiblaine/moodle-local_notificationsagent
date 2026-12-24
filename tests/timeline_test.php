@@ -1,0 +1,812 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The plugin's seven promises, held over weeks of courses, students, edits and cron runs drawn at random.
+ *
+ * @package    local_notificationsagent
+ * @copyright  2026 Anderson Blaine
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace local_notificationsagent;
+
+use local_notificationsagent\external\update_rule_status;
+use local_notificationsagent\form\editrule_form;
+use local_notificationsagent\helper\rule_assignment;
+use local_notificationsagent\task\notificationsagent_trigger_cron;
+use local_notificationsagent\tests\timeline;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * Lives each {@see timeline} through the plugin's own doors, and lets it judge every message.
+ *
+ * The run draws a few fixed seeds. To look further, name how many and the first one:
+ * NOTIFICATIONSAGENT_TIMELINES=2000 NOTIFICATIONSAGENT_SEED=1. A timeline that breaks a promise is cut down to the
+ * operations that matter and printed; it becomes a case of {@see self::found()}.
+ */
+#[CoversNothing]
+#[Group('notificationsagent')]
+final class timeline_test extends \advanced_testcase {
+    /** @var int Hour 0 of every timeline: Monday 01/01/2024 00:00 UTC */
+    private const EPOCH = 1704067200;
+    /** @var string Whoever is of the department of Law */
+    private const LAW = '{"op":"&","c":[{"op":"&","c":[{"type":"profile","sf":"department","op":"isequalto","v":"Law"}],'
+        . '"show":true}],"showc":[true]}';
+
+    /** @var \core\clock The clock of the timeline */
+    private \core\clock $clock;
+    /** @var \phpunit_message_sink The messages */
+    private \phpunit_message_sink $sink;
+    /** @var timeline What should happen */
+    private timeline $timeline;
+    /** @var array Ids by what they are of and its number in the timeline */
+    private array $ids = [];
+    /** @var int Messages of every timeline of the test */
+    private int $messages = 0;
+
+    /**
+     * An administrator, a frozen clock and nobody's messages.
+     *
+     * @return void
+     */
+    protected function setUp(): void {
+        global $CFG;
+
+        parent::setUp();
+        require_once($CFG->dirroot . '/course/lib.php');
+        require_once($CFG->dirroot . '/group/lib.php');
+        require_once($CFG->libdir . '/completionlib.php');
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+        $this->setAdminUser();
+        set_config('enablecompletion', 1);
+        notificationsagent::reset_student_role_ids_cache();
+        $this->clock = $this->mock_clock_with_frozen(self::EPOCH);
+        $this->sink = $this->redirectMessages();
+    }
+
+    /**
+     * No promise is broken in timelines drawn at random.
+     *
+     * @return void
+     */
+    public function test_the_promises_hold(): void {
+        $many = (int) (getenv('NOTIFICATIONSAGENT_TIMELINES') ?: 12);
+        $first = (int) (getenv('NOTIFICATIONSAGENT_SEED') ?: 1);
+        $cut = getenv('NOTIFICATIONSAGENT_SHRINK');
+        $cut = $cut === false ? 1 : (int) $cut;
+        $found = [];
+        for ($seed = $first; $seed < $first + $many; $seed++) {
+            $spec = timeline::draw($seed);
+            foreach (array_keys($this->live($spec)) as $broken) {
+                $kind = preg_replace('/ of .*/', '', $broken);
+                $found[$kind] ??= 0;
+                $found[$kind]++;
+                if ($found[$kind] <= $cut) {
+                    fwrite(STDERR, "\n{$broken}\n" . json_encode($this->shrink($spec, $kind)) . "\n");
+                } else {
+                    fwrite(STDERR, "\n{$broken} (seed {$seed})");
+                }
+            }
+        }
+        if (getenv('NOTIFICATIONSAGENT_TIMELINES')) {
+            fwrite(STDERR, "\n{$many} timelines from {$first}, {$this->messages} messages, broken: " . json_encode($found) . "\n");
+        }
+        $this->assertGreaterThan(0, $this->messages);
+        $this->assertSame([], $found);
+    }
+
+    /**
+     * Timelines that broke a promise once, cut down to what it took, and whom each writes to now.
+     *
+     * Hours are counted from the first Monday; a course is its start, end and category, a student their enrolment and last visit.
+     *
+     * @return array
+     */
+    public static function found(): array {
+        $years = -8900;
+        $restricted = ['conditions' => [], 'law' => true];
+
+        return [
+            'a repetition stops with its course' => [
+                self::spec([[-685, 264]], [[-733, -569]], $restricted + ['times' => 4, 'every' => 4], [[54, 'create', 0]]),
+                [[54, 150, 246]],
+            ],
+            'an assignment leaves a class of years ago alone, and not who comes back' => [
+                self::spec([[$years, null]], [[$years, -3339], [$years, -3339]], [
+                    'conditions' => [['away', 3]], 'courses' => [0],
+                ], [[5, 'create', 0], [100, 'visit', 0, 1]]),
+                [1 => [172]],
+            ],
+            'what nobody was told for a stopped cron is not told after a week' => [
+                self::spec([[-238, null]], [[-286, -78]], ['conditions' => [['news']], 'times' => 2], [
+                    [1, 'create', 0], [300, 'stop'], [315, 'news', 0], [500, 'start'], [520, 'news', 0],
+                ]),
+                [[520]],
+            ],
+            'an edit that makes a rule the course\'s shortens nobody\'s interval' => [
+                self::spec([[-93, null]], [[-93, -90]], ['conditions' => [['away', 3]], 'times' => 3, 'every' => 6], [
+                    [1, 'create', 0], [90, 'enrol', 0, 1], [100, 'save', 0, 'site', ['swap', ['weekdays', range(0, 6)]]],
+                ]),
+                [[1, 264, 408], [120, 264, 408]],
+            ],
+            'a rule set to go out more often elsewhere does not write again to whom it had finished with' => [
+                self::spec([[-96, null], [-96, null]], [[-96, -90]], $restricted, [
+                    [22, 'create', 0], [200, 'save', 0, 1, ['times', 2]], [400, 'save', 0, 0, ['text']],
+                ]),
+                [[22, 400]],
+            ],
+            'who joins late is told of a rule for some days of the week' => [
+                self::spec([[-645, null]], [[-693, -76]], ['conditions' => [['weekdays', [1, 4]]]], [
+                    [4, 'create', 0], [200, 'enrol', 0, 1],
+                ]),
+                [[4], [248]],
+            ],
+            'who joins late is told what an upgraded rule had sent student by student' => [
+                self::spec([[-985, null]], [[-1033, -900]], [
+                    'conditions' => [['start', 13]], 'law' => true, 'times' => 3, 'every' => 1, 'made' => -5616,
+                ], [[74, 'enrol', 0, 1]], true),
+                [[-673, -649, -625], [74]],
+            ],
+        ];
+    }
+
+    /**
+     * A timeline of a site rule assigned to the category of its courses.
+     *
+     * @param array $courses Each: start, end, and category, 0 by default
+     * @param array $students Those of the first course: when they enrolled and were last there
+     * @param array $rule What the rule has other than a rule of the site that goes out once
+     * @param array $ops The operations
+     * @param bool $upgrade Whether the rule comes from the version before
+     * @return array
+     */
+    private static function spec(array $courses, array $students, array $rule, array $ops, bool $upgrade = false): array {
+        $nobody = ['from' => null, 'first' => null, 'visits' => [], 'grouped' => null];
+        $people = array_fill(0, count($courses), array_fill(0, 3, $nobody));
+        foreach ($students as $s => [$from, $visit]) {
+            $people[0][$s] = ['from' => $from, 'first' => $visit, 'visits' => [$visit], 'grouped' => null];
+        }
+
+        return [
+            'upgrade' => $upgrade, 'stopped' => 0,
+            'courses' => array_map(fn(array $course): array => [
+                'start' => $course[0], 'end' => $course[1], 'cat' => $course[2] ?? 0, 'news' => [],
+            ], $courses),
+            'people' => $people, 'law' => [true, true, true], 'ops' => $ops,
+            'rules' => [$rule + [
+                'home' => 'site', 'cats' => [0], 'courses' => [], 'exceptions' => [], 'law' => false, 'times' => 1, 'every' => 1,
+                'made' => null, 'tutor' => false,
+            ]],
+        ];
+    }
+
+    /**
+     * What broke a promise once does not any more, and those the rule is for are told.
+     *
+     * @param array $spec The timeline
+     * @param array $expected Hours of the messages by student of the first course
+     * @return void
+     */
+    #[DataProvider('found')]
+    public function test_a_promise_once_broken_holds(array $spec, array $expected): void {
+        $this->assertSame([], $this->live($spec));
+        $this->assertSame([0 => [0 => $expected]], $this->timeline->sent);
+    }
+
+    /**
+     * Live a timeline.
+     *
+     * @param array $spec The timeline
+     * @return array What was not kept, as keys
+     */
+    private function live(array $spec): array {
+        global $DB;
+
+        $this->timeline = new timeline($spec);
+        $this->ids = [];
+        $this->build($spec);
+        $ops = $spec['ops'];
+        for ($hour = 0; $hour < timeline::LENGTH; $hour++) {
+            while ($ops && $ops[0][0] <= $hour) {
+                $op = array_shift($ops);
+                $this->at($hour);
+                if ($this->timeline->happen([$hour] + $op)) {
+                    $this->happen([$hour] + $op);
+                }
+            }
+            if ($this->timeline->cron !== null) {
+                $this->cron($hour, $spec);
+            }
+            if ($hour % 6 === 5) {
+                foreach ($this->timeline->owes($hour) as [$r, $c, $s, $why]) {
+                    $this->timeline->broken["{$why} of rule {$r} in course {$c} to {$s}"] ??= $hour;
+                }
+            }
+        }
+        // Nothing of this timeline is left to run in the next.
+        foreach ($this->ids['rule'] ?? [] as $id) {
+            $DB->set_field('notificationsagent_rule', 'status', rule::PAUSE_RULE, ['id' => $id]);
+            $DB->delete_records('notificationsagent_triggers', ['ruleid' => $id]);
+        }
+        notificationsagent::invalidate_conditions_cache();
+
+        return $this->timeline->broken;
+    }
+
+    /**
+     * Cut a timeline down to what still breaks a promise.
+     *
+     * @param array $spec The timeline
+     * @param string $kind The promise
+     * @return array
+     */
+    private function shrink(array $spec, string $kind): array {
+        $breaks = function (array $spec) use ($kind): bool {
+            $messages = $this->messages;
+            try {
+                return (bool) array_filter(array_keys($this->live($spec)), fn($broken) => str_starts_with($broken, $kind));
+            } catch (\Throwable $e) {
+                return false;
+            } finally {
+                $this->messages = $messages;
+            }
+        };
+        foreach (array_reverse(array_keys($spec['rules'])) as $r) {
+            $less = $spec;
+            $less['rules'][$r] = null;
+            $spec = count(array_filter($less['rules'])) && $breaks($less) ? $less : $spec;
+        }
+        do {
+            $before = count($spec['ops']);
+            for ($o = $before - 1; $o >= 0; $o--) {
+                $less = $spec;
+                array_splice($less['ops'], $o, 1);
+                $spec = $breaks($less) ? $less : $spec;
+            }
+        } while (count($spec['ops']) < $before);
+        foreach (array_keys(array_filter($spec['rules'])) as $r) {
+            foreach (['conditions', 'exceptions'] as $list) {
+                foreach (array_keys($spec['rules'][$r][$list]) as $e) {
+                    $less = $spec;
+                    array_splice($less['rules'][$r][$list], $e, 1);
+                    $valid = $less['rules'][$r]['conditions'] || $less['rules'][$r]['law'];
+                    $spec = $valid && $breaks($less) ? $less : $spec;
+                }
+            }
+            $less = $spec;
+            [$less['rules'][$r]['tutor'], $less['rules'][$r]['courses']] = [false, []];
+            $spec = $breaks($less) ? $less : $spec;
+        }
+        foreach ($spec['people'] as $c => $people) {
+            foreach (array_keys($people) as $s) {
+                $less = $spec;
+                $less['people'][$c][$s] = ['from' => null, 'first' => null, 'visits' => [], 'grouped' => null];
+                $spec = $breaks($less) ? $less : $spec;
+            }
+        }
+
+        return $spec;
+    }
+
+    /**
+     * Put the clock at an hour, as a new process.
+     *
+     * @param int $hour The hour
+     * @return void
+     */
+    private function at(int $hour): void {
+        $this->clock->set_to(self::EPOCH + $hour * HOURSECS);
+        notificationsagent::reset_course_visibility_cache();
+        rule::reset_isgeneric_cache();
+    }
+
+    /**
+     * Do something and tell the plugin of it at the timeline's time: core stamps its events with the machine's.
+     *
+     * @param \Closure $action What is done
+     * @param bool $tell Whether the plugin hears of it
+     * @return mixed What it returns
+     */
+    private function do(\Closure $action, bool $tell = true) {
+        $sink = $this->redirectEvents();
+        $result = $action();
+        $events = $sink->get_events();
+        $sink->close();
+        $data = new \ReflectionProperty(\core\event\base::class, 'data');
+        $dispatched = new \ReflectionProperty(\core\event\base::class, 'dispatched');
+        foreach ($tell ? $events : [] as $event) {
+            $data->setValue($event, ['timecreated' => $this->clock->time()] + $data->getValue($event));
+            $dispatched->setValue($event, false);
+            \core\event\manager::dispatch($event);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Write what the timeline begins with.
+     *
+     * @param array $spec The timeline
+     * @return void
+     */
+    private function build(array $spec): void {
+        $this->at(0);
+        $this->do(function () use ($spec): void {
+            global $DB;
+
+            $generator = $this->getDataGenerator();
+            $this->ids['cat'][0] = $generator->create_category()->id;
+            $this->ids['cat'][1] = $generator->create_category(['parent' => $this->ids['cat'][0]])->id;
+            $this->ids['cat'][2] = $generator->create_category()->id;
+            $this->ids['tutor'] = $generator->create_user()->id;
+            foreach ($spec['law'] as $s => $law) {
+                $this->ids['user'][$s] = $generator->create_user(['department' => $law ? 'Law' : 'Arts'])->id;
+            }
+            foreach ($spec['courses'] as $c => $course) {
+                $id = $generator->create_course([
+                    'startdate' => self::EPOCH + $course['start'] * HOURSECS,
+                    'enddate' => $course['end'] === null ? 0 : self::EPOCH + $course['end'] * HOURSECS,
+                    'category' => $this->ids['cat'][$course['cat']],
+                    'fullname' => "C{$c}", 'enablecompletion' => 1,
+                ])->id;
+                $this->ids['course'][$c] = $id;
+                $this->ids['group'][$c] = $generator->create_group(['courseid' => $id])->id;
+                $this->ids['page'][$c] = $generator->create_module('page', ['course' => $id], ['completion' => 1])->cmid;
+                foreach ($spec['people'][$c] as $s => $person) {
+                    if ($person['from'] === null) {
+                        continue;
+                    }
+                    $this->enrol($c, $s, $person['from']);
+                    if ($person['grouped'] !== null) {
+                        groups_add_member($this->ids['group'][$c], $this->ids['user'][$s]);
+                    }
+                    if ($person['first'] !== null) {
+                        $where = ['userid' => $this->ids['user'][$s], 'courseid' => $id];
+                        $DB->insert_record('notificationsagent_crseview', (object) ($where + [
+                            'firstaccess' => self::EPOCH + $person['first'] * HOURSECS,
+                        ]));
+                        $DB->insert_record('user_lastaccess', (object) ($where + [
+                            'timeaccess' => self::EPOCH + max($person['visits']) * HOURSECS,
+                        ]));
+                    }
+                }
+            }
+        }, false);
+        if ($spec['upgrade']) {
+            foreach ($spec['rules'] as $r => $rule) {
+                if ($rule) {
+                    $this->do(fn() => $this->create($r), false);
+                }
+            }
+            $this->upgrade();
+        }
+    }
+
+    /**
+     * Enrol a student, as of an hour.
+     *
+     * @param int $c Course
+     * @param int $s Student
+     * @param int $hour The hour
+     * @return void
+     */
+    private function enrol(int $c, int $s, int $hour): void {
+        global $DB;
+
+        $this->getDataGenerator()->enrol_user($this->ids['user'][$s], $this->ids['course'][$c], 'student');
+        $DB->set_field_select(
+            'user_enrolments',
+            'timecreated',
+            self::EPOCH + $hour * HOURSECS,
+            'userid = ? AND enrolid IN (SELECT id FROM {enrol} WHERE courseid = ?)',
+            [$this->ids['user'][$s], $this->ids['course'][$c]]
+        );
+    }
+
+    /**
+     * Do an operation of the timeline.
+     *
+     * @param array $op Its hour, name and arguments
+     * @return void
+     */
+    private function happen(array $op): void {
+        global $DB;
+
+        [, $name, $first] = $op + [2 => null];
+        if (in_array($name, ['stop', 'start'])) {
+            return;
+        }
+        if ($name === 'law') {
+            $DB->set_field('user', 'department', $this->timeline->law[$first]['on'] ? 'Law' : 'Arts', [
+                'id' => $this->ids['user'][$first],
+            ]);
+            return;
+        }
+        if (in_array($name, ['create', 'save', 'assign', 'pause', 'resume'])) {
+            $this->do(fn() => match ($name) {
+                'create' => $this->create($first),
+                'save' => $this->save($first, $op[3]),
+                'assign' => $this->assign($first),
+                default => update_rule_status::execute($this->ids['rule'][$first], $name === 'pause'),
+            });
+            return;
+        }
+        $courseid = $this->ids['course'][$first];
+        $userid = isset($op[3]) && $name !== 'move' ? $this->ids['user'][$op[3]] : 0;
+        $where = ['courseid' => $courseid, 'userid' => $userid];
+        switch ($name) {
+            case 'hide':
+            case 'show':
+                $this->do(fn() => update_course((object) ['id' => $courseid, 'visible' => (int) ($name === 'show')]));
+                break;
+            case 'move':
+                $this->do(fn() => update_course((object) ['id' => $courseid, 'category' => $this->ids['cat'][$op[3]]]));
+                break;
+            case 'news':
+                $this->do(fn() => $this->getDataGenerator()->create_module('page', ['course' => $courseid]));
+                break;
+            case 'visit':
+                $DB->delete_records('user_lastaccess', $where);
+                $DB->insert_record('user_lastaccess', (object) ($where + ['timeaccess' => $this->clock->time()]));
+                $this->setUser($userid);
+                $this->do(fn() => \core\event\course_viewed::create([
+                    'context' => \context_course::instance($courseid),
+                ])->trigger());
+                $this->setAdminUser();
+                break;
+            case 'done':
+                $this->do(function () use ($courseid, $userid, $first): void {
+                    global $DB;
+
+                    $cmid = $this->ids['page'][$first];
+                    (new \completion_info(get_course($courseid)))->update_state(
+                        get_coursemodule_from_id('', $cmid),
+                        COMPLETION_COMPLETE,
+                        $userid
+                    );
+                    $DB->set_field('course_modules_completion', 'timemodified', $this->clock->time(), [
+                        'coursemoduleid' => $cmid, 'userid' => $userid,
+                    ]);
+                });
+                break;
+            case 'group':
+                $this->do(function () use ($userid, $first, $op): void {
+                    global $DB;
+
+                    $groupid = $this->ids['group'][$first];
+                    if ($this->timeline->people[$first][$op[3]]['grouped'] === null) {
+                        groups_remove_member($groupid, $userid);
+                        return;
+                    }
+                    groups_add_member($groupid, $userid);
+                    $DB->set_field('groups_members', 'timeadded', $this->clock->time(), [
+                        'groupid' => $groupid, 'userid' => $userid,
+                    ]);
+                });
+                break;
+            case 'enrol':
+                $this->do(fn() => $this->enrol($first, $op[3], $op[0]));
+                break;
+            default:
+                $plugin = enrol_get_plugin('manual');
+                $instance = $DB->get_record('enrol', ['courseid' => $courseid, 'enrol' => 'manual'], '*', MUST_EXIST);
+                $this->do(fn() => $name === 'leave'
+                    ? $plugin->unenrol_user($instance, $userid)
+                    : $plugin->update_user_enrol(
+                        $instance,
+                        $userid,
+                        $name === 'activate' ? ENROL_USER_ACTIVE : ENROL_USER_SUSPENDED
+                    ));
+        }
+    }
+
+    /**
+     * Write a rule in the editor, and assign it where the timeline says.
+     *
+     * @param int $r Rule
+     * @return void
+     */
+    private function create(int $r): void {
+        global $DB;
+
+        $rule = $this->timeline->rules[$r];
+        $actions = [
+            'new1' => ['pluginname' => 'messageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT],
+        ];
+        $fields = [
+            'new1_messageagent_title' => 'Title',
+            'new1_messageagent_message' => ['text' => "R{$r} {Course_FullName}", 'format' => FORMAT_HTML],
+        ];
+        if ($rule['tutor']) {
+            $actions['new2'] = ['pluginname' => 'usermessageagent', 'action' => editrule_form::FORM_JSON_ACTION_INSERT];
+        }
+        $created = new rule();
+        $created->save_form($this->form($r, 0, $rule['home'], [
+            editrule_form::FORM_JSON_ACTION => json_encode(['new1' => $actions['new1']]),
+        ] + $fields));
+        $this->ids['rule'][$r] = (int) $created->get_id();
+        if ($rule['tutor']) {
+            // The editor lists the course's users only; the engine asks no such thing.
+            $DB->insert_record('notificationsagent_action', (object) [
+                'ruleid' => $created->get_id(), 'type' => 'action', 'pluginname' => 'usermessageagent',
+                'parameters' => json_encode([
+                    'title' => 'Title', 'message' => ['text' => "R{$r} {Course_FullName}"], 'user' => $this->ids['tutor'],
+                ]),
+            ]);
+        }
+        if ($rule['cats'] || $rule['courses']) {
+            $this->assign($r);
+        }
+    }
+
+    /**
+     * Assign a rule where the timeline says now.
+     *
+     * @param int $r Rule
+     * @return void
+     */
+    private function assign(int $r): void {
+        rule_assignment::set_assigned_contexts(
+            $this->ids['rule'][$r],
+            array_map(fn(int $cat): int => (int) $this->ids['cat'][$cat], $this->timeline->rules[$r]['cats']),
+            array_map(fn(int $c): int => (int) $this->ids['course'][$c], $this->timeline->rules[$r]['courses'])
+        );
+    }
+
+    /**
+     * Save a rule as it is now in the timeline.
+     *
+     * @param int $r Rule
+     * @param int|string $where The course the editor is open in, or 'site'
+     * @return void
+     */
+    private function save(int $r, $where): void {
+        rule::create_instance($this->ids['rule'][$r])->save_form($this->form($r, $this->ids['rule'][$r], $where, []));
+    }
+
+    /**
+     * What the editor posts for a rule.
+     *
+     * @param int $r Rule
+     * @param int $ruleid Its id; 0 for a new one
+     * @param int|string $where The course the editor is open in, or 'site'
+     * @param array $fields More fields
+     * @return \stdClass
+     */
+    private function form(int $r, int $ruleid, $where, array $fields): \stdClass {
+        global $DB;
+
+        $names = [
+            'start' => 'coursestart', 'away' => 'sessionend', 'first' => 'sessionstart', 'news' => 'activitynewcontent',
+            'done' => 'activitycompleted', 'grouped' => 'usergroupadd', 'weekdays' => 'weekdays', 'weekend' => 'weekend',
+            'dates' => 'ondates',
+        ];
+        $rule = $this->timeline->rules[$r];
+        foreach (['conditions' => 0, 'exceptions' => 1] as $list => $complementary) {
+            $stored = $ruleid ? $DB->get_records_select_menu(
+                'notificationsagent_condition',
+                "ruleid = ? AND complementary = ? AND pluginname <> 'ac'",
+                [$ruleid, $complementary],
+                '',
+                'pluginname, id'
+            ) : [];
+            $elements = [];
+            foreach ($rule[$list] as $i => $element) {
+                $name = $names[$element[0]];
+                $id = $stored[$name] ?? "new{$i}";
+                $elements[$id] = [
+                    'pluginname' => $name,
+                    'action' => isset($stored[$name])
+                        ? editrule_form::FORM_JSON_ACTION_UPDATE : editrule_form::FORM_JSON_ACTION_INSERT,
+                ];
+                unset($stored[$name]);
+                $values = match ($element[0]) {
+                    'weekdays' => array_combine(
+                        array_map(fn(int $day): string => "dayofweek{$day}", range(0, 6)),
+                        array_map(fn(int $day): int => (int) in_array($day, $element[1]), range(0, 6))
+                    ),
+                    'dates' => [
+                        'startdate' => self::EPOCH + $element[1] * DAYSECS, 'enddate' => self::EPOCH + $element[2] * DAYSECS,
+                    ],
+                    'news' => ['modname' => 'page'],
+                    'done' => ['cmid' => $this->ids['page'][$rule['home']]],
+                    'grouped' => ['cmid' => $this->ids['group'][$rule['home']]],
+                    'weekend' => [],
+                    default => ['days' => $element[1], 'hours' => 0, 'minutes' => 0],
+                };
+                foreach ($values as $field => $value) {
+                    $fields["{$id}_{$name}_{$field}"] = $value;
+                }
+            }
+            foreach ($stored as $name => $id) {
+                $elements[$id] = ['pluginname' => $name, 'action' => editrule_form::FORM_JSON_ACTION_DELETE];
+            }
+            $fields[$complementary ? editrule_form::FORM_JSON_EXCEPTION : editrule_form::FORM_JSON_CONDITION]
+                = json_encode($elements);
+        }
+
+        return (object) ($fields + [
+            'title' => "R{$r}", 'type' => rule::RULE_TYPE, 'timesfired' => $rule['times'],
+            'courseid' => $where === 'site' ? SITEID : $this->ids['course'][$where],
+            'runtime_group' => ['runtime_days' => $rule['every'], 'runtime_hours' => 0, 'runtime_minutes' => 0],
+            editrule_form::FORM_JSON_AC => $rule['law'] ? self::LAW : '{"op":"&","c":[],"showc":[]}',
+            editrule_form::FORM_JSON_ACTION => '[]',
+        ]);
+    }
+
+    /**
+     * Run what the cron runs in an hour.
+     *
+     * @param int $hour The hour
+     * @param array $spec The timeline
+     * @return void
+     */
+    private function cron(int $hour, array $spec): void {
+        global $DB;
+
+        $this->at($hour);
+        foreach (
+            $DB->get_records_select(
+                'task_adhoc',
+                'component = ? AND nextruntime <= ?',
+                ['local_notificationsagent', max(time(), $this->clock->time())],
+                'id'
+            ) as $record
+        ) {
+            $task = \core\task\manager::adhoc_task_from_record($record);
+            $DB->delete_records('task_adhoc', ['id' => $record->id]);
+            $task->execute();
+        }
+        if ($hour % 6 === 0) {
+            ob_start();
+            $names = $DB->get_fieldset_sql('SELECT DISTINCT pluginname FROM {notificationsagent_condition}');
+            foreach (array_intersect($hour % 24 === 0 ? $names : ['ac'], $names) as $name) {
+                $class = "\\notificationscondition_{$name}\\task\\{$name}_crontask";
+                if (class_exists($class)) {
+                    $task = \core\task\manager::get_default_scheduled_task($class);
+                    $task->set_timestarted($this->clock->time());
+                    $task->execute();
+                }
+            }
+            ob_end_clean();
+        }
+        if ($DB->record_exists_select('notificationsagent_triggers', 'startdate <= ?', [$this->clock->time()])) {
+            $task = \core\task\manager::get_default_scheduled_task(notificationsagent_trigger_cron::class);
+            $task->set_timestarted($this->clock->time());
+            ob_start();
+            $task->execute();
+            $output = ob_get_clean();
+            if (str_contains($output, ' failed in course ')) {
+                $this->timeline->broken["Failure of {$output}"] = $hour;
+            }
+            $this->judge($hour);
+        }
+    }
+
+    /**
+     * Let the timeline judge the messages of an hour.
+     *
+     * @param int $hour The hour
+     * @return void
+     */
+    private function judge(int $hour): void {
+        global $DB;
+
+        $about = [];
+        $tutor = [];
+        foreach ($this->sink->get_messages() as $message) {
+            if (!preg_match('/R(\d+) C(\d+)/', $message->fullmessage, $found)) {
+                continue;
+            }
+            [, $r, $c] = array_map('intval', $found);
+            $this->messages++;
+            $to = (int) ($message->useridto ?? $DB->get_field_select(
+                'message_conversation_members',
+                'userid',
+                'conversationid = ? AND userid <> ?',
+                [$message->conversationid, $message->useridfrom],
+                MUST_EXIST
+            ));
+            if ($to == $this->ids['tutor']) {
+                $tutor["{$r}/{$c}"] = [$r, $c];
+                continue;
+            }
+            $s = array_search($to, $this->ids['user']);
+            $why = $this->timeline->refuses($r, $c, $s, $hour);
+            if ($why) {
+                $this->timeline->broken["{$why} of rule {$r} in course {$c} to {$s} at {$hour}"] = $hour;
+            }
+            $about[] = [$r, $c, $s];
+        }
+        // A tutor is told about students the rule goes out for, in the same run.
+        foreach ($tutor as $key => [$r, $c]) {
+            if (!array_filter($about, fn(array $one): bool => [$one[0], $one[1]] === [$r, $c])) {
+                $this->timeline->broken["R1 tutor told about nobody of rule {$key} at {$hour}"] = $hour;
+            }
+        }
+        foreach ($about as [$r, $c, $s]) {
+            $this->timeline->sent[$r][$c][$s][] = $hour;
+        }
+        $this->sink->clear();
+    }
+
+    /**
+     * Turn the rules into what the version before the upgrade left, and upgrade.
+     *
+     * @return void
+     */
+    private function upgrade(): void {
+        global $CFG, $DB;
+
+        $DB->delete_records('notificationsagent_triggers');
+        $DB->delete_records('notificationsagent_cache');
+        $DB->delete_records('notificationsagent_launched');
+        foreach ($this->ids['rule'] as $r => $ruleid) {
+            $made = self::EPOCH + $this->timeline->rules[$r]['made'] * HOURSECS;
+            $DB->set_field('notificationsagent_rule', 'createdat', $made, ['id' => $ruleid]);
+        }
+        $DB->delete_records('task_adhoc', ['component' => 'local_notificationsagent']);
+        $time = fn(int $hour): int => self::EPOCH + $hour * HOURSECS;
+        foreach ($this->timeline->past() as [$r, $c, $s, $fired, $last, $next, $news]) {
+            $ruleid = $this->ids['rule'][$r];
+            $rule = $this->timeline->rules[$r];
+            $userid = $s === null ? notificationsagent::GENERIC_USERID : $this->ids['user'][$s];
+            if ($s === null && $rule['tutor'] && $fired) {
+                // It counted for the person an action names.
+                $userid = $this->ids['tutor'];
+            }
+            $where = ['ruleid' => $ruleid, 'courseid' => $this->ids['course'][$c]];
+            $conditions = $DB->get_records('notificationsagent_condition', ['ruleid' => $ruleid], 'id');
+            $condition = reset($conditions);
+            if ($fired) {
+                $DB->insert_record('notificationsagent_launched', (object) ($where + [
+                    'userid' => $userid, 'timesfired' => $fired, 'timecreated' => $time($last), 'timemodified' => $time($last),
+                ]));
+                $actionid = $DB->get_field('notificationsagent_action', 'MIN(id)', ['ruleid' => $ruleid]);
+                foreach ($s === null ? $this->timeline->sent[$r][$c] : [$s => $this->timeline->sent[$r][$c][$s]] as $to => $hours) {
+                    foreach ($hours as $hour) {
+                        $DB->insert_record('notificationsagent_report', (object) ($where + [
+                            'userid' => $this->ids['user'][$to], 'actionid' => $actionid, 'timestamp' => $time($hour),
+                            'actiondetail' => '{}',
+                        ]));
+                    }
+                }
+            }
+            $DB->insert_record('notificationsagent_triggers', (object) ($where + [
+                'userid' => $userid, 'startdate' => $time($next), 'conditionid' => $condition->id,
+                'ruleoff' => $fired ? $time($last) : null,
+            ]));
+            foreach ($conditions as $condition) {
+                if ($condition->pluginname !== 'activitynewcontent' || $news !== null) {
+                    $DB->insert_record('notificationsagent_cache', (object) [
+                        'courseid' => $where['courseid'], 'userid' => $userid, 'conditionid' => $condition->id,
+                        'pluginname' => $condition->pluginname, 'startdate' => $time($news ?? $next),
+                    ]);
+                }
+            }
+        }
+
+        require_once($CFG->dirroot . '/local/notificationsagent/db/upgradelib.php');
+        local_notificationsagent_upgrade_named_recipients();
+        local_notificationsagent_upgrade_count_students();
+        local_notificationsagent_upgrade_record_saves();
+        local_notificationsagent_upgrade_drop_old_triggers(self::EPOCH);
+    }
+}
