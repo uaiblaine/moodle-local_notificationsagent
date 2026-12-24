@@ -82,18 +82,8 @@ class activitynewcontent extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
         $meetcondition = false;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
-
-        $timelastsend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
+        $timelastsend = $this->get_recorded($context);
 
         if (!empty($timelastsend)) {
             $meetcondition = $context->is_complementary() || self::is_untold($timelastsend, $context);

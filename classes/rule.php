@@ -877,6 +877,9 @@ class rule {
     /**
      * Make what waits for the rule due now, wherever it does, so the next cron asks it with the rule as it is saved.
      *
+     * For a save that changes what the rule asks: any other leaves the dates as good as they were, and thousands of triggers
+     * due at one moment hold the queue for hours.
+     *
      * A save schedules nobody new outside its own course: a trigger is one user's, and says nothing about the others of the
      * course. A row with its ruleoff marks an interval, or a rule that ended or stopped for the user, and is left.
      *
@@ -930,77 +933,37 @@ class rule {
     }
 
     /**
-     * Delete stale generic-user cache rows for a mixed rule in a course.
-     *
-     * @param int $courseid Course identifier
-     * @return void
-     */
-    private function delete_generic_user_cache(int $courseid): void {
-        global $DB;
-
-        $conditionids = $DB->get_fieldset_select(
-            'notificationsagent_condition',
-            'id',
-            'ruleid = ?',
-            [$this->get_id()]
-        );
-        if ($conditionids === []) {
-            return;
-        }
-
-        [$insql, $inparams] = $DB->get_in_or_equal($conditionids, SQL_PARAMS_NAMED, 'cid');
-        $DB->delete_records_select(
-            'notificationsagent_cache',
-            "courseid = :courseid AND userid = :userid AND conditionid $insql",
-            ['courseid' => $courseid, 'userid' => notificationsagent::GENERIC_USERID] + $inparams
-        );
-    }
-
-    /**
-     * Delete the students' cache rows of a rule that is due for the whole course at once.
-     *
-     * @param int $courseid Course identifier
-     * @return void
-     */
-    private function delete_student_cache(int $courseid): void {
-        global $DB;
-
-        $DB->delete_records_select(
-            'notificationsagent_cache',
-            'courseid = :courseid AND userid > 0
-             AND conditionid IN (SELECT id FROM {notificationsagent_condition} WHERE ruleid = :ruleid)',
-            ['courseid' => $courseid, 'ruleid' => $this->get_id()]
-        );
-    }
-
-    /**
      * Delete cache rows for this rule in a single course.
      *
      * @param int $courseid Course identifier
+     * @param bool $keepevents Keep what only an event could tell the conditions
+     * @param string $andwhere Condition on the rows, with no parameters
+     * @return void
      */
-    private function delete_cache_for_course(int $courseid): void {
+    private function delete_cache_for_course(int $courseid, bool $keepevents = false, string $andwhere = ''): void {
         global $DB;
 
-        $conditionids = [];
-        foreach ($this->get_conditions() as $condition) {
-            $conditionids[] = $condition->get_id();
+        $params = ['courseid' => $courseid, 'ruleid' => $this->get_id()];
+        if ($keepevents) {
+            $kept = array_filter(
+                [...$this->get_conditions(), ...$this->get_exceptions()],
+                fn($element) => $element->is_known_by_event_only()
+            );
+            [$keptsql, $keptparams] = $DB->get_in_or_equal(
+                array_map(fn($element) => $element->get_id(), $kept),
+                SQL_PARAMS_NAMED,
+                'kept',
+                false,
+                0
+            );
+            $andwhere .= ' AND conditionid ' . $keptsql;
+            $params += $keptparams;
         }
-        foreach ($this->get_exceptions() as $exception) {
-            $conditionids[] = $exception->get_id();
-        }
-        if ($this->get_ac()) {
-            $conditionids[] = $this->get_ac()->get_id();
-        }
-
-        if ($conditionids === []) {
-            return;
-        }
-
-        [$insql, $inparams] = $DB->get_in_or_equal($conditionids, SQL_PARAMS_NAMED, 'cid');
         $DB->delete_records_select(
             'notificationsagent_cache',
-            "courseid = :courseid AND conditionid $insql",
-            ['courseid' => $courseid] + $inparams
+            'courseid = :courseid
+             AND conditionid IN (SELECT id FROM {notificationsagent_condition} WHERE ruleid = :ruleid)' . $andwhere,
+            $params
         );
     }
 
@@ -1048,7 +1011,8 @@ class rule {
         }
 
         if (!$catchup) {
-            $this->forget_course($courseid);
+            $this->delete_triggers($courseid);
+            $this->delete_cache_for_course($courseid, true);
         }
 
         $subplugintuples = [];
@@ -1479,6 +1443,24 @@ class rule {
     }
 
     /**
+     * Whether something each student does, or does not do, is news to the rule.
+     *
+     * Such a rule is woken by the student it happens to. An exception or a restriction about each student only holds a rule
+     * back, and a number of times only counts: beside dates alone, the rule is woken by the dates.
+     *
+     * @return bool
+     */
+    public function is_about_each_student(): bool {
+        foreach ($this->get_conditions() as $condition) {
+            if (!$condition->is_generic() && !$condition->is_woken_by_nothing()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether the rule fires once for the whole course, not once for each student.
      *
      * A rule of nothing but an availability restriction has only generic conditions (none), and still belongs to each
@@ -1872,7 +1854,6 @@ class rule {
             $this->update($data);
         }
 
-        $this->wake_triggers();
         $this->save_form_conditions_exceptions($data);
         $this->save_form_actions($data);
         $transaction->allow_commit();
@@ -1907,45 +1888,42 @@ class rule {
 
         $arraytimer = [];
 
-        $this->save_form_ac($data, $arraytimer, $students);
+        $elements = [];
+        $fields = [
+            editrule_form::FORM_JSON_CONDITION => notificationplugin::COMPLEMENTARY_CONDITION,
+            editrule_form::FORM_JSON_EXCEPTION => notificationplugin::COMPLEMENTARY_EXCEPTION,
+        ];
+        foreach ($fields as $field => $complementary) {
+            foreach (json_decode($data->{$field}, true) ?: [] as $idname => $value) {
+                $elements[] = [$idname, $value['pluginname'], $value['action'], $complementary];
+            }
+        }
+        // What goes, goes first: while an exception about each student is there, the dates beside it schedule nothing.
+        $isdelete = fn(array $element): bool => $element[2] === editrule_form::FORM_JSON_ACTION_DELETE;
+        $kept = array_filter($elements, fn(array $element): bool => !$isdelete($element));
 
-        $conditions = $data->{editrule_form::FORM_JSON_CONDITION};
-        $exceptions = $data->{editrule_form::FORM_JSON_EXCEPTION};
-
-        $array = json_decode($conditions, true);
-        if (!empty($array)) {
-            foreach ($array as $idname => $value) {
-                $pluginname = $value["pluginname"];
-                $action = $value["action"];
-                if (
-                    $subplugin = notificationplugin::create_instance(
-                        $idname,
-                        notificationplugin::TYPE_CONDITION,
-                        $pluginname,
-                        $this->to_record()
-                    )
-                ) {
-                    $subplugin->save($action, $data, notificationplugin::COMPLEMENTARY_CONDITION, $arraytimer, $students);
-                }
+        $changed = false;
+        foreach ([...array_filter($elements, $isdelete), null, ...$kept] as $element) {
+            if ($element === null) {
+                $changed = $this->save_form_ac($data, $arraytimer, $students) || $changed;
+                continue;
+            }
+            [$idname, $pluginname, $action, $complementary] = $element;
+            $subplugin = notificationplugin::create_instance(
+                $idname,
+                notificationplugin::TYPE_CONDITION,
+                $pluginname,
+                $this->to_record()
+            );
+            if ($subplugin) {
+                $subplugin->save($action, $data, $complementary, $arraytimer, $students);
+                $changed = $changed || $subplugin->has_changed();
             }
         }
 
-        $array = json_decode($exceptions, true);
-        if (!empty($array)) {
-            foreach ($array as $idname => $value) {
-                $pluginname = $value["pluginname"];
-                $action = $value["action"];
-                if (
-                    $subplugin = notificationplugin::create_instance(
-                        $idname,
-                        notificationplugin::TYPE_CONDITION,
-                        $pluginname,
-                        $this->to_record()
-                    )
-                ) {
-                    $subplugin->save($action, $data, notificationplugin::COMPLEMENTARY_EXCEPTION, $arraytimer, $students);
-                }
-            }
+        // Before the course's own triggers are written with their new dates.
+        if ($changed) {
+            $this->wake_triggers();
         }
 
         // A course's date rule is due for everybody at once; its restriction, saved first, had answered for each student.
@@ -1954,7 +1932,7 @@ class rule {
             && self::restricts_audience($this->get_id())
         ) {
             $arraytimer = array_intersect_key($arraytimer, [notificationsagent::GENERIC_USERID => true]);
-            $this->delete_student_cache((int) $courseid);
+            $this->delete_cache_for_course((int) $courseid, true, ' AND userid > 0');
         }
 
         // Delete triggers from concrete courseid, only if not SITEID.
@@ -1964,9 +1942,8 @@ class rule {
                 $this->delete_triggers($courseid);
             }
             if (!self::is_rule_generic($this->get_id())) {
-                $this->delete_generic_user_cache($courseid);
                 $token = notificationsagent::bump_rebuild_token($this->get_id(), $courseid);
-                $this->delete_cache_for_course($courseid);
+                $this->delete_cache_for_course($courseid, true);
                 self::queue_rebuild_triggers_task($this->get_id(), $courseid, $token);
                 $this->rebuildqueued = true;
                 return;
@@ -1982,12 +1959,13 @@ class rule {
      * @param stdClass $data Form data containing the conditions.
      * @param array $arraytimer For triggers.
      * @param array $students For triggers.
+     * @return bool Whether the restriction changed
      */
     private function save_form_ac($data, &$arraytimer, $students) {
         // The form leaves the tree out for a user who may not write one ({@see self::availability_allowed()}): the
         // stored tree is kept as it is, neither cleared nor rewritten.
         if (!property_exists($data, editrule_form::FORM_JSON_AC)) {
-            return;
+            return false;
         }
         // A new rule or a clone has no row of its own yet; the clone's loaded tree is its source's row, which
         // stays with the source.
@@ -2002,7 +1980,11 @@ class rule {
         ) {
             $action = $existing ? editrule_form::FORM_JSON_ACTION_UPDATE : editrule_form::FORM_JSON_ACTION_INSERT;
             $subpluginac->save($action, $data, notificationplugin::COMPLEMENTARY_CONDITION, $arraytimer, $students);
+
+            return $subpluginac->has_changed();
         }
+
+        return false;
     }
 
     /**
@@ -2704,6 +2686,122 @@ class rule {
             'courseid' => $context->get_courseid(),
             'userid' => $context->get_userid(),
         ]) ?: null;
+    }
+
+    /**
+     * How many times the rule fired for the evaluated user, or for the course as a whole.
+     *
+     * An edit may turn a rule of the whole course into one about each student: what it had fired for the course counts for
+     * the students it wrote to, or for all of them when none of its actions is for a student.
+     *
+     * @param evaluationcontext $context The context
+     * @return int
+     */
+    public function count_firings(evaluationcontext $context): int {
+        global $DB;
+
+        $userid = (int) $context->get_userid();
+        $own = (int) ($this->get_launched($context)->timesfired ?? 0);
+        if ($userid <= 0 || $this->is_broadcast()) {
+            return $own;
+        }
+        $course = (int) $DB->get_field('notificationsagent_launched', 'timesfired', [
+            'ruleid' => $this->get_id(),
+            'courseid' => $context->get_courseid(),
+            'userid' => notificationsagent::GENERIC_USERID,
+        ]);
+        if ($course > $own && $this->has_action_for($userid)) {
+            $course = min($course, self::get_times_sent((int) $this->get_id(), (int) $context->get_courseid(), $userid));
+        }
+
+        return max($own, $course);
+    }
+
+    /**
+     * When the rule last fired for the evaluated user, or for the course as a whole.
+     *
+     * As in {@see self::count_firings()}, an edit does not start the interval again: a rule about each student remembers
+     * when it fired for the course, and one for the course when it fired for students more often than for the course. A
+     * student who came after a rule of the whole course went out has an interval of their own, and never such a count.
+     *
+     * @param evaluationcontext $context The context
+     * @return int 0 for never
+     */
+    public function get_last_fired(evaluationcontext $context): int {
+        global $DB;
+
+        $userid = (int) $context->get_userid();
+        $launched = $this->get_launched($context);
+        $own = (int) ($launched->timemodified ?? 0);
+        if ($userid > 0 && $this->is_broadcast()) {
+            return $own;
+        }
+
+        $select = 'ruleid = :ruleid AND courseid = :courseid AND ';
+        $params = ['ruleid' => $this->get_id(), 'courseid' => $context->get_courseid()];
+        if ($userid > 0) {
+            $select .= 'userid = :generic';
+            $params['generic'] = notificationsagent::GENERIC_USERID;
+        } else {
+            $select .= 'timesfired > :timesfired';
+            $params['timesfired'] = (int) ($launched->timesfired ?? 0);
+        }
+
+        return max($own, (int) $DB->get_field_select('notificationsagent_launched', 'MAX(timemodified)', $select, $params));
+    }
+
+    /**
+     * Whether the interval since the rule last fired for the evaluated user goes on; their trigger then waits for its end.
+     *
+     * A save drops the row that marks the interval, and the trigger may be the whole course's: the firings remember it.
+     * The interval is met within the trigger task's own hour.
+     *
+     * @param evaluationcontext $context The context
+     * @return bool
+     */
+    public function waits_for_interval(evaluationcontext $context): bool {
+        $lastfired = $this->get_last_fired($context);
+        $resumes = $lastfired + (int) $this->get_runtime();
+        if (!$lastfired || $resumes - HOURSECS < notificationsagent::now()) {
+            return false;
+        }
+        $this->replace_trigger($context, [
+            'startdate' => $resumes,
+            'ruleoff' => $lastfired,
+            'conditionid' => $context->get_triggercondition(),
+        ]);
+
+        return true;
+    }
+
+    /**
+     * The students a rule of the whole course has already written to as often as it fires.
+     *
+     * Only somebody with a count of their own can have been: they came late, or an edit made the rule the course's.
+     *
+     * @param int $courseid Course id
+     * @return int[]
+     */
+    public function get_finished_students(int $courseid): array {
+        global $DB;
+
+        return $DB->get_fieldset_sql(
+            'SELECT nl.userid
+               FROM {notificationsagent_launched} nl
+              WHERE nl.ruleid = :ruleid AND nl.courseid = :courseid AND nl.userid > 0
+                    AND (nl.timesfired >= :timesfired OR EXISTS (
+                        SELECT nr.actionid
+                          FROM {notificationsagent_report} nr
+                         WHERE nr.ruleid = nl.ruleid AND nr.courseid = nl.courseid AND nr.userid = nl.userid
+                      GROUP BY nr.actionid
+                        HAVING COUNT(1) >= :timessent))',
+            [
+                'ruleid' => $this->get_id(),
+                'courseid' => $courseid,
+                'timesfired' => $this->get_timesfired(),
+                'timessent' => $this->get_timesfired(),
+            ]
+        );
     }
 
     /**

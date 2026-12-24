@@ -81,17 +81,6 @@ class notificationsagent_trigger_cron extends scheduled_task {
                 continue;
             }
             $evaluated[$key] = true;
-            // A save of the rule drops the row that marks the interval since it last fired; the count remembers it.
-            // The interval is met within this task's own hour.
-            $resumes = (int) $trigger->lastfired + (int) $trigger->runtime;
-            if ($trigger->lastfired && $resumes - HOURSECS >= $timestarted) {
-                $DB->update_record('notificationsagent_triggers', (object) [
-                    'id' => $trigger->id,
-                    'startdate' => $resumes,
-                    'ruleoff' => $trigger->lastfired,
-                ]);
-                continue;
-            }
             try {
                 notificationsagent_engine::notificationsagent_engine_evaluate_rule(
                     [$trigger->ruleid],

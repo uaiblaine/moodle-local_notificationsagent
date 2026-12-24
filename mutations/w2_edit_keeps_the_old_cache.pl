@@ -1,2 +1,2 @@
 # What was worked out from the old parameters of a condition stays.
-s~ && \$stored !== \$dataplugin->parameters~ \&\& false~;
+s~if \(\$this->get_type\(\) != self::TYPE_ACTION && \$this->changed\) \{~if (false) {~;

@@ -142,11 +142,14 @@ class notificationsagent_engine {
             $due = $late
                 ? notificationsagent::owes_late_run($ruleid, $courseid, $subjectid, (int) $rule->get_timesfired())
                 : $context->is_evaluate($rule);
-            if ($due && $rule->evaluate($context)) {
+            if ($due && !$rule->waits_for_interval($context) && $rule->evaluate($context)) {
                 $timesfired = $late
                     ? rule::get_times_sent($ruleid, $courseid, $subjectid)
-                    : (int) ($rule->get_launched($context)->timesfired ?? 0);
+                    : $rule->count_firings($context);
                 $context->set_usertimesfired($timesfired + 1);
+                if ($subjectid === notificationsagent::GENERIC_USERID && $finished = $rule->get_finished_students($courseid)) {
+                    $context->set_audience(array_diff_key($rule->get_audience($context), array_flip($finished)));
+                }
                 foreach ($rule->get_actions() as $action) {
                     foreach (self::recipients($rule, $context, $action, $subjectid, $late, $coursecontext) as $recipientid) {
                         $context->set_userid($recipientid);

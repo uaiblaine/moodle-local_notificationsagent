@@ -85,15 +85,19 @@ named `<upstream release>+uai.<N>`.
 - The conditions about dates (`activityend`, `activityopen`, `calendareventto`, `calendarstart`, `courseend`,
   `coursestart`) are looked at every night instead of on day 30 of each month.
 - **Upgrade.** No rule sends old messages. Triggers the scheduled task had already passed by are deleted, a repetition that
-  had stopped stays stopped until the rule is saved in its course, and the nightly tasks announce no date from before the upgrade.
+  had stopped stays stopped until the rule is saved in its course or the student does something it is about, and the nightly
+  tasks announce no date from before the upgrade.
   The firings a course-wide rule had counted for the person it writes to, or student by student because of its availability
   restriction, are counted for the course. Content added or changed before the upgrade that a rule of dates had told nobody
   of, for its restriction or for an exception about each student, is forgotten, unless none of the rule's days had come
   since. A date more than a week old that such a rule had not announced for the same reasons is not announced either. On a
   site whose scheduled task had stopped, nothing that fell due more than a week before the upgrade goes out.
-- An edited site rule reaches only whom it was waiting for. Its new conditions are asked within the hour wherever it had
+- An edited site rule reaches only whom it was waiting for. Changed conditions are asked within the hour wherever it had
   something scheduled; courses and students where it has ended or stopped, those of past years among them, are left alone,
-  also when it is to go out more times than before. The same goes for the other courses of a rule saved in its own.
+  also when it is to go out more times than before. The same goes for the other courses of a rule saved in its own. An edit
+  of the text alone leaves every date as it was.
+- A rule with a condition about each student ("has not entered for 7 days") is started by what the student does. The nightly
+  tasks for days of the week and dates of the calendar no longer start it for whole classes, those of past years among them.
 - A rule that an assignment, a resume or a nightly task would schedule is judged by all its dates: when the latest one is long
   past, neither an exception, one about each student included, nor a condition about days of the week sends it to courses
   that began long ago.
@@ -125,6 +129,11 @@ named `<upstream release>+uai.<N>`.
   scheduled went out all the same. A template sends nothing, whatever it is assigned to.
 - A trigger evaluated false leaves the queue. A few thousand of them due at one moment stopped every notification of the
   site, and one could end a repeating rule for a student for good. `numberoftimes` names its next date.
+- The nightly tasks look at every course of a rule evaluated student by student; they stopped at the first one.
+- A rule that had stopped for a student before the upgrade starts again with what that student does next.
+- A rule edited in its course keeps the new content it was holding, as a site rule does.
+- Adding an exception about each student to a repeating rule, or taking it out, keeps its count and its interval; the whole
+  class was written to again at once. Taking it out in the rule's course no longer leaves the rule with nothing scheduled.
 - A trigger that comes due while its course is hidden or its rule paused goes out when that ends, new content included.
 - A repeating rule asks each time whether its condition still holds (last access, unanswered thread, group, completion,
   submission) and tells new content once. Leaving a group schedules the rules that name it as an exception.

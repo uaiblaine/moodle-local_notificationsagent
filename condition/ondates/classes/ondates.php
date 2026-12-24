@@ -278,6 +278,15 @@ class ondates extends notificationconditionplugin {
     }
 
     /**
+     * The days are the calendar's, not the course's.
+     *
+     * @return bool
+     */
+    public function is_same_in_every_course(): bool {
+        return true;
+    }
+
+    /**
      * Determine if is ondates given starttime, endtime and current time.
      *
      * @param int $today
