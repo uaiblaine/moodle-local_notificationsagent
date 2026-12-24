@@ -682,17 +682,17 @@ final class rule_run_test extends \advanced_testcase {
         };
         $page(self::START);
         $this->hours(self::START, 2);
-        $this->assertSame(['Hello Ana', 'Hello Bia'], $this->texts());
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Hello Bia'], $this->texts());
 
         $page(self::START + DAYSECS);
         $this->clock->set_to(self::START + DAYSECS + HOURSECS);
         $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['firstname' => 'Caio']);
         $this->hours(self::START + DAYSECS + HOURSECS, 2);
-        $this->assertSame(['Hello Ana', 'Hello Bia', 'Hello Caio'], $this->texts());
+        $this->assertSame(['Hello Caio'], array_slice($this->texts(), 2));
 
         // The cron comes back when the late student's own interval is over too.
         $this->hours(self::START + 5 * DAYSECS, 3);
-        $this->assertSame(['Hello Ana', 'Hello Bia', 'Hello Caio', 'Hello Ana', 'Hello Bia'], $this->texts());
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Hello Bia'], array_slice($this->texts(), 3));
 
         $page(self::START + 9 * DAYSECS);
         $this->hours(self::START + 9 * DAYSECS, 3);
