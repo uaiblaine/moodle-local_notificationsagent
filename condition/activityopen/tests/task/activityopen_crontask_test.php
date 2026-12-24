@@ -110,6 +110,8 @@ final class activityopen_crontask_test extends \advanced_testcase {
     public function test_execute($date, $user): void {
         global $DB, $USER;
         $pluginname = activityopen::NAME;
+        // The nightly task announces what is to come, not a date of years ago.
+        $this->mock_clock_with_frozen(self::COURSE_DATESTART);
 
         $quizgen = self::getDataGenerator()->get_plugin_generator('mod_quiz');
         $cmtestacct = $quizgen->create_instance([

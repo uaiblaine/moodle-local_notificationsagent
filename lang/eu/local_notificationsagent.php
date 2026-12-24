@@ -51,7 +51,6 @@ $string['assignselectedinfo'] = '{$a->courses} aukeratutako ikastaroak eta {$a->
 $string['assignunselectcourses'] = 'Desmarkatu ikastaroak';
 $string['brokenrulebody'] = 'Araua: {$a->rule} ikastaroaren :{$a->course} pausatu egin da';
 $string['cachedef_conditions'] = 'Baldintza-kontsultak cachean.';
-$string['cachedef_launched'] = 'Errepikapena hasi den erabiltzaileen zerrenda.';
 $string['card_day'] = 'eguna';
 $string['card_day_plural'] = 'egunak';
 $string['card_hour'] = 'ordua';

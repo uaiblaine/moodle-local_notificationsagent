@@ -50,6 +50,8 @@ class notificationsagent {
     public const FORUM_NEWS_CMID = -1;
     /** @var int Default USERID for grading course item */
     public const USERID_COURSEITEM = -1;
+    /** @var int Users named in one statement */
+    private const CHUNK = 1000;
 
     /** @var array Cache of is_course_visible_for_rules() results keyed by course id. */
     private static $coursevisibleforrulescache = [];
@@ -109,6 +111,17 @@ class notificationsagent {
     }
 
     /**
+     * Forget the visibility of the courses this process has asked about.
+     *
+     * One cron process runs many tasks, and a course may be shown between two of them.
+     *
+     * @return void
+     */
+    public static function reset_course_visibility_cache(): void {
+        self::$coursevisibleforrulescache = [];
+    }
+
+    /**
      * Get the current conditions by plugin and course id
      *
      * @param string $pluginname Plugin name
@@ -128,7 +141,6 @@ class notificationsagent {
                             JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id
                              AND ((nctx.contextid = :categorycontextid)
                               OR (nctx.contextid = :coursecontextid AND nctx.objectid = :courseid))
-                            JOIN {course} c ON nctx.objectid = c.id
                            WHERE nc.pluginname = :pluginname
         ';
         $conditions = self::get_cached_conditions(
@@ -198,7 +210,7 @@ class notificationsagent {
      * @return array $data Conditions indexed by condition id
      */
     private static function filter_conditions_by_context($conditions, $courseid) {
-        $coursesbycategory = [];
+        $categoryids = null;
         $data = [];
 
         foreach ($conditions as $condition) {
@@ -215,19 +227,58 @@ class notificationsagent {
                 continue;
             }
 
-            // If is category, search the courses inside it.
-            if (!isset($coursesbycategory[$objectid])) {
-                $coursecat = \core_course_category::get($objectid);
-                $coursecategories = $coursecat->get_courses(['recursive' => 1]);
-                $coursesbycategory[$objectid] = array_column($coursecategories, 'id');
-            }
-
-            if (in_array($courseid, $coursesbycategory[$objectid])) {
+            // If is category, the course must be inside it.
+            $categoryids ??= self::get_category_ids_of_course((int) $courseid);
+            if (in_array((int) $objectid, $categoryids, true)) {
                 $data[$conditionid] = $condition;
             }
         }
 
         return $data;
+    }
+
+    /**
+     * The course's category and every category above it.
+     *
+     * Read from the tree and never through core_course_category::get(), which answers for whoever is logged in: the
+     * observers run in a student's request, and a hidden category throws there.
+     *
+     * @param int $courseid Course id
+     * @return int[]
+     */
+    private static function get_category_ids_of_course(int $courseid): array {
+        global $DB;
+
+        $path = $DB->get_field_sql(
+            'SELECT cc.path FROM {course} c JOIN {course_categories} cc ON cc.id = c.category WHERE c.id = ?',
+            [$courseid]
+        );
+
+        return $path ? array_map('intval', explode('/', trim($path, '/'))) : [];
+    }
+
+    /**
+     * Every course inside a category, at any depth, whoever asks.
+     *
+     * @param int $categoryid Category id
+     * @return int[]
+     */
+    public static function get_course_ids_in_category(int $categoryid): array {
+        global $DB;
+
+        $path = $DB->get_field('course_categories', 'path', ['id' => $categoryid]);
+        if (!$path) {
+            return [];
+        }
+
+        return array_map('intval', $DB->get_fieldset_sql(
+            'SELECT c.id
+               FROM {course} c
+               JOIN {course_categories} cc ON cc.id = c.category
+              WHERE cc.id = :categoryid OR ' . $DB->sql_like('cc.path', ':below') . '
+           ORDER BY c.id',
+            ['categoryid' => $categoryid, 'below' => $DB->sql_like_escape($path) . '/%']
+        ));
     }
 
     /**
@@ -251,7 +302,6 @@ class notificationsagent {
                             JOIN {notificationsagent_context} nctx ON nctx.ruleid = nr.id
                              AND ((nctx.contextid = :categorycontextid)
                               OR (nctx.contextid = :coursecontextid AND nctx.objectid = :courseid))
-                            JOIN {course} c ON nctx.objectid = c.id
                            WHERE nc.pluginname = :pluginname
                              AND nc.cmid = :cmid
         ';
@@ -388,9 +438,7 @@ class notificationsagent {
 
         if (!empty($categories)) {
             foreach ($categories as $category) {
-                $coursecat = \core_course_category::get($category->id);
-                $coursecategories = $coursecat->get_courses(['recursive' => 1]);
-                $data = array_merge($data, array_column($coursecategories, 'id'));
+                $data = array_merge($data, self::get_course_ids_in_category((int) $category->id));
             }
         }
 
@@ -409,7 +457,7 @@ class notificationsagent {
 
         $data = [];
 
-        $sqlcategoryctx = 'SELECT nctx.objectid, nctx.contextid
+        $sqlcategoryctx = 'SELECT nctx.id, nctx.objectid, nctx.contextid
                              FROM {notificationsagent_rule} nr
                              JOIN {notificationsagent_context} nctx ON nr.id = nctx.ruleid
                           AND NOT (nctx.contextid = :coursecontextid AND nctx.objectid = :siteid)
@@ -438,14 +486,9 @@ class notificationsagent {
                     if (empty($catvisible)) {
                         continue;
                     }
-                    $coursecat = \core_course_category::get($objectid);
-                    $coursecategories = $coursecat->get_courses(['recursive' => 1]);
-                    $coursesid = array_column($coursecategories, 'id');
-                    if (!empty($coursesid)) {
-                        foreach ($coursesid as $courseid) {
-                            if (self::is_course_visible_for_rules($courseid)) {
-                                $data[$courseid] = $courseid;
-                            }
+                    foreach (self::get_course_ids_in_category((int) $objectid) as $courseid) {
+                        if (self::is_course_visible_for_rules($courseid)) {
+                            $data[$courseid] = $courseid;
                         }
                     }
                 }
@@ -528,6 +571,31 @@ class notificationsagent {
         $active = get_enrolled_users($context, '', 0, 'u.id', null, 0, 0, true);
 
         return array_intersect_key($holders, $active);
+    }
+
+    /**
+     * Whether a user is one of the students {@see self::get_usersbycourse()} returns, without loading the others.
+     *
+     * @param int $userid User id
+     * @param \context_course $context Course context
+     * @return bool
+     */
+    public static function is_course_student(int $userid, \context_course $context): bool {
+        global $DB;
+
+        $roleids = self::get_student_role_ids();
+        if ($userid <= 0 || !$roleids) {
+            return false;
+        }
+        [$rolesql, $params] = $DB->get_in_or_equal($roleids, SQL_PARAMS_NAMED, 'role');
+
+        return $DB->record_exists_sql(
+            "SELECT 1
+               FROM {role_assignments} ra
+               JOIN {user} u ON u.id = ra.userid AND u.deleted = 0 AND u.suspended = 0
+              WHERE ra.contextid = :contextid AND ra.userid = :userid AND ra.roleid {$rolesql}",
+            ['contextid' => $context->id, 'userid' => $userid] + $params
+        ) && is_enrolled($context, $userid, '', true);
     }
 
     /**
@@ -684,7 +752,8 @@ class notificationsagent {
      * second student role, a re-enrolment or a second enrolment method of somebody a notification already reached, so
      * the decision reads what this student was sent ({@see rule::get_times_sent()}): they are scheduled while they have
      * fewer sends than the generic notifications that already went out. Every condition observing the assignment
-     * calls this, and the rule keeps one trigger per student, due when its latest condition is.
+     * calls this, and the rule keeps one trigger per student, due when its latest condition is. A rule none of whose
+     * actions is for the student (a forum post, a message to a teacher) owes them nothing.
      *
      * @param notificationconditionplugin $subplugin The condition whose observer saw the assignment
      * @param int $courseid Course id
@@ -707,16 +776,11 @@ class notificationsagent {
             return false;
         }
 
-        $sentout = $DB->get_field('notificationsagent_launched', 'timesfired', [
-            'ruleid' => $ruleid,
-            'courseid' => $courseid,
-            'userid' => self::GENERIC_USERID,
-        ]);
-        if ($sentout === false) {
-            return false;
-        }
-        $owed = min((int) $sentout, (int) $subplugin->rule->timesfired);
-        if (rule::get_times_sent($ruleid, $courseid, $userid) >= $owed || self::is_ruleoff($ruleid, $userid, $courseid)) {
+        if (
+            !self::owes_late_run($ruleid, $courseid, $userid, (int) $subplugin->rule->timesfired)
+            || self::is_ruleoff($ruleid, $userid, $courseid)
+            || !rule::create_instance($ruleid)->has_action_for($userid)
+        ) {
             return false;
         }
 
@@ -757,7 +821,84 @@ class notificationsagent {
     }
 
     /**
+     * Whether a generic rule's notification went out in the course more often than this student was sent it.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course id
+     * @param int $userid The student
+     * @param int $timesfired How many times the rule fires
+     * @return bool
+     */
+    public static function owes_late_run(int $ruleid, int $courseid, int $userid, int $timesfired): bool {
+        global $DB;
+
+        $sentout = $DB->get_field('notificationsagent_launched', 'timesfired', [
+            'ruleid' => $ruleid,
+            'courseid' => $courseid,
+            'userid' => self::GENERIC_USERID,
+        ]);
+        if ($sentout === false) {
+            return false;
+        }
+        $owed = min((int) $sentout, $timesfired);
+
+        return rule::get_times_sent($ruleid, $courseid, $userid) < $owed;
+    }
+
+    /**
+     * Drop what is scheduled and cached for one user of a rule in a course.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course id
+     * @param int $userid User id
+     * @return void
+     */
+    public static function forget_user(int $ruleid, int $courseid, int $userid): void {
+        global $DB;
+
+        $params = ['ruleid' => $ruleid, 'courseid' => $courseid, 'userid' => $userid];
+        $DB->delete_records('notificationsagent_triggers', $params);
+        $DB->delete_records_select(
+            'notificationsagent_cache',
+            'courseid = :courseid AND userid = :userid
+             AND conditionid IN (SELECT id FROM {notificationsagent_condition} WHERE ruleid = :ruleid)',
+            $params
+        );
+    }
+
+    /**
+     * Whether a catch-up has come too late to announce the moment a condition is about.
+     *
+     * The tasks and the rebuilds nobody asked for in the rule's editor schedule what is still to come and what passed
+     * in the last week; a course that began a year ago is not told so because its category got a rule today. A moment
+     * from before the upgrade that brought the daily catch-up is left alone, so no old rule starts to send by itself.
+     * A save of the rule in its course has no such limit.
+     *
+     * @param notificationconditionplugin $subplugin The condition
+     * @param evaluationcontext $context Its evaluation context, with the course and parameters set
+     * @return bool
+     */
+    private static function is_missed_moment(notificationconditionplugin $subplugin, evaluationcontext $context): bool {
+        if (!$context->is_catchup() || $context->is_complementary()) {
+            return false;
+        }
+        $moment = $subplugin->get_moment($context);
+        if ($moment === null) {
+            return false;
+        }
+        $since = (int) get_config('local_notificationsagent', 'catchupsince');
+        if (!$subplugin->has_deadline()) {
+            $since = max($since, self::now() - WEEKSECS);
+        }
+
+        return $moment < $since;
+    }
+
+    /**
      *  Generate cache and triggers function.
+     *
+     * While the rule waits out its interval for a user, only the cache is written: what happens meanwhile is read
+     * when the interval ends.
      *
      * @param object $subplugin
      * @param evaluationcontext $context
@@ -795,148 +936,85 @@ class notificationsagent {
             return;
         }
 
-        $transaction = $DB->start_delegated_transaction();
-        $insertdata = [];
-        $deletedata = [];
-        $params = [];
-        $isgeneric = $subplugin->is_generic() && rule::is_rule_generic($subplugin->rule->id);
-        // Student or user is from event or cron per user.
-        if ($contextuser > 0 && !has_capability('local/notificationsagent:managecourserule', $coursecontext, $rulecreatedby)) {
-            $userid = $rulecreatedby;
-            $userslimit = rule::get_limit_reached_by_users(
-                $courseid,
-                $subplugin->rule->id,
-                $subplugin->rule->timesfired,
-                [$userid]
-            );
-            if (
-                !$userslimit[$userid]
-                && !self::is_ruleoff($subplugin->rule->id, $userid, $courseid)
-            ) {
-                $context->set_userid($userid);
-                $cache = $subplugin->estimate_next_time($context);
-
-                $conditionsql = "(userid = ? AND courseid = ? AND conditionid = ?)";
-                $params[] = $userid;
-                $params[] = $courseid;
-                $params[] = $subplugin->get_id();
-                $deletedata[] = $conditionsql;
-
-                if (!empty($cache)) {
-                    $insertdata[] = [
-                        'userid' => $userid,
-                        'courseid' => $courseid,
-                        'startdate' => $cache,
-                        'pluginname' => $subplugin->get_subtype(),
-                        'conditionid' => $subplugin->get_id(),
-                        'ruleid' => $subplugin->rule->id,
-                    ];
-                }
-            }
-            self::set_timer_cache($deletedata, $insertdata, $params);
-            self::set_time_trigger($deletedata, $insertdata, $params);
-            self::consolidate_rule_triggers($subplugin->rule->id, $courseid);
-            $transaction->allow_commit();
+        // Whoever a task would not schedule, an event does not either: a co-teacher who opens the course, somebody
+        // whose enrolment ended.
+        $ownermanages = has_capability('local/notificationsagent:managecourserule', $coursecontext, $rulecreatedby);
+        if ($contextuser > 0 && $ownermanages && !self::is_course_student((int) $contextuser, $coursecontext)) {
             return;
         }
-        if (!$isgeneric) {
+        $ruleid = $subplugin->rule->id;
+        if ($subplugin::NAME === self::CONDITION_AVAILABILITY && rule::restricts_audience($ruleid)) {
+            return;
+        }
+        if (self::is_missed_moment($subplugin, $context)) {
+            return;
+        }
+
+        if (!$ownermanages) {
             // If $USER has student role, only generate triggers for its.
-            if (
-                has_capability(
-                    'local/notificationsagent:managecourserule',
-                    $coursecontext,
-                    $rulecreatedby
-                )
-            ) {
-                $users = $contextuser ? [(object) ['id' => $contextuser]] : self::get_usersbycourse($coursecontext);
-            } else {
-                $users = [(object) ['id' => $rulecreatedby]];
+            $userids = [$rulecreatedby];
+        } else if ($subplugin->is_generic() && rule::is_rule_generic($ruleid)) {
+            $userids = [self::GENERIC_USERID];
+        } else {
+            // Student or user is from event or cron per user.
+            $userids = $contextuser > 0 ? [$contextuser] : array_keys(self::get_usersbycourse($coursecontext));
+        }
+
+        $userslimit = rule::get_limit_reached_by_users($courseid, $ruleid, $subplugin->rule->timesfired, $userids);
+        $written = [];
+        $insertdata = [];
+        foreach ($userids as $userid) {
+            if ($userslimit[$userid]) {
+                continue;
             }
-            $userslimit = rule::get_limit_reached_by_users(
-                $courseid,
-                $subplugin->rule->id,
-                $subplugin->rule->timesfired,
-                array_column($users, 'id')
-            );
-
-            foreach ($users as $user) {
-                if (
-                    !$userslimit[$user->id]
-                    && !self::is_ruleoff($subplugin->rule->id, $user->id, $courseid)
-                ) {
-                    $context->set_userid($user->id);
-                    $cache = $subplugin->estimate_next_time($context);
-
-                    $conditionsql = "(userid = ? AND courseid = ? AND conditionid = ?)";
-                    $params[] = $user->id;
-                    $params[] = $courseid;
-                    $params[] = $subplugin->get_id();
-                    $deletedata[] = $conditionsql;
-                    if (empty($cache)) {
-                        continue;
-                    }
-                    $insertdata[] = [
-                        'userid' => $user->id,
-                        'courseid' => $courseid,
-                        'startdate' => $cache,
-                        'pluginname' => $subplugin->get_subtype(),
-                        'conditionid' => $subplugin->get_id(),
-                        'ruleid' => $subplugin->rule->id,
-                    ];
-                }
+            $written[] = $userid;
+            $context->set_userid($userid);
+            $cache = $subplugin->estimate_next_time($context);
+            if (!empty($cache)) {
+                $insertdata[$userid] = [
+                    'userid' => $userid,
+                    'courseid' => $courseid,
+                    'startdate' => $cache,
+                    'pluginname' => $subplugin->get_subtype(),
+                    'conditionid' => $subplugin->get_id(),
+                    'ruleid' => $ruleid,
+                ];
             }
         }
 
-        if ($isgeneric) {
-            // If $USER has student role, only generate triggers for the user.
-            if (
-                has_capability(
-                    'local/notificationsagent:managecourserule',
-                    $coursecontext,
-                    $rulecreatedby
-                )
-            ) {
-                $userid = self::GENERIC_USERID;
-            } else {
-                $userid = $rulecreatedby;
-            }
-
-            $userslimit = rule::get_limit_reached_by_users(
-                $courseid,
-                $subplugin->rule->id,
-                $subplugin->rule->timesfired,
-                [$userid]
-            );
-
-            if (
-                !$userslimit[$userid]
-                && !self::is_ruleoff($subplugin->rule->id, $userid, $courseid)
-            ) {
-                $context->set_userid($userid);
-                $cache = $subplugin->estimate_next_time($context);
-
-                $conditionsql = "(userid = ? AND courseid = ? AND conditionid = ?)";
-                $params[] = $userid;
-                $params[] = $courseid;
-                $params[] = $subplugin->get_id();
-                $deletedata[] = $conditionsql;
-                if (!empty($cache)) {
-                    $insertdata[] = [
-                        'userid' => $userid,
-                        'courseid' => $courseid,
-                        'startdate' => $cache,
-                        'pluginname' => $subplugin->get_subtype(),
-                        'conditionid' => $subplugin->get_id(),
-                        'ruleid' => $subplugin->rule->id,
-                    ];
-                }
+        $transaction = $DB->start_delegated_transaction();
+        foreach (array_chunk($written, self::CHUNK) as $chunk) {
+            self::set_timer_cache(...self::replace_rows($subplugin->get_id(), $courseid, $chunk, $insertdata));
+            $free = array_diff($chunk, self::get_users_ruleoff($ruleid, $courseid, $chunk));
+            if ($free) {
+                self::set_time_trigger(...self::replace_rows($subplugin->get_id(), $courseid, $free, $insertdata));
             }
         }
-        self::set_timer_cache($deletedata, $insertdata, $params);
-        self::set_time_trigger($deletedata, $insertdata, $params);
-        self::consolidate_rule_triggers($subplugin->rule->id, $courseid);
+        self::consolidate_rule_triggers($ruleid, $courseid, $written);
 
         $transaction->allow_commit();
+    }
+
+    /**
+     * The arguments of {@see self::set_timer_cache()} and {@see self::set_time_trigger()} that replace the rows of a
+     * condition for some users.
+     *
+     * @param int $conditionid Condition id
+     * @param int $courseid Course id
+     * @param int[] $userids Users whose rows go
+     * @param array $rows New rows by user id; a user without one is left with none
+     * @return array
+     */
+    private static function replace_rows($conditionid, $courseid, array $userids, array $rows): array {
+        global $DB;
+
+        [$usersql, $params] = $DB->get_in_or_equal(array_values($userids));
+
+        return [
+            ["(courseid = ? AND conditionid = ? AND userid {$usersql})"],
+            array_values(array_intersect_key($rows, array_flip($userids))),
+            array_merge([$courseid, $conditionid], $params),
+        ];
     }
 
     /**
@@ -947,23 +1025,38 @@ class notificationsagent {
      *
      * @param int $ruleid Rule identifier
      * @param int $courseid Course identifier
+     * @param int[]|null $userids The users whose rows changed; null for everybody
      * @return void
      */
-    public static function consolidate_rule_triggers($ruleid, $courseid) {
+    public static function consolidate_rule_triggers($ruleid, $courseid, ?array $userids = null) {
         global $DB;
 
-        $sql = 'SELECT nc.userid, nc.conditionid, nc.startdate
+        if ($userids !== null && count($userids) > self::CHUNK) {
+            foreach (array_chunk($userids, self::CHUNK) as $chunk) {
+                self::consolidate_rule_triggers($ruleid, $courseid, $chunk);
+            }
+            return;
+        }
+        if ($userids === []) {
+            return;
+        }
+        [$usersql, $userparams] = $userids === null
+            ? ['> :nobody', ['nobody' => self::GENERIC_USERID - 1]]
+            : $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'user');
+
+        $sql = "SELECT nc.userid, nc.conditionid, nc.startdate
                   FROM {notificationsagent_cache} nc
                   JOIN {notificationsagent_condition} ncond ON ncond.id = nc.conditionid
                  WHERE ncond.ruleid = :ruleid
                    AND nc.courseid = :courseid
                    AND nc.startdate IS NOT NULL
-              ORDER BY nc.userid, nc.startdate DESC, nc.conditionid DESC';
+                   AND nc.userid {$usersql}
+              ORDER BY nc.userid, nc.startdate DESC, nc.conditionid DESC";
 
         $cacherecords = $DB->get_recordset_sql($sql, [
             'ruleid' => $ruleid,
             'courseid' => $courseid,
-        ]);
+        ] + $userparams);
 
         $consolidated = [];
         foreach ($cacherecords as $record) {
@@ -1069,13 +1162,13 @@ class notificationsagent {
             }
 
             if (empty($dates->timestart)) {
-                if ($course = helper::get_cache_course($modtype->course)) {
+                if ($course = helper::get_course_dates($modtype->course)) {
                     $dates->timestart = $course->startdate;
                 }
             }
 
             if (empty($dates->timeend)) {
-                if ($course = helper::get_cache_course($modtype->course)) {
+                if ($course = helper::get_course_dates($modtype->course)) {
                     $dates->timeend = $course->enddate;
                 }
             }
@@ -1109,14 +1202,38 @@ class notificationsagent {
     }
 
     /**
-     * Get triggers to evaluate.
+     * Which of the users the rule is waiting out its interval for ({@see self::is_ruleoff()}).
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course id
+     * @param int[] $userids User ids, at most {@see self::CHUNK}
+     * @return int[]
+     */
+    private static function get_users_ruleoff($ruleid, $courseid, array $userids): array {
+        global $DB;
+
+        [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'user');
+
+        return $DB->get_fieldset_select(
+            'notificationsagent_triggers',
+            'DISTINCT userid',
+            "ruleid = :ruleid AND courseid = :courseid AND ruleoff IS NOT NULL AND userid {$usersql}",
+            ['ruleid' => $ruleid, 'courseid' => $courseid] + $params
+        );
+    }
+
+    /**
+     * Get triggers to evaluate: the ones due, the oldest first.
+     *
+     * There is no lower bound. A trigger of a hidden course or a paused rule stays due until it can run, and every
+     * trigger the cron reads is deleted or gets a later date ({@see task\notificationsagent_trigger_cron::execute()}),
+     * so the ones behind it are read next.
      *
      * @param int $timestarted
-     * @param int $tasklastrunttime
      *
-     * @return array
+     * @return array Triggers, each with the rule's interval and when it last fired for the user
      */
-    public static function get_triggersbytimeinterval($timestarted, $tasklastrunttime) {
+    public static function get_triggersbytimeinterval($timestarted) {
         global $DB;
 
         // Get max_rules_cron.
@@ -1124,20 +1241,21 @@ class notificationsagent {
         \local_notificationsagent\helper\helper::custom_mtrace("Task max_rules_cron-> " . $maxrulescron);
 
         $rulesidquery = '
-                    SELECT nt.id, nt.ruleid, nt.conditionid, nt.courseid, nt.userid, nt.startdate
+                    SELECT nt.id, nt.ruleid, nt.conditionid, nt.courseid, nt.userid, nt.startdate,
+                           nr.runtime, nl.timemodified AS lastfired
                       FROM {notificationsagent_triggers} nt
                       JOIN {notificationsagent_rule} nr ON nr.id = nt.ruleid AND nr.status = 0
                       JOIN {course} c ON c.id = nt.courseid AND c.visible = 1
-                     WHERE nt.startdate
-                    BETWEEN :tasklastrunttime AND :timestarted
+                 LEFT JOIN {notificationsagent_launched} nl
+                        ON nl.ruleid = nt.ruleid AND nl.courseid = nt.courseid AND nl.userid = nt.userid
+                     WHERE nt.startdate <= :timestarted
                        AND nt.courseid != :courseid
-                    ORDER BY nt.startdate ASC
+                    ORDER BY nt.startdate ASC, nt.id ASC
         ';
 
         return $DB->get_records_sql(
             $rulesidquery,
             [
-                'tasklastrunttime' => $tasklastrunttime,
                 'timestarted' => $timestarted,
                 'courseid' => SITEID,
             ],

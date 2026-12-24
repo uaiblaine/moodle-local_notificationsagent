@@ -79,45 +79,28 @@ class forumnoreply extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
-
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
         $cmid = json_decode($context->get_params())->{self::UI_ACTIVITY};
         $timenowandtime = json_decode($context->get_params())->{self::UI_TIME};
 
-        $meetcondition = false;
-        $conditionid = $this->get_id();
-
         $timeaccess = $context->get_timeaccess();
 
-        $time = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
-
-        if (empty($time)) {
-            try {
-                $threads = self::get_unanswered_threads(
-                    $cmid,
-                    $courseid,
-                    $timeaccess,
-                    $timenowandtime,
-                    $userid
-                );
-            } catch (\moodle_exception $e) {
-                debugging($e->getMessage(), DEBUG_DEVELOPER);
-                return false;
-            }
-            return !empty(
-                $threads
+        try {
+            $threads = self::get_unanswered_threads(
+                $cmid,
+                $courseid,
+                $timeaccess,
+                $timenowandtime,
+                $userid
             );
+        } catch (\moodle_exception $e) {
+            debugging($e->getMessage(), DEBUG_DEVELOPER);
+            return false;
         }
-
-        ($timeaccess >= $time) ? $meetcondition = true : $meetcondition = false;
-        return $meetcondition;
+        return !empty(
+            $threads
+        );
     }
 
     /**

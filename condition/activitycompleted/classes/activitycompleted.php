@@ -74,42 +74,21 @@ class activitycompleted extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
-
-        $meetcondition = false;
-        $cmiscompleted = false;
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
         $params = json_decode($context->get_params());
 
-        $cache = $DB->record_exists('notificationsagent_cache', [
-            'pluginname' => $pluginname, 'conditionid' => $conditionid,
-            'courseid' => $courseid, 'userid' => $userid,
-        ]);
-
-        if (!$cache) {
-            try {
-                [$course, $cm] = get_course_and_cm_from_cmid($params->{self::UI_ACTIVITY}, '', $courseid);
-            } catch (\Exception $e) {
-                debugging($e->getMessage(), DEBUG_DEVELOPER);
-                return false;
-            }
-
-            $cinfo = new \completion_info($course);
-            $cminfo = $cinfo->get_data($cm, false, $userid);
-
-            if ($cminfo->completionstate > 0) {
-                $cmiscompleted = true;
-            }
+        try {
+            [$course, $cm] = get_course_and_cm_from_cmid($params->{self::UI_ACTIVITY}, '', $courseid);
+        } catch (\Exception $e) {
+            debugging($e->getMessage(), DEBUG_DEVELOPER);
+            return false;
         }
 
-        if ($cache || $cmiscompleted) {
-            $meetcondition = true;
-        }
+        $cinfo = new \completion_info($course);
+        $cminfo = $cinfo->get_data($cm, false, $userid);
 
-        return $meetcondition;
+        return $cminfo->completionstate > 0;
     }
 
     /**

@@ -344,5 +344,33 @@ function xmldb_local_notificationsagent_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2025032001, 'local', 'notificationsagent');
     }
 
+    if ($oldversion < 2026122400) {
+        require_once(__DIR__ . '/upgradelib.php');
+
+        // The rows of one user, of the due triggers and of a condition are found by index.
+        $indexes = [
+            ['notificationsagent_triggers', 'idx_ruleidcourseiduserid', ['ruleid', 'courseid', 'userid']],
+            ['notificationsagent_triggers', 'idx_startdate', ['startdate']],
+            ['notificationsagent_cache', 'idx_conditionidcourseiduserid', ['conditionid', 'courseid', 'userid']],
+        ];
+        foreach ($indexes as [$tablename, $indexname, $fields]) {
+            $table = new xmldb_table($tablename);
+            $index = new xmldb_index($indexname, XMLDB_INDEX_NOTUNIQUE, $fields);
+            if (!$dbman->index_exists($table, $index)) {
+                $dbman->add_index($table, $index);
+            }
+        }
+
+        // No old rule starts to send by itself: what it had counted is kept, what was passed by stays passed by, and the
+        // daily catch-up announces no date from before now.
+        local_notificationsagent_upgrade_named_recipients();
+        local_notificationsagent_upgrade_settle_triggers((int) get_config('local_notificationsagent', 'cronlastrun'));
+        unset_config('cronlastrun', 'local_notificationsagent');
+        set_config('catchupsince', time(), 'local_notificationsagent');
+
+        // Notificationsagent savepoint reached.
+        upgrade_plugin_savepoint(true, 2026122400, 'local', 'notificationsagent');
+    }
+
     return true;
 }

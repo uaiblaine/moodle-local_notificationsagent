@@ -61,10 +61,7 @@ class notificationsagent_trigger_cron extends scheduled_task {
 
         $timestarted = $this->get_timestarted();
         \local_notificationsagent\helper\helper::custom_mtrace("Task started-> " . $timestarted);
-        // Get cron task lastrun.
-        $tasklastrunttime = $cronlastrun = get_config('local_notificationsagent', 'cronlastrun');
-        // Rules in the interval  $timestarted and $tasklastrunttime.
-        $triggers = notificationsagent::get_triggersbytimeinterval($timestarted, $tasklastrunttime);
+        $triggers = notificationsagent::get_triggersbytimeinterval($timestarted);
 
         // Rules contained earlier in this run: the batch was read before, so their later rows are still in it.
         $contained = [];
@@ -75,15 +72,26 @@ class notificationsagent_trigger_cron extends scheduled_task {
         // Evalutate rules.
         foreach ($triggers as $trigger) {
             $key = $trigger->ruleid . '/' . $trigger->courseid . '/' . $trigger->userid;
-            if (isset($contained[$trigger->ruleid]) || isset($contained[$trigger->ruleid . '/' . $trigger->courseid])) {
-                $cronlastrun = $trigger->startdate;
+            if (isset($contained[$trigger->ruleid])) {
+                // Paused: its triggers wait with it.
                 continue;
             }
-            if (isset($evaluated[$key])) {
-                $cronlastrun = $trigger->startdate;
+            if (isset($contained[$trigger->ruleid . '/' . $trigger->courseid]) || isset($evaluated[$key])) {
+                $this->leave_queue($trigger);
                 continue;
             }
             $evaluated[$key] = true;
+            // A save of the rule drops the row that marks the interval since it last fired; the count remembers it.
+            // The interval is met within this task's own hour.
+            $resumes = (int) $trigger->lastfired + (int) $trigger->runtime;
+            if ($trigger->lastfired && $resumes - HOURSECS >= $timestarted) {
+                $DB->update_record('notificationsagent_triggers', (object) [
+                    'id' => $trigger->id,
+                    'startdate' => $resumes,
+                    'ruleoff' => $trigger->lastfired,
+                ]);
+                continue;
+            }
             try {
                 notificationsagent_engine::notificationsagent_engine_evaluate_rule(
                     [$trigger->ruleid],
@@ -99,15 +107,29 @@ class notificationsagent_trigger_cron extends scheduled_task {
                     throw $e;
                 }
                 $contained[$this->contain_failure($trigger, $e)] = true;
+                continue;
             }
-            $cronlastrun = $trigger->startdate;
+            $this->leave_queue($trigger);
         }
-        // Set cron task lastrun.
-        set_config('cronlastrun', $cronlastrun, 'local_notificationsagent');
         \local_notificationsagent\helper\helper::custom_mtrace(
             "Task finished-> " . \local_notificationsagent\notificationsagent::now()
         );
-        \local_notificationsagent\helper\helper::custom_mtrace("RUNTIME: " . $tasklastrunttime);
+    }
+
+    /**
+     * Take a trigger that was read out of the queue.
+     *
+     * The evaluation has written the rule's next trigger for the user, if there is one, as another row. A trigger
+     * that stayed due without a reason (the rule used up, false with no next date, or skipped for a disabled
+     * subplugin) would be read again every hour, ahead of the ones behind it.
+     *
+     * @param \stdClass $trigger Trigger row
+     * @return void
+     */
+    private function leave_queue(\stdClass $trigger): void {
+        global $DB;
+
+        $DB->delete_records('notificationsagent_triggers', ['id' => $trigger->id]);
     }
 
     /**
@@ -122,15 +144,13 @@ class notificationsagent_trigger_cron extends scheduled_task {
      *
      * The batch {@see self::execute()} runs was read before the first failure, so it still holds the rule's later
      * rows; the key returned names what they are skipped by for the rest of the run, so the rule fails and its owner
-     * is told once.
+     * is told once. Those of a rule that keeps running leave the queue too, or they would hold it.
      *
      * @param \stdClass $trigger Trigger row that failed
      * @param \Throwable $e What the engine threw
      * @return string The rule id for a paused rule, else rule id and course id
      */
     private function contain_failure(\stdClass $trigger, \Throwable $e): string {
-        global $DB;
-
         if (broken_rule::is_single_course_rule((int) $trigger->ruleid, (int) $trigger->courseid)) {
             mtrace('Rule ' . $trigger->ruleid . ' failed in course ' . $trigger->courseid . ': ' . $e->getMessage()
                 . '; the rule was paused.');
@@ -139,7 +159,7 @@ class notificationsagent_trigger_cron extends scheduled_task {
         } else {
             mtrace('Rule ' . $trigger->ruleid . ' failed in course ' . $trigger->courseid . ': ' . $e->getMessage()
                 . '; its trigger was dropped and the rule keeps running in its other courses.');
-            $DB->delete_records('notificationsagent_triggers', ['id' => $trigger->id]);
+            $this->leave_queue($trigger);
             $key = $trigger->ruleid . '/' . $trigger->courseid;
         }
         try {

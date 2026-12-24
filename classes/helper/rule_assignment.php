@@ -36,6 +36,7 @@ namespace local_notificationsagent\helper;
 
 use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
+use local_notificationsagent\task\schedule_rules_task;
 
 /**
  * Manages the categories and courses a rule or template is assigned to.
@@ -84,6 +85,7 @@ class rule_assignment {
         try {
             self::require_targets_allowed($ruleid, $categories, $courses);
             $instance = rule::create_instance($ruleid);
+            $before = $instance->get_assignedcontext();
             $default = (int) $instance->get_default_context() ?: (int) SITEID;
             $categories = array_values(array_unique(array_map('intval', $categories)));
             $courses = array_values(array_diff(array_unique(array_map('intval', $courses)), [$default]));
@@ -121,6 +123,11 @@ class rule_assignment {
         }
 
         notificationsagent::invalidate_conditions_cache();
+        schedule_rules_task::queue(
+            $ruleid,
+            array_diff($courses, $before['course']),
+            array_diff($categories, $before['category'])
+        );
     }
 
     /**

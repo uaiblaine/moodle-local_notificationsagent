@@ -35,7 +35,6 @@
 use local_notificationsagent\notificationsagent;
 use notificationscondition_coursestart\coursestart;
 use local_notificationsagent\evaluationcontext;
-use local_notificationsagent\helper\helper;
 use local_notificationsagent\rule;
 
 /**
@@ -64,9 +63,6 @@ class notificationscondition_coursestart_observer {
         if (!isset($other["updatedfields"]["startdate"])) {
             return;
         }
-
-        // Save cache.
-        helper::set_cache_course($courseid);
 
         $conditions = notificationsagent::get_conditions_by_course($pluginname, $courseid);
         foreach ($conditions as $condition) {

@@ -77,29 +77,19 @@ class sessionend extends notificationconditionplugin {
         global $DB;
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
         $timeaccess = $context->get_timeaccess();
         $params = json_decode($context->get_params());
         $meetcondition = false;
 
-        $timend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
+        $lastaccess = $DB->get_field(
+            'user_lastaccess',
+            'timeaccess',
+            ['courseid' => $courseid, 'userid' => $userid],
         );
-
-        if (empty($timend)) {
-            $lastaccess = $DB->get_field(
-                'user_lastaccess',
-                'timeaccess',
-                ['courseid' => $courseid, 'userid' => $userid],
-            );
-            if (empty($lastaccess)) {
-                return $meetcondition;
-            }
-            $timend = $lastaccess + $params->{self::UI_TIME};
+        if (empty($lastaccess)) {
+            return $meetcondition;
         }
+        $timend = $lastaccess + $params->{self::UI_TIME};
 
         ($timeaccess >= $timend) ? $meetcondition = true : $meetcondition = false;
 

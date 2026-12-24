@@ -409,6 +409,27 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A rule the restore resumes is scheduled in the course it came to, and one left paused is not.
+     *
+     * @return void
+     */
+    public function test_a_rule_a_restore_resumes_is_scheduled(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        foreach ([[1, 0], [0, 1]] as [$pause, $triggers]) {
+            set_config('pauseafterrestore', $pause, 'local_notificationsagent');
+            $newcourseid = $this->restore_as(get_admin(), $course);
+            // The dates are those of the course when the task runs.
+            $DB->set_field('course', 'startdate', time() + DAYSECS, ['id' => $newcourseid]);
+            $this->runAdhocTasks(\local_notificationsagent\task\schedule_rules_task::class);
+            $this->assertSame($triggers, $DB->count_records('notificationsagent_triggers', ['courseid' => $newcourseid]));
+        }
+    }
+
+    /**
      * A course restore assigns a restored rule to the target course only, whatever contexts the file names.
      *
      * @return void

@@ -80,28 +80,17 @@ class calendareventto extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
         $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
         $params = json_decode($context->get_params());
         $meetcondition = false;
-        $conditionid = $this->get_id();
 
         $timeaccess = $context->get_timeaccess();
 
-        $timestart = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
         $event = self::get_course_event($params->{self::UI_ACTIVITY}, $courseid);
         if (!$event) {
             return false;
         }
-        if (empty($timestart)) {
-            $timestart = $event->timestart - $params->{self::UI_TIME};
-        }
+        $timestart = $event->timestart - $params->{self::UI_TIME};
         $meetcondition = ($timeaccess >= $timestart) && ($timeaccess <= $event->timestart);
 
         return $meetcondition;
@@ -301,6 +290,41 @@ class calendareventto extends notificationconditionplugin {
         }
 
         return $event;
+    }
+
+    /**
+     * This condition names a calendar event, not an activity.
+     *
+     * @param array $data Data parameters.
+     * @param int $courseid The course identifier.
+     *
+     * @return null
+     */
+    public function get_activity_cmid($data, $courseid) {
+        return null;
+    }
+
+    /**
+     * The moment the condition becomes true.
+     *
+     * @param evaluationcontext $context Context with the course and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $event = self::get_course_event($params->{self::UI_ACTIVITY}, $context->get_courseid());
+
+        return $event ? $event->timestart - $params->{self::UI_TIME} : null;
+    }
+
+    /**
+     * The condition ends with the date it counts down to.
+     *
+     * @return bool
+     */
+    public function has_deadline(): bool {
+        return true;
     }
 
     /**

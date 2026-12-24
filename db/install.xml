@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/notificationsagent/db" VERSION="20240603" COMMENT="XMLDB file for Moodle local/notificationsagent"
+<XMLDB PATH="local/notificationsagent/db" VERSION="20261224" COMMENT="XMLDB file for Moodle local/notificationsagent"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -75,6 +75,8 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="idx_ruleidstartdate" UNIQUE="false" FIELDS="ruleid, startdate"/>
+        <INDEX NAME="idx_ruleidcourseiduserid" UNIQUE="false" FIELDS="ruleid, courseid, userid"/>
+        <INDEX NAME="idx_startdate" UNIQUE="false" FIELDS="startdate"/>
       </INDEXES>
     </TABLE>
     <TABLE NAME="notificationsagent_cache" COMMENT="Data for timecache">
@@ -92,6 +94,9 @@
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
         <KEY NAME="fk_conditionid" TYPE="foreign" FIELDS="conditionid" REFTABLE="notificationsagent_condition" REFFIELDS="id"/>
       </KEYS>
+      <INDEXES>
+        <INDEX NAME="idx_conditionidcourseiduserid" UNIQUE="false" FIELDS="conditionid, courseid, userid"/>
+      </INDEXES>
     </TABLE>
     <TABLE NAME="notificationsagent_report" COMMENT="Rules reporting">
       <FIELDS>

@@ -97,7 +97,6 @@ final class rule_eraser {
         $erased = array_values(array_diff($ruleids, array_map('intval', $stillassigned)));
         self::erase_rules($erased);
 
-        \cache::make('local_notificationsagent', 'launched')->delete_many($ruleids);
         notificationsagent::invalidate_conditions_cache();
 
         return $erased;
@@ -164,7 +163,6 @@ final class rule_eraser {
         $DB->delete_records_select('notificationsagent_context', "ruleid {$rulesql}", $ruleparams);
         $DB->delete_records_select('notificationsagent_rule', "id {$rulesql}", $ruleparams);
 
-        \cache::make('local_notificationsagent', 'launched')->delete_many($ruleids);
         notificationsagent::invalidate_conditions_cache();
     }
 
@@ -180,7 +178,6 @@ final class rule_eraser {
     public static function delete_user_rows(int $userid): void {
         global $DB;
 
-        $ruleids = $DB->get_fieldset_select('notificationsagent_launched', 'DISTINCT ruleid', 'userid = ?', [$userid]);
         foreach (self::COURSE_ROWS as $table) {
             $DB->delete_records($table, ['userid' => $userid]);
         }
@@ -191,10 +188,6 @@ final class rule_eraser {
             if ($dbman->table_exists($table)) {
                 $DB->delete_records($table, ['userid' => $userid]);
             }
-        }
-
-        if ($ruleids) {
-            \cache::make('local_notificationsagent', 'launched')->delete_many(array_map('intval', $ruleids));
         }
     }
 

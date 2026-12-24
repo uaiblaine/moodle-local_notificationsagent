@@ -172,6 +172,45 @@ abstract class notificationconditionplugin extends notificationplugin {
     abstract public function estimate_next_time(evaluationcontext $context);
 
     /**
+     * The one moment the condition becomes true, for a condition about a date; null for any other.
+     *
+     * {@see self::estimate_next_time()} answers "now" once it passed; this says when that was.
+     *
+     * @param evaluationcontext $context Context with the course and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        return null;
+    }
+
+    /**
+     * Whether a condition about a date stops being true at a later date of its own.
+     *
+     * @return bool
+     */
+    public function has_deadline(): bool {
+        return false;
+    }
+
+    /**
+     * Whether something that happened at a moment came after the rule last fired for the evaluated user.
+     *
+     * For a condition whose fact is an event and leaves nothing to read again: what the rule has told once is not
+     * news when it repeats.
+     *
+     * @param int $happened When it happened
+     * @param evaluationcontext $context The evaluation context
+     *
+     * @return bool
+     */
+    protected static function is_untold($happened, evaluationcontext $context): bool {
+        $launched = $context->get_rule()?->get_launched($context);
+
+        return !$launched || $happened > $launched->timemodified;
+    }
+
+    /**
      * Save data and set notifications for students.
      *
      * @param string $action

@@ -80,37 +80,11 @@ class usergroupadd extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB, $USER;
-
-        $condition = false;
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
+        global $DB;
 
         $params = json_decode($context->get_params());
 
-        $cache = $DB->record_exists(
-            'notificationsagent_cache',
-            ['pluginname' => $pluginname, 'conditionid' => $conditionid,
-                        'courseid' => $courseid,
-                        'userid' => $userid]
-        );
-
-        if (!$cache) {
-            if (isset($userid)) {
-                $isingroup = $DB->record_exists(
-                    'groups_members',
-                    ['groupid' => $params->cmid, 'userid' => $userid]
-                );
-            }
-        }
-
-        if ($cache || $isingroup) {
-            $condition = true;
-        }
-
-        return $condition;
+        return $DB->record_exists('groups_members', ['groupid' => $params->cmid, 'userid' => $context->get_userid()]);
     }
 
     /**
@@ -248,6 +222,18 @@ class usergroupadd extends notificationconditionplugin {
             : self::get_elements()[0];
         $groupstring = str_replace($this->get_elements(), $group, $this->get_title());
         $content[] = $groupstring;
+    }
+
+    /**
+     * This condition names a group, not an activity.
+     *
+     * @param array $data Data parameters.
+     * @param int $courseid The course identifier.
+     *
+     * @return null
+     */
+    public function get_activity_cmid($data, $courseid) {
+        return null;
     }
 
     /**

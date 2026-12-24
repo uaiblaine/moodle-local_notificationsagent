@@ -404,6 +404,7 @@ class restore_local_notificationsagent_plugin extends restore_local_plugin {
             }
             if (in_array($ruleid, $this->toresume, true)) {
                 $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => $ruleid]);
+                \local_notificationsagent\task\schedule_rules_task::queue((int) $ruleid, [$courseid]);
             }
         }
     }

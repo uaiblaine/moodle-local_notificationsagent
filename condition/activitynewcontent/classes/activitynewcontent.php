@@ -96,7 +96,7 @@ class activitynewcontent extends notificationconditionplugin {
         );
 
         if (!empty($timelastsend)) {
-            $meetcondition = true;
+            $meetcondition = $context->is_complementary() || self::is_untold($timelastsend, $context);
         }
 
         return $meetcondition;

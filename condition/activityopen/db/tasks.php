@@ -40,7 +40,7 @@ $tasks = [
                 'blocking' => 0,
                 'minute' => '30',
                 'hour' => '0',
-                'day' => '30',
+                'day' => '*',
                 'dayofweek' => '*',
                 'month' => '*',
         ],

@@ -80,7 +80,7 @@ class coursestart extends notificationconditionplugin {
         $meetcondition = false;
         $timeaccess = $context->get_timeaccess();
 
-        if ($course = helper::get_cache_course($courseid)) {
+        if ($course = helper::get_course_dates($courseid)) {
             $timestart = $course->startdate + $params->{self::UI_TIME};
             $meetcondition = ($timeaccess >= $timestart);
         }
@@ -100,7 +100,7 @@ class coursestart extends notificationconditionplugin {
         $params = json_decode($context->get_params());
         $courseid = $context->get_courseid();
 
-        if ($course = helper::get_cache_course($courseid)) {
+        if ($course = helper::get_course_dates($courseid)) {
             $coursestart = $course->startdate;
             $timeaccess = $context->get_timeaccess();
             // Condition.
@@ -183,6 +183,19 @@ class coursestart extends notificationconditionplugin {
         $humanvalue = str_replace($this->get_elements(), $paramstoteplace, $this->get_title());
 
         $content[] = $humanvalue;
+    }
+
+    /**
+     * The moment the condition becomes true.
+     *
+     * @param evaluationcontext $context Context with the course and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+
+        return helper::get_course_dates($context->get_courseid())->startdate + $params->{self::UI_TIME};
     }
 
     /**

@@ -38,12 +38,27 @@ or until a privacy request erases them.
 | `notificationsagent_action` | The actions of each rule, with their parameters (message subject and body, group, forum, recipient). |
 | `notificationsagent_context` | The courses and categories each rule is assigned to. |
 | `notificationsagent_triggers` | When a time-based condition next becomes true, per rule, course and user. |
-| `notificationsagent_cache` | The evaluated state of each condition per rule, course and user. |
+| `notificationsagent_cache` | When each condition is met, per rule, course and user; the triggers are worked out from it. |
 | `notificationsagent_launched` | How many times each rule fired for each user in each course, and when. |
 | `notificationsagent_report` | One row per action run: rule, user, course, action and the details sent (message text). |
 | `notificationsagent_crseview` | (condition `sessionstart`) The first time each user opened each course. |
 | `notificationsagent_cmview` | (condition `activitystudentend`) The first time each user opened each activity. |
 | `notificationsagent_bootstrap` | (action `bootstrapnotifications`) Pop-up notifications waiting to be shown to a user in a course, with their text. |
+
+### When a rule goes out
+
+- A rule whose conditions are all about dates or about the course goes out for the whole course at once. An availability
+  restriction beside such conditions chooses which students it reaches. Any other rule is evaluated student by student.
+- Rules reach the active students of the course: a role of the student archetype in the course, an active enrolment and an
+  account that is not suspended. A rule a student wrote for themselves reaches that student.
+- A student who enrols after a course-wide rule went out is sent what is addressed to each student. Its forum posts and its
+  messages to staff are not repeated.
+- A rule waits while its course is hidden or it is paused, and goes out when that ends. What falls due while one of its
+  subplugins is disabled is skipped.
+- Dates are looked at every night. A rule that reaches a course by assignment, resume, restore or because the course is shown
+  is scheduled in the background for dates still to come or at most a week old; saving the rule in the course has no such
+  limit.
+- A course reset that changes the course dates starts the count of every rule of the course again.
 
 ### Capabilities
 
@@ -85,7 +100,7 @@ Under _Site administration > Plugins > Local plugins > Notifications agent_:
 - `local_notificationsagent/disable_user_use`: hide the plugin from users who do not hold
   `local/notificationsagent:managecourserule`.
 - `local_notificationsagent/pauseafterrestore`: pause the rules of a restored course.
-- `local_notificationsagent/max_rules_cron`: how many rules the scheduled task evaluates per run.
+- `local_notificationsagent/max_rules_cron`: how many triggers the scheduled task evaluates per run, the oldest first.
 - `local_notificationsagent/startdate`: where each activity type keeps its start and end dates
   (`pluginname|tablename|startdate|startend`, one per line).
 - `local_notificationsagent/tracelog`: write a trace of rule evaluation to the cron log; leave
