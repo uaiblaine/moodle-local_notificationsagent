@@ -454,6 +454,42 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * Who joins and is held back by an old submission, in a rule nothing gives a date to, is asked about every day: the hourly
+     * task that looks at submissions leaves that question alone, and nothing else asks.
+     *
+     * @return void
+     */
+    public function test_a_newcomer_of_a_rule_with_no_date_is_asked_about_every_day(): void {
+        $this->item = $this->getDataGenerator()->create_module('assign', ['course' => $this->course->id]);
+        $cmid = (int) $this->item->cmid;
+        $ruleid = $this->make_rule([
+            ['numberoftimes', '{"time":' . DAYSECS . ',"times":1}'],
+            ['activitylastsend', json_encode(['cmid' => $cmid, 'time' => DAYSECS]), 1, $cmid],
+        ], [['messageagent', self::MESSAGE]]);
+        $this->clock->set_to(self::START + DAYSECS);
+        $submitted = ['Caio' => self::START - 5 * DAYSECS, 'Davi' => self::START - 6 * DAYSECS];
+        foreach ($submitted as $name => $time) {
+            $student = $this->getDataGenerator()->create_user(['firstname' => $name]);
+            $this->submit_file($time, $student);
+            $this->getDataGenerator()->enrol_user($student->id, $this->course->id, 'student');
+        }
+        $day = function (int $day): void {
+            foreach ([0, 9, 18] as $hour) {
+                $this->night(self::START + $day * DAYSECS + $hour * HOURSECS);
+                $this->hours(self::START + $day * DAYSECS + $hour * HOURSECS, 1);
+            }
+        };
+        array_map($day, [1, 2]);
+        $this->assertSame([], $this->texts());
+        $this->assertCount(2, $this->dates($ruleid));
+
+        $contextid = \context_module::instance($cmid)->id;
+        get_file_storage()->delete_area_files($contextid, 'assignsubmission_file', 'submission_files', $submitted['Caio']);
+        array_map($day, [3, 4, 5]);
+        $this->assertSame(['Hello Caio'], $this->texts(), 'control: Davi is held back still');
+    }
+
+    /**
      * Rules about a date still to come, saved through the rule form: the condition, its parameters and when it is due.
      *
      * @return array
