@@ -142,6 +142,10 @@ final class gate {
      * Its days are what its other elements let through: days of the calendar, a number of times since it last went out, and
      * whatever date an exception is about. A restriction, or an exception about a student, leaves nothing to tell since when.
      *
+     * Days of the calendar are asked one by one. The others read the database, so whoever holds the rule back is asked until
+     * when, and the days before are passed over: a task asks this of each student every hour. One that holds it for good has
+     * no day to wait for.
+     *
      * @param rule $rule The rule
      * @param evaluationcontext $context The context
      * @param int $from The moment
@@ -156,14 +160,24 @@ final class gate {
         );
         $now = notificationsagent::now();
         // Whatever days it asks for, they come round in a year.
-        for ($time = max($from, $now - YEARSECS); $time < $now - WEEKSECS; $time = strtotime('tomorrow', $time)) {
+        for ($time = max($from, $now - YEARSECS); $time < $now - WEEKSECS; $time = $next) {
+            $next = strtotime('tomorrow', $time);
             $asked->set_timeaccess($time);
             foreach ($days as $element) {
                 $asked->set_params($element->get_parameters());
                 $asked->set_complementary((bool) $element->get_iscomplementary());
-                if ($element->evaluate($asked) === (bool) $element->get_iscomplementary()) {
-                    continue 2;
+                if ($element->evaluate($asked) !== (bool) $element->get_iscomplementary()) {
+                    continue;
                 }
+                if (!$element->is_generic() || $element->tells() === notificationconditionplugin::TELLS_DATE) {
+                    $until = (int) $element->estimate_next_time($asked);
+                    if (!$until) {
+                        return false;
+                    }
+                    // An element answers "now" for what is over by now, so nothing is passed over then.
+                    $next = $until === $now ? $next : max($next, strtotime('tomorrow', $until - 1));
+                }
+                continue 2;
             }
             return false;
         }
