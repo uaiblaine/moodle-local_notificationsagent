@@ -105,6 +105,26 @@ function local_notificationsagent_upgrade_count_students(): void {
       LEFT JOIN {$join}
           WHERE l.id IS NULL"
     );
+
+    // The report has the time a run of the task began, the course's count the moment it went out in that run. Whom it reached
+    // then has the same moment, or it would seem to have gone out again without them ({@see rule::owes()}).
+    $runs = $DB->get_recordset_sql(
+        'SELECT l.id, l.ruleid, l.courseid, l.timemodified, MAX(r.timestamp) AS began
+           FROM {notificationsagent_launched} l
+           JOIN {notificationsagent_report} r ON r.ruleid = l.ruleid AND r.courseid = l.courseid AND r.timestamp <= l.timemodified
+          WHERE l.userid = -1
+       GROUP BY l.id, l.ruleid, l.courseid, l.timemodified'
+    );
+    foreach ($runs as $run) {
+        $DB->set_field_select(
+            'notificationsagent_launched',
+            'timemodified',
+            $run->timemodified,
+            'ruleid = :ruleid AND courseid = :courseid AND userid > 0 AND timemodified = :began',
+            ['ruleid' => $run->ruleid, 'courseid' => $run->courseid, 'began' => $run->began]
+        );
+    }
+    $runs->close();
 }
 
 /**

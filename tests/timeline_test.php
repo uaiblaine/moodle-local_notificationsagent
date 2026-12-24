@@ -55,6 +55,8 @@ final class timeline_test extends \advanced_testcase {
     private \phpunit_message_sink $sink;
     /** @var timeline What should happen */
     private timeline $timeline;
+    /** @var int A second role of a student */
+    private int $secondrole;
     /** @var array Ids by what they are of and its number in the timeline */
     private array $ids = [];
     /** @var int Messages of every timeline of the test */
@@ -77,6 +79,7 @@ final class timeline_test extends \advanced_testcase {
         $this->setTimezone('UTC', 'UTC');
         $this->setAdminUser();
         set_config('enablecompletion', 1);
+        $this->secondrole = $this->getDataGenerator()->create_role(['shortname' => 'studentcopy', 'archetype' => 'student']);
         notificationsagent::reset_student_role_ids_cache();
         $this->clock = $this->mock_clock_with_frozen(self::EPOCH);
         $this->sink = $this->redirectMessages();
@@ -261,6 +264,25 @@ final class timeline_test extends \advanced_testcase {
                     'conditions' => [['start', 13]], 'law' => true, 'times' => 3, 'every' => 1, 'made' => -5616,
                 ], [[74, 'enrol', 0, 1]], true),
                 [[-673, -649, -625], [74]],
+            ],
+            'who joined late is told nothing again by a second role or by enrolling again' => [
+                self::spec([[-23, null]], [[-48, null]], ['conditions' => [['start', 1]], 'times' => 3], [
+                    [1, 'create', 0], [100, 'enrol', 0, 1], [200, 'again', 0, 1], [300, 'leave', 0, 1], [310, 'enrol', 0, 1],
+                    [400, 'noise', 0, 0, 1],
+                ]),
+                [[1, 25, 49], [100]],
+            ],
+            'who joins before the last time has that one too, and nothing after it' => [
+                self::spec([[-23, null]], [[-48, null]], ['conditions' => [['start', 1]], 'times' => 3], [
+                    [1, 'create', 0], [30, 'enrol', 0, 1], [40, 'again', 0, 1], [200, 'again', 0, 1],
+                ]),
+                [[1, 25, 49], [30, 54]],
+            ],
+            'who left is told once, back in the course, what went out meanwhile' => [
+                self::spec([[-23, null]], [[-48, null], [-48, null]], ['conditions' => [['start', 1]], 'times' => 4], [
+                    [1, 'create', 0], [10, 'leave', 0, 1], [100, 'enrol', 0, 1], [200, 'again', 0, 1],
+                ]),
+                [[1, 25, 49, 73], [1, 100]],
             ],
         ];
     }
@@ -633,6 +655,11 @@ final class timeline_test extends \advanced_testcase {
                     ]);
                 });
                 break;
+            case 'again':
+                $context = \context_course::instance($courseid);
+                role_unassign($this->secondrole, $userid, $context->id);
+                $this->do(fn() => role_assign($this->secondrole, $userid, $context->id));
+                break;
             case 'enrol':
                 $this->do(fn() => $this->enrol($first, $op[3], $op[0]));
                 break;
@@ -894,6 +921,12 @@ final class timeline_test extends \advanced_testcase {
         foreach ($tutor as $key => [$r, $c]) {
             if (!array_filter($about, fn(array $one): bool => [$one[0], $one[1]] === [$r, $c])) {
                 $this->timeline->broken["R1 tutor told about nobody of rule {$key} at {$hour}"] = $hour;
+            }
+        }
+        foreach ($about as [$r, $c, $s]) {
+            $now = array_column(array_filter($about, fn(array $one): bool => [$one[0], $one[1]] === [$r, $c]), 2);
+            if ($this->timeline->tells_again($r, $c, $s, $now)) {
+                $this->timeline->broken["R6 told again of rule {$r} in course {$c} to {$s} at {$hour}"] = $hour;
             }
         }
         foreach ($about as [$r, $c, $s]) {

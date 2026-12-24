@@ -1664,6 +1664,44 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * A student who joined late, and whom the last firing before the upgrade reached with everybody, is told nothing again by a
+     * second role. The version before stamped the report with the time its run began and the count with that of the firing.
+     *
+     * @return void
+     */
+    public function test_an_upgrade_owes_nothing_to_whom_the_last_firing_reached(): void {
+        global $DB;
+
+        $course = $this->course(self::NOW - 20 * DAYSECS, ['enddate' => self::NOW + 60 * DAYSECS]);
+        [$ana, $bia, $caio] = [$this->classmate($course), $this->classmate($course), $this->classmate($course)];
+        $ruleid = $this->rule($course->id, [['coursestart', '{"time":' . DAYSECS . '}']], [], [], 3);
+        $began = self::NOW - 4 * DAYSECS;
+        $this->launched($ruleid, $course->id, notificationsagent::GENERIC_USERID, 3, $began + 90);
+        // Ana had it three times. Bia came after the first, and Caio left before the last.
+        foreach ([[$ana, [0, 1, 2]], [$bia, [0, 1]], [$caio, [1, 2]]] as [$student, $days]) {
+            foreach ($days as $day) {
+                $DB->insert_record('notificationsagent_report', (object) [
+                    'ruleid' => $ruleid, 'courseid' => $course->id, 'userid' => $student->id, 'actionid' => 1,
+                    'actiondetail' => '{}', 'timestamp' => $began - $day * DAYSECS,
+                ]);
+            }
+        }
+        $this->upgrade();
+
+        $this->clock->set_to(self::NOW);
+        $roleid = (int) $this->getDataGenerator()->create_role(['shortname' => 'studentcopy', 'archetype' => 'student']);
+        notificationsagent::reset_student_role_ids_cache();
+        foreach ([$ana, $bia, $caio] as $student) {
+            role_assign($roleid, $student->id, \context_course::instance($course->id)->id);
+        }
+        $this->cron(self::NOW);
+        $sent = fn(\stdClass $student): int => $DB->count_records('notificationsagent_report', [
+            'ruleid' => $ruleid, 'userid' => $student->id,
+        ]);
+        $this->assertSame([3, 2, 3], [$sent($ana), $sent($bia), $sent($caio)]);
+    }
+
+    /**
      * A rule saved in its course before the upgrade for days to come goes out then, though the course began years ago and has no
      * end date to say it is under way.
      *

@@ -765,9 +765,9 @@ class notificationsagent {
      *
      * The engine asks the conditions, and whether each is still news for them. A rule about something each student does is
      * woken by what they do. One for the whole course reaches a newcomer with everybody when it next goes out: it is asked now
-     * only when it went out more often than it wrote to them, which a second student role or a second enrolment method does not
-     * change, and when one of its actions is for the student (a forum post, or a message to a teacher, is not). A paused rule
-     * and a hidden course are asked when that ends.
+     * only when it went out without them and they were told nothing since, which a second student role or a second enrolment
+     * method does not change, and when one of its actions is for the student (a forum post, or a message to a teacher, is
+     * not). A paused rule and a hidden course are asked when that ends.
      *
      * @param int $courseid Course id
      * @param int $userid The student
