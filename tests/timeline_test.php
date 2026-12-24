@@ -196,6 +196,12 @@ final class timeline_test extends \advanced_testcase {
                 ], [], true),
                 [[-48, 24], [-48, 24]],
             ],
+            'a repetition waits for its days however long they take' => [
+                self::spec([[-496, null]], [[-544, -132]], [
+                    'conditions' => [['weekdays', [2, 3]]], 'exceptions' => [['dates', 4, 10]], 'times' => 3,
+                ], [[7, 'create', 0]]),
+                [[24, 48, 360]],
+            ],
             'who joins late is told of a rule for some days of the week' => [
                 self::spec([[-645, null]], [[-693, -76]], ['conditions' => [['weekdays', [1, 4]]]], [
                     [4, 'create', 0], [200, 'enrol', 0, 1],

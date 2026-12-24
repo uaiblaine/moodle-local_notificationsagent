@@ -58,7 +58,7 @@ somebody, nothing is sent. **Saving the rule in the course** is always the way t
    complete, submit or post something) or because the rule was saved in that course after its end. A grade, a group or new
    content is somebody else's doing and sends nothing. Correct a wrong end date, then save the rule.
 3. **Old.** What fell due more than a week ago is not announced, except by a save of the rule in that course. Of a rule with
-   several dates the latest counts, and days it had to wait for or was held on, chosen with "on dates", count as well.
+   several dates the latest counts, and one that had to wait for its days ("on dates", days of the week) is due when they come.
    Somebody who joins late has a week from then.
 4. **Often.** Nobody is sent a rule more often than its number of times, nor again before its interval is over, whatever is
    edited, assigned or resumed meanwhile.
