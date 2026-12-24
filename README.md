@@ -90,7 +90,8 @@ What that means in some cases:
 - A rule waits while its course is hidden or it is paused, and goes out when that ends if a week has not passed. What falls due
   while one of its subplugins is disabled is skipped.
 - A student who joins after a course-wide rule went out is sent what is addressed to each student. Its forum posts and its
-  messages to staff are not repeated.
+  messages to staff are not repeated. A second enrolment method, a second role or enrolling again tells them nothing more,
+  unless the rule went out for the course without them since they were last told.
 - When an edit makes a rule of each student one of the whole course, or the reverse, everybody keeps their count and interval.
   Outside the course it is saved in, it goes on for whom it had begun for.
 - Saving a site rule, or a rule assigned to other courses too, asks again within the hour what waits elsewhere, when a

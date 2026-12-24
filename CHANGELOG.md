@@ -99,6 +99,8 @@ named `<upstream release>+uai.<N>`.
   - A rule with nothing that tells since when it is due ("department is Law", "on Mondays") needs the course to be under way:
     begun, and with an end date still to come or, with none, no older than the site's course duration; after that it reaches
     a student who joined or opened the course in the last week.
+- A student told alone, for joining late, of a rule that goes out several times is not told again by each second enrolment
+  method, second role or new enrolment; nor after an upgrade, when the rule's last firing had reached them.
 - Who joins a course after a rule went out there is told once, whatever the rule asks: days of the week and restrictions
   included, and also when they joined while the rule was paused or the course hidden. One observer does it instead of nine.
 - A course-wide rule counts for each student it reaches, not only for the course.

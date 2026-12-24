@@ -204,7 +204,7 @@ final class timeline {
             $rulewhere = $rules[$r]['home'] === 'site' ? $pick(['site', 'site', $c]) : $rules[$r]['home'];
             $what = $pick([
                 'visit', 'visit', 'visit', 'visit', 'visit', 'save', 'save', 'save', 'assign', 'pause', 'hide',
-                'enrol', 'enrol', 'leave', 'news', 'news', 'graded', 'graded', 'done',
+                'enrol', 'enrol', 'again', 'leave', 'news', 'news', 'graded', 'graded', 'done',
                 'submitted', 'submitted', 'law', 'group', 'stop', 'move', 'suspend',
                 'noise', 'noise', 'noise',
             ]);
@@ -223,6 +223,8 @@ final class timeline {
                 'pause' => [[$at, 'pause', $r], [$later, 'resume', $r]],
                 'hide' => [[$at, 'hide', $c], [$later, 'show', $c]],
                 'enrol' => [[$at, 'enrol', $c, $s]],
+                // Another role of a student, as a second enrolment method gives.
+                'again' => [[$at, 'again', $c, $s]],
                 'leave' => [[$at, 'leave', $c, $s], ...($chance(60) ? [[$later, 'enrol', $c, $s]] : [])],
                 'suspend' => [[$at, 'suspend', $c, $s], [$later, 'activate', $c, $s]],
                 // Something new, more of it a little later, and somebody who joins after that.
@@ -242,6 +244,17 @@ final class timeline {
                 'stop' => [[$at, 'stop'], [min($at + $int(6, 260), self::LENGTH - 5), 'start']],
                 'move' => [[$at, 'move', 2, $pick([0, 1, 2])]],
             });
+        }
+        foreach ($rules as $rule) {
+            if ($chance(50)) {
+                // Somebody nobody had enrolled joins a course of the rule, and gets one enrolment method after another.
+                $c = $rule['home'] === 'site' ? $int(1, 2) : $rule['home'];
+                $people[$c][3] = ['from' => null, 'first' => null, 'visits' => [], 'grouped' => null];
+                $at = $int(150, 420);
+                $ops[] = [$at, 'enrol', $c, 3];
+                $ops[] = [$at + $int(25, 100), 'again', $c, 3];
+                $ops[] = [$at + $int(101, 200), 'again', $c, 3];
+            }
         }
         usort($ops, fn(array $a, array $b): int => $a[0] <=> $b[0]);
 
@@ -316,6 +329,9 @@ final class timeline {
             case 'submitted':
             case 'graded':
                 $person[$name] = $at;
+                return true;
+            case 'again':
+                // They were a student already.
                 return true;
             case 'enrol':
                 $person = ['from' => $at, 'active' => true] + $person;
@@ -691,6 +707,42 @@ final class timeline {
             || ($due['act'] === null && !$told && !$over && $recent($person['from']));
 
         return $allowed ? null : ($due['act'] === null && $due['at'] !== null ? 'R3 old' : 'R5 quiet');
+    }
+
+    /**
+     * Whether a rule for the whole class tells one student again, alone, what the class was not told again.
+     *
+     * Somebody who has been there since it first went out, and whom it still reaches, was not told since the student was: it
+     * has not gone out for the class meanwhile. New content is something else each time, and a rule that once was each
+     * student's goes on for each.
+     *
+     * @param int $r Rule
+     * @param int $c Course
+     * @param int $s Student it is about
+     * @param int[] $now The students the rule writes to in this hour
+     * @return bool
+     */
+    public function tells_again(int $r, int $c, int $s, array $now): bool {
+        $rule = $this->rules[$r];
+        $sent = $this->sent[$r][$c] ?? [];
+        if (
+            empty($sent[$s]) || self::is_personal($rule) || isset($rule['shared']) || ($this->spec['upgrade'] && $rule['law'])
+            || in_array('news', array_column($rule['conditions'], 0))
+        ) {
+            return false;
+        }
+        $first = min(array_merge([], ...array_values($sent)));
+        $last = max($sent[$s]);
+        foreach ($this->people[$c] as $of => $person) {
+            if (
+                !empty($sent[$of]) && !in_array($of, $now) && max($sent[$of]) <= $last
+                && $person['active'] && $person['from'] <= $first && max($person['changed'], $this->law[$of]['changed']) < $last
+                && (!$rule['law'] || $this->law[$of]['on'])
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

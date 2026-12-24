@@ -147,6 +147,63 @@ final class late_enrolment_test extends \advanced_testcase {
     }
 
     /**
+     * A student who joined late and was told alone is told nothing again by a cohort that enrols them too, nor by enrolling
+     * again, however many times the rule went out before they came.
+     *
+     * @return void
+     */
+    public function test_a_second_enrolment_method_tells_a_late_student_nothing_again(): void {
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        $fireat = self::COURSE_START + DAYSECS;
+        $early = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $ruleid = $this->generic_rule(['coursestart' => '{"time":86400}'], 3);
+        $this->run_condition_tasks(['coursestart'], self::COURSE_START);
+        foreach ([0, 5, 10] as $day) {
+            $this->run_trigger_cron($fireat + $day * DAYSECS);
+        }
+        $this->assertSame(3, $this->generic_waves($ruleid));
+        $this->assertSame(3, $this->reports($ruleid, (int) $early->id));
+
+        $joined = $fireat + 11 * DAYSECS;
+        $this->mock_clock_with_frozen($joined);
+        $late = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->run_trigger_cron($joined);
+        $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
+
+        // A cohort brings them again, past their own interval, with somebody new: the control.
+        $second = $joined + 6 * DAYSECS;
+        $this->mock_clock_with_frozen($second);
+        $new = $this->getDataGenerator()->create_user();
+        $cohort = $this->getDataGenerator()->create_cohort();
+        cohort_add_member($cohort->id, $late->id);
+        cohort_add_member($cohort->id, $new->id);
+        set_config('enrol_plugins_enabled', 'manual,cohort');
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        enrol_get_plugin('cohort')->add_instance($this->course, ['customint1' => $cohort->id, 'roleid' => $roleid]);
+        $this->assertSame(2, $DB->count_records('role_assignments', [
+            'contextid' => $this->coursecontext->id, 'userid' => $late->id, 'roleid' => $roleid,
+        ]));
+        $this->assertSame(1, $this->triggers($ruleid, (int) $new->id));
+        $this->assertSame(0, $this->triggers($ruleid, (int) $late->id));
+        $this->run_trigger_cron($second);
+        $this->assertSame(1, $this->reports($ruleid, (int) $new->id));
+        $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
+
+        // Out of the course and in again.
+        $third = $second + 6 * DAYSECS;
+        $this->mock_clock_with_frozen($third);
+        cohort_remove_member($cohort->id, $late->id);
+        $instance = $DB->get_record('enrol', ['courseid' => $this->course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->unenrol_user($instance, $late->id);
+        $this->assertFalse(is_enrolled($this->coursecontext, $late->id));
+        $this->getDataGenerator()->enrol_user($late->id, $this->course->id, 'student');
+        $this->run_trigger_cron($third);
+        $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
+    }
+
+    /**
      * With two firings a student is scheduled only for a generic notification that went out without them, and each
      * student's sends stop at two, the generic ones included.
      *

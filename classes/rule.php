@@ -2754,7 +2754,9 @@ class rule {
     }
 
     /**
-     * Whether a rule for the whole course went out there more often than it wrote to a student.
+     * Whether a rule for the whole course went out there without a student, and they were told nothing since.
+     *
+     * Who came late is told once of all they missed, so counting is not enough: it has to have gone out after that.
      *
      * With no count of the course's, an edit or an upgrade made it one: it went out if anybody was written to.
      *
@@ -2765,10 +2767,10 @@ class rule {
     public function owes(int $courseid, int $userid): bool {
         global $DB;
 
-        [$times] = $this->get_history($courseid, $userid);
-        [$wentout] = $this->get_history($courseid, notificationsagent::GENERIC_USERID);
+        [$times, $last] = $this->get_history($courseid, $userid);
+        [$wentout, $latest] = $this->get_history($courseid, notificationsagent::GENERIC_USERID);
         if ($wentout || $times) {
-            return $times < $wentout;
+            return $times < $wentout && $last < $latest;
         }
 
         return $DB->record_exists_select(
