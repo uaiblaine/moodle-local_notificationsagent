@@ -172,7 +172,15 @@ yui/src/form/                          the rule form's YUI module (upstream code
   `schedule_rules_task` and `is_missed_moment()`). A category holds years of courses, so in a catch-up a day of the week, a date
   of the calendar (`is_same_in_every_course()`), an exception or a restriction schedules no class there; only a course's own date
   does. A new condition about each student needs an observer or a task of its own, or `is_woken_by_nothing()`.
-- **A `ruleoff` with no date is a stop from before the upgrade**: it holds back catch-ups, never an event of that student.
+- **A `ruleoff` with no date is a stop from before the upgrade.** News of that student ends it, from after the stop and the
+  upgrade: an event, or what a task found where the condition can date it (`get_news_moment()`). `activityavailable` cannot.
+- **A catch-up schedules nobody in a course that is over** (`is_missed_moment()`, first line: a past end date). A rule with no
+  date and no condition about each student has only the course to go by (`is_course_over()`, and a start since the upgrade when
+  there is no end date), except in the course it was written in. Every task that schedules, `ac_crontask` too, is a catch-up.
+- **An edit that makes a rule the whole course's gives the course one trigger for those of its students**
+  (`hand_triggers_to_courses()`): the engine takes a student's trigger of such a rule for a latecomer's. Not from a rule about
+  each student, nor in a course that is over: there one student would bring the class.
+- **Joining a course is no news of its content**: a newcomer gets the record of the class (`copy_recorded_event()`), or none.
 - **A catch-up is not a save.** Tasks and rebuilds nobody asked for in the editor (`set_catchup(true)`) announce no date older
   than a week or than the upgrade (`catchupsince`); a new door that schedules rules goes through `schedule_rules_task`. The age
   is the whole rule's (`is_missed_moment()`), whichever condition or exception is scheduled: any of them brings the rule to be

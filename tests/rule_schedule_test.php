@@ -582,8 +582,10 @@ final class rule_schedule_test extends \advanced_testcase {
 
         $category = $this->getDataGenerator()->create_category();
         $courses = [];
+        // They have not ended yet, or the calendar would leave them alone too.
+        $options = ['category' => $category->id, 'enddate' => self::NOW + 30 * DAYSECS];
         for ($i = 0; $i < 2; $i++) {
-            $courses[] = $course = $this->course(self::NOW - YEARSECS, ['category' => $category->id]);
+            $courses[] = $course = $this->course(self::NOW - YEARSECS, $options);
             $ana = $this->classmate($course);
             $this->classmate($course);
         }
@@ -697,6 +699,360 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * What a rule may ask that has no date and is about no student in particular.
+     *
+     * @return array
+     */
+    public static function rules_without_a_date(): array {
+        $law = ['type' => 'profile', 'sf' => 'department', 'op' => 'isequalto', 'v' => 'Law'];
+
+        return [
+            'restriction' => ['ac', json_encode(['op' => '&', 'c' => [$law], 'showc' => [true]]), 1],
+            'days of the week' => ['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}', 2],
+        ];
+    }
+
+    /**
+     * A rule with no date of its own that nights or an assignment bring to a category reaches the courses that are under way:
+     * not those that have ended, nor, where no end date tells, those from before the upgrade or older than a course lasts.
+     *
+     * @param string $name Condition name
+     * @param string $parameters Its parameters
+     * @param int $reached How many of the two students of a course the rule is for
+     * @return void
+     */
+    #[DataProvider('rules_without_a_date')]
+    public function test_a_rule_without_a_date_leaves_the_courses_that_are_over(
+        string $name,
+        string $parameters,
+        int $reached
+    ): void {
+        global $CFG, $DB;
+
+        $CFG->enableavailability = 1;
+        $category = $this->getDataGenerator()->create_category();
+        $courses = [
+            'before the upgrade' => $this->course(self::NOW - 60 * DAYSECS, ['category' => $category->id]),
+            'ended' => $this->course(self::NOW - 5 * DAYSECS, ['category' => $category->id, 'enddate' => self::NOW - HOURSECS]),
+            'under way' => $this->course(
+                self::NOW - 60 * DAYSECS,
+                ['category' => $category->id, 'enddate' => self::NOW + 30 * DAYSECS]
+            ),
+            'just begun' => $this->course(self::NOW - DAYSECS, ['category' => $category->id]),
+        ];
+        foreach ($courses as $course) {
+            $DB->set_field('user', 'department', 'Law', ['id' => $this->classmate($course)->id]);
+            $this->classmate($course);
+        }
+        set_config('catchupsince', self::NOW - 10 * DAYSECS, 'local_notificationsagent');
+        $sink = $this->redirectMessages();
+        $told = function (int $ruleid) use ($DB, $courses): array {
+            $counts = $DB->get_records_sql_menu(
+                'SELECT courseid, COUNT(1) FROM {notificationsagent_report} WHERE ruleid = ? GROUP BY courseid',
+                [$ruleid]
+            );
+            return array_filter(array_map(fn($course) => (int) ($counts[$course->id] ?? 0), $courses));
+        };
+        $underway = ['under way' => $reached, 'just begun' => $reached];
+
+        $upgraded = $this->rule(SITEID, [[$name, $parameters]], [$category->id]);
+        $this->night($name);
+        $this->cron(self::NOW);
+        $this->assertSame($underway, $told($upgraded), 'the night');
+
+        $assigned = $this->rule(SITEID, [[$name, $parameters]]);
+        rule_assignment::set_assigned_contexts($assigned, [$category->id]);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->cron(self::NOW);
+        $this->assertSame($underway, $told($assigned), 'the assignment');
+
+        // The course a rule was written in is its author's choice, until it ends; a save is asked nothing at all.
+        $own = [];
+        foreach (['before the upgrade', 'ended'] as $which) {
+            $own[$which] = $this->rule((int) $courses[$which]->id, [[$name, $parameters]]);
+        }
+        $this->night($name);
+        $this->cron(self::NOW);
+        $this->assertSame(['before the upgrade' => $reached], $told($own['before the upgrade']));
+        $this->assertSame([], $told($own['ended']));
+        $ended = (int) $courses['ended']->id;
+        rule::create_instance($own['ended'])->rebuild_triggers_for_course(
+            $ended,
+            notificationsagent::get_rebuild_token($own['ended'], $ended)
+        );
+        $this->cron(self::NOW);
+        $this->assertSame(['ended' => $reached], $told($own['ended']), 'control: saved there');
+
+        // Years after the upgrade a course with no end date is taken to last as long as the courses of the site do.
+        set_config('catchupsince', self::NOW - 2 * YEARSECS, 'local_notificationsagent');
+        set_config('courseduration', 30 * DAYSECS, 'moodlecourse');
+        $later = $this->rule(SITEID, [[$name, $parameters]], [$category->id]);
+        $this->night($name);
+        $this->cron(self::NOW);
+        $this->assertSame($underway, $told($later));
+        set_config('courseduration', 90 * DAYSECS, 'moodlecourse');
+        $this->night($name);
+        $this->cron(self::NOW);
+        $this->assertArrayHasKey('before the upgrade', $told($later), 'control: such courses last longer');
+        $this->assertNotEmpty($sink->get_messages());
+    }
+
+    /**
+     * Nothing is scheduled by itself in a course that has ended, not even what is still to come for a date or a student.
+     *
+     * @return void
+     */
+    public function test_a_course_that_has_ended_schedules_nothing_by_itself(): void {
+        $rules = [
+            $this->rule(SITEID, [['ondates', self::period(3, 9)]]),
+            $this->rule(SITEID, [['sessionend', '{"time":' . 7 * DAYSECS . '}']]),
+        ];
+        $courses = [];
+        foreach ([-HOURSECS, HOURSECS] as $left) {
+            $courses[] = $course = $this->course(self::NOW - 30 * DAYSECS, ['enddate' => self::NOW + $left]);
+            $this->visit($course, $this->classmate($course));
+        }
+        foreach ($rules as $ruleid) {
+            rule_assignment::set_assigned_contexts($ruleid, [], array_column($courses, 'id'));
+            $this->runAdhocTasks(schedule_rules_task::class);
+            $this->night('ondates');
+            $this->assertSame([], $this->dates($ruleid, $courses[0]->id));
+            $this->assertCount(1, $this->dates($ruleid, $courses[1]->id), 'control: a course that ends in an hour');
+        }
+        // What a student does there is no catch-up.
+        $this->visit($courses[0], $this->classmate($courses[0]));
+        $this->assertCount(1, $this->dates($rules[1], $courses[0]->id));
+    }
+
+    /**
+     * A restriction that was all a rule asked, and that a student no longer meets, is asked again: no night brings the rule
+     * back to a course that began before the upgrade.
+     *
+     * @return void
+     */
+    public function test_a_restriction_alone_is_asked_again(): void {
+        global $CFG, $DB;
+
+        $CFG->enableavailability = 1;
+        $course = $this->course(self::NOW - 60 * DAYSECS);
+        $student = $this->classmate($course);
+        [$name, $parameters] = self::rules_without_a_date()['restriction'];
+        $ruleid = $this->rule(SITEID, [[$name, $parameters]], [], [$course->id], 2);
+        set_config('catchupsince', self::NOW - 10 * DAYSECS, 'local_notificationsagent');
+        $this->trigger($ruleid, $course->id, (int) $student->id, self::NOW, self::NOW - DAYSECS);
+        $sink = $this->redirectMessages();
+
+        $this->cron(self::NOW);
+        $this->night('ac');
+        $this->assertSame([self::NOW + DAYSECS], $this->dates($ruleid, $course->id));
+        $this->assertCount(0, $sink->get_messages());
+        $DB->set_field('user', 'department', 'Law', ['id' => $student->id]);
+        $this->cron(self::NOW + DAYSECS);
+        $this->assertCount(1, $sink->get_messages());
+    }
+
+    /**
+     * A repeating site rule whose exception about each student is taken out goes on for the class in a course that began long
+     * ago. In a course that is over, one student who came late does not bring the class.
+     *
+     * @return void
+     */
+    public function test_an_edit_that_takes_out_an_exception_goes_on_in_every_course(): void {
+        global $DB;
+
+        $course = $this->course(self::NOW - 2 * DAYSECS);
+        $over = $this->course(self::NOW - 60 * DAYSECS, ['enddate' => self::NOW - DAYSECS]);
+        $class = [$this->classmate($course), $this->classmate($course)];
+        $outside = $this->classmate($course);
+        $past = $this->classmate($over);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        groups_add_member($group->id, $outside->id);
+        $ruleid = $this->rule(SITEID, [
+            ['coursestart', '{"time":' . 2 * DAYSECS . '}'],
+            ['usergroupadd', json_encode(['cmid' => (int) $group->id]), 1],
+        ], [], [$course->id, $over->id], 5);
+        $DB->set_field('notificationsagent_rule', 'runtime', 7 * DAYSECS, ['id' => $ruleid]);
+        $run = function (int $from, int $to) use ($DB, $ruleid, $course): array {
+            $sent = [];
+            for ($day = $from; $day <= $to; $day++) {
+                $this->clock->set_to(self::NOW + $day * DAYSECS);
+                $this->night('coursestart');
+                $before = $DB->count_records('notificationsagent_report', ['ruleid' => $ruleid, 'courseid' => $course->id]);
+                $this->cron(self::NOW + $day * DAYSECS);
+                $after = $DB->count_records('notificationsagent_report', ['ruleid' => $ruleid, 'courseid' => $course->id]);
+                if ($after > $before) {
+                    $sent[$day] = $after - $before;
+                }
+            }
+            return $sent;
+        };
+        $sink = $this->redirectMessages();
+        $this->assertSame([0 => 2, 7 => 2, 14 => 2], $run(0, 16));
+        $late = $this->classmate($over);
+        $this->cron(self::NOW + 16 * DAYSECS);
+        $this->assertSame(1, rule::get_times_sent($ruleid, (int) $over->id, (int) $late->id), 'it waits for one student there');
+
+        $this->save($ruleid, SITEID, [
+            'coursestart' => ['days' => 2, 'hours' => 0, 'minutes' => 0],
+            'usergroupadd' => null,
+        ]);
+        $this->assertTrue(rule::is_rule_generic($ruleid));
+        $this->assertSame([self::NOW + 21 * DAYSECS], $this->dates($ruleid, $course->id), 'one trigger, the interval kept');
+        // Everybody is reminded from now on, each as often as the rule fires.
+        $this->assertSame([21 => 3, 28 => 3, 35 => 1, 42 => 1, 49 => 1], $run(17, 60));
+        foreach ([...$class, $outside] as $student) {
+            $this->assertSame(5, rule::get_times_sent($ruleid, (int) $course->id, (int) $student->id));
+        }
+        $this->assertSame(0, rule::get_times_sent($ruleid, (int) $over->id, (int) $past->id));
+        $this->assertNotEmpty($sink->get_messages());
+    }
+
+    /**
+     * What a task finds out about each student.
+     *
+     * @return array
+     */
+    public static function findings_of_a_task(): array {
+        return ['unanswered thread' => ['forumnoreply'], 'last submission' => ['activitylastsend']];
+    }
+
+    /**
+     * A rule an older version had stopped for a student starts again with what a task finds, when that is news: from after the
+     * rule last went out, and from after the upgrade.
+     *
+     * @param string $name Condition name
+     * @return void
+     */
+    #[DataProvider('findings_of_a_task')]
+    public function test_a_stopped_rule_starts_again_with_what_a_task_finds(string $name): void {
+        global $DB;
+
+        $course = $this->course(self::NOW - 90 * DAYSECS);
+        $modname = $name === 'forumnoreply' ? 'forum' : 'assign';
+        $module = $this->getDataGenerator()->create_module($modname, ['course' => $course->id]);
+        $ruleid = $this->rule($course->id, [
+            [$name, json_encode(['time' => DAYSECS, 'cmid' => (int) $module->cmid])],
+        ], [], [], 5);
+        // Here what the task finds only holds the rule back.
+        $excepted = $this->rule($course->id, [
+            ['coursestart', '{"time":' . 85 * DAYSECS . '}'],
+            [$name, json_encode(['time' => DAYSECS, 'cmid' => (int) $module->cmid]), 1],
+        ], [], [], 5);
+        set_config('catchupsince', self::NOW - 10 * DAYSECS, 'local_notificationsagent');
+        // When the rule stopped for each, and when what they did became news.
+        $students = [
+            'new' => [self::NOW - 60 * DAYSECS, self::NOW - DAYSECS],
+            'from before the upgrade' => [self::NOW - 60 * DAYSECS, self::NOW - 20 * DAYSECS],
+            'already told' => [self::NOW - 5 * DAYSECS, self::NOW - 7 * DAYSECS],
+        ];
+        foreach ($students as $which => [$stopped, $news]) {
+            $ids[$which] = $userid = (int) $this->classmate($course)->id;
+            if ($name === 'forumnoreply') {
+                $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_discussion((object) [
+                    'course' => $course->id,
+                    'forum' => $module->id,
+                    'userid' => $userid,
+                    'timemodified' => $news - DAYSECS,
+                ]);
+            } else {
+                get_file_storage()->create_file_from_string([
+                    'contextid' => \context_module::instance($module->cmid)->id,
+                    'component' => 'assignsubmission_file',
+                    'filearea' => 'submission_files',
+                    'itemid' => $userid,
+                    'filepath' => '/',
+                    'filename' => 'work.txt',
+                    'userid' => $userid,
+                    'timemodified' => $news - DAYSECS,
+                ], 'Work');
+            }
+            $this->trigger($ruleid, $course->id, $userid, 0, $stopped);
+            $this->trigger($excepted, $course->id, $userid, 0, $stopped);
+        }
+        $DB->set_field('notificationsagent_triggers', 'startdate', null);
+        $sink = $this->redirectMessages();
+
+        $this->night($name);
+        $this->cron(self::NOW);
+        $this->night($name);
+        $this->cron(self::NOW + HOURSECS);
+        $this->assertEquals([$ids['new']], $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid]));
+        $this->assertCount(1, $sink->get_messages());
+        foreach ($ids as $which => $userid) {
+            $this->assertTrue(notificationsagent::is_ruleoff($excepted, $userid, $course->id), $which);
+        }
+        // Control: with no mark each of them is told.
+        $DB->delete_records('notificationsagent_triggers', ['ruleid' => $ruleid]);
+        $this->night($name);
+        $this->cron(self::NOW + 2 * HOURSECS);
+        $told = $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid]);
+        $this->assertEqualsCanonicalizing(array_values($ids), $told);
+    }
+
+    /**
+     * What tells that the content of a course is new.
+     *
+     * @return array
+     */
+    public static function news_of_a_course(): array {
+        return ['a page is added' => ['activitynewcontent'], 'an activity is changed' => ['activitymodified']];
+    }
+
+    /**
+     * A student who enrols is told of the content the class was told of, when there is any, by a rule evaluated student by
+     * student too, and what is recorded for them is when it was added.
+     *
+     * @param string $name Condition name
+     * @return void
+     */
+    #[DataProvider('news_of_a_course')]
+    public function test_a_newcomer_is_told_of_content_only_when_there_is_some(string $name): void {
+        global $DB;
+
+        $course = $this->course(self::NOW - DAYSECS);
+        $folder = $this->getDataGenerator()->create_module('folder', ['course' => $course->id]);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $modified = $name === 'activitymodified';
+        $ruleid = $this->rule($course->id, [
+            [$name, $modified ? json_encode(['cmid' => (int) $folder->cmid]) : '{"modname":"page"}'],
+            ['usergroupadd', json_encode(['cmid' => (int) $group->id]), 1],
+        ]);
+        $DB->set_field('notificationsagent_condition', 'cmid', $folder->cmid, ['ruleid' => $ruleid, 'pluginname' => $name]);
+        notificationsagent::invalidate_conditions_cache();
+        $sink = $this->redirectMessages();
+        $students = [$this->classmate($course)];
+        $this->cron(self::NOW + HOURSECS);
+        $this->assertCount(0, $sink->get_messages(), 'nothing was added');
+
+        if ($modified) {
+            get_file_storage()->create_file_from_string([
+                'contextid' => \context_module::instance($folder->cmid)->id,
+                'component' => 'mod_folder',
+                'filearea' => 'content',
+                'itemid' => 0,
+                'filepath' => '/',
+                'filename' => 'new.txt',
+                'timemodified' => time(),
+            ], 'New');
+            \core\event\course_module_updated::create_from_cm(get_coursemodule_from_id('folder', $folder->cmid))->trigger();
+        } else {
+            $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        }
+        $this->cron(self::NOW + 2 * HOURSECS);
+        $this->assertCount(1, $sink->get_messages());
+
+        $students[] = $this->classmate($course);
+        $recorded = $DB->get_fieldset('notificationsagent_cache', 'startdate', ['pluginname' => $name]);
+        $this->assertEquals([self::NOW + HOURSECS, self::NOW + HOURSECS], $recorded);
+        $this->cron(self::NOW + 3 * HOURSECS);
+        $this->cron(self::NOW + 4 * HOURSECS);
+        $this->assertEquals(
+            array_column($students, 'id'),
+            $DB->get_fieldset_select('notificationsagent_report', 'userid', 'ruleid = ? ORDER BY id', [$ruleid])
+        );
+    }
+
+    /**
      * A save that changes nothing a rule asks leaves what waits with its dates; one that changes an exception does not.
      *
      * @return void
@@ -778,12 +1134,7 @@ final class rule_schedule_test extends \advanced_testcase {
 
         $this->save($ruleid, $home, $start + ['usergroupadd' => null]);
         $this->assertTrue(rule::is_rule_generic($ruleid));
-        if ($site) {
-            // A course that has just begun would have it from the nightly look at the dates.
-            $this->trigger($ruleid, $course->id, notificationsagent::GENERIC_USERID, self::NOW + 16 * DAYSECS);
-        }
-        // The one who came later has a trigger of their own in the site rule, and is paid with it what they had missed.
-        $this->assertSame([21 => $site ? 4 : 3, 28 => 3], $run(16, 34));
+        $this->assertSame([21 => 3, 28 => 3], $run(16, 34));
         $run(35, 60);
         foreach ($students as $i => $student) {
             $this->assertLessThanOrEqual(5, rule::get_times_sent($ruleid, (int) $course->id, (int) $student->id), "student {$i}");
@@ -903,9 +1254,7 @@ final class rule_schedule_test extends \advanced_testcase {
             $this->cron(self::NOW + $hour * HOURSECS);
         }
         $sent = array_map(fn($message) => trim(strip_tags($message->fullmessage)), $sink->get_messages());
-        $kept = ['Same', 'Each', 'Now each', 'Changed', 'Alone'];
-        // What was recorded for each student of a site rule waits for a trigger of the course, which nothing old writes.
-        $this->assertEqualsCanonicalizing($site ? $kept : [...$kept, 'Now all'], $sent);
+        $this->assertEqualsCanonicalizing(['Same', 'Each', 'Now each', 'Now all', 'Changed', 'Alone'], $sent);
     }
 
     /**

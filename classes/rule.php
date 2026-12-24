@@ -899,6 +899,50 @@ class rule {
     }
 
     /**
+     * Leave each course with one trigger, its own, in place of those that wait for its students: the latest, with its interval.
+     *
+     * For an edit that makes the rule one of the whole course. It was evaluated student by student for an exception, a
+     * restriction or a number, and its dates had brought the class; the engine would take each student for one who came late
+     * ({@see notificationsagent::owes_late_run()}). In a course that is over, whoever waits came by themselves: their trigger
+     * must not bring the class.
+     *
+     * @return void
+     */
+    private function hand_triggers_to_courses(): void {
+        global $DB;
+
+        $rule = ['ruleid' => $this->get_id()];
+        $waiting = 'ruleid = :ruleid AND userid > 0 AND startdate IS NOT NULL';
+        foreach ($DB->get_fieldset_select('notificationsagent_triggers', 'DISTINCT courseid', $waiting, $rule) as $courseid) {
+            $context = context_course::instance($courseid, IGNORE_MISSING);
+            if (
+                !$context
+                || !has_capability('local/notificationsagent:managecourserule', $context, $this->get_createdby())
+                || notificationsagent::is_course_over((int) $courseid)
+            ) {
+                continue;
+            }
+            $course = $rule + ['courseid' => $courseid];
+            $rows = $DB->get_records_select(
+                'notificationsagent_triggers',
+                $waiting . ' AND courseid = :courseid',
+                $course,
+                'startdate DESC, id DESC',
+                '*',
+                0,
+                1
+            );
+            $latest = reset($rows);
+            $DB->delete_records_select(
+                'notificationsagent_triggers',
+                'ruleid = :ruleid AND courseid = :courseid AND id <> :id AND (startdate IS NOT NULL OR userid = :generic)',
+                $course + ['id' => $latest->id, 'generic' => notificationsagent::GENERIC_USERID]
+            );
+            $DB->set_field('notificationsagent_triggers', 'userid', notificationsagent::GENERIC_USERID, ['id' => $latest->id]);
+        }
+    }
+
+    /**
      * Whether the rule's messages are for a course: it is a rule, not a template nor one an older version marked as deleted,
      * and is assigned to the course, to its category or to one above.
      *
@@ -1386,7 +1430,7 @@ class rule {
             $next = $element->estimate_next_time($context);
             $askagain = $context->is_complementary() && $element->is_seen_by_task_only();
         } else {
-            $askagain = !$this->get_isgeneric() || (int) $context->get_userid() === notificationsagent::GENERIC_USERID;
+            $askagain = !$this->is_broadcast() || (int) $context->get_userid() === notificationsagent::GENERIC_USERID;
         }
         if (empty($next) && $askagain) {
             $next = notificationsagent::now() + DAYSECS;
@@ -1872,6 +1916,8 @@ class rule {
         $courseid = $data->courseid;
         $context = context_course::instance($courseid);
         self::reset_isgeneric_cache($this->get_id());
+        // As it was loaded: the elements are saved one by one below.
+        $waitsforclass = !$this->is_broadcast() && !$this->is_about_each_student();
 
         // If $USER has student role, only generate triggers for the user.
         if (
@@ -1923,6 +1969,10 @@ class rule {
 
         // Before the course's own triggers are written with their new dates.
         if ($changed) {
+            $saved = $waitsforclass ? self::create_instance($this->get_id()) : null;
+            if ($saved?->is_broadcast()) {
+                $saved->hand_triggers_to_courses();
+            }
             $this->wake_triggers();
         }
 

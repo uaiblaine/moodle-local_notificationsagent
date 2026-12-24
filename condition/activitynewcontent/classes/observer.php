@@ -113,14 +113,6 @@ class notificationscondition_activitynewcontent_observer {
             if ($subplugin->get_iscomplementary()) {
                 continue;
             }
-            $context = new evaluationcontext();
-            $context->set_params($subplugin->get_parameters());
-            $context->set_complementary($subplugin->get_iscomplementary());
-            $context->set_timeaccess(notificationsagent::now());
-            $context->set_observer(true);
-            $context->set_courseid($courseid);
-            $context->set_userid($userid);
-
             $coursecontext = \context_course::instance($courseid);
             $createdby = (int) $subplugin->rule->createdby;
             if (
@@ -136,57 +128,21 @@ class notificationscondition_activitynewcontent_observer {
                     $subplugin,
                     $courseid,
                     $userid,
-                    fn() => self::copy_generic_cache($subplugin, $courseid, $userid, $pluginname) ? notificationsagent::now() : null
+                    fn() => notificationsagent::copy_recorded_event($subplugin, $courseid, $userid)
+                        ? notificationsagent::now()
+                        : null
                 );
                 continue;
             }
 
-            notificationsagent::generate_cache_triggers($subplugin, $context);
+            if (notificationsagent::copy_recorded_event($subplugin, $courseid, $userid)) {
+                notificationsagent::consolidate_rule_triggers(
+                    $subplugin->rule->id,
+                    $courseid,
+                    [$userid],
+                    fn(): int => notificationsagent::now()
+                );
+            }
         }
-    }
-
-    /**
-     * Copy the generic cache row for this condition to the enrolled user.
-     *
-     * @param activitynewcontent $subplugin Condition instance
-     * @param int $courseid Course id
-     * @param int $userid User id
-     * @param string $pluginname Subplugin name
-     * @return bool
-     */
-    private static function copy_generic_cache(
-        activitynewcontent $subplugin,
-        int $courseid,
-        int $userid,
-        string $pluginname
-    ): bool {
-        global $DB;
-
-        $conditionid = $subplugin->get_id();
-        $generic = $DB->get_record('notificationsagent_cache', [
-            'conditionid' => $conditionid,
-            'courseid' => $courseid,
-            'userid' => notificationsagent::GENERIC_USERID,
-            'pluginname' => $pluginname,
-        ]);
-        if (!$generic) {
-            return false;
-        }
-        $exists = $DB->record_exists('notificationsagent_cache', [
-            'conditionid' => $conditionid,
-            'courseid' => $courseid,
-            'userid' => $userid,
-            'pluginname' => $pluginname,
-        ]);
-        if ($exists) {
-            return true;
-        }
-
-        $row = (array) $generic;
-        unset($row['id']);
-        $row['userid'] = $userid;
-        $DB->insert_record('notificationsagent_cache', (object) $row);
-
-        return true;
     }
 }
