@@ -110,6 +110,34 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * What waits for its day in a course goes on waiting when the course is hidden and shown again: a category shown with
+     * thousands of courses must not make all they hold due at one moment.
+     *
+     * @return void
+     */
+    public function test_showing_a_course_leaves_what_waits_there(): void {
+        global $CFG;
+
+        $CFG->enableavailability = 1;
+        $course = $this->course(self::NOW - 3 * DAYSECS);
+        $this->classmate($course);
+        $start = ['coursestart', '{"time":' . 2 * DAYSECS . '}'];
+        [$name, $parameters] = self::rules_without_a_date()['restriction'];
+        $waiting = $this->rule($course->id, [$start, [$name, $parameters]]);
+        $this->night('coursestart');
+        $this->cron(self::NOW);
+        $this->assertSame([self::NOW + DAYSECS], $this->dates($waiting, $course->id), 'nobody meets the restriction today');
+
+        $new = $this->rule($course->id, [$start]);
+        $this->clock->set_to(self::NOW + HOURSECS);
+        course_change_visibility($course->id, false);
+        course_change_visibility($course->id, true);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->assertSame([self::NOW + DAYSECS], $this->dates($waiting, $course->id));
+        $this->assertSame([self::NOW + HOURSECS], $this->dates($new, $course->id), 'control: what had nothing scheduled is');
+    }
+
+    /**
      * Showing a category schedules the rules of its courses that had to wait.
      *
      * @return void
@@ -1528,9 +1556,10 @@ final class rule_schedule_test extends \advanced_testcase {
         $dated = $this->course(self::NOW - 60 * DAYSECS, ['enddate' => self::NOW + 60 * DAYSECS]);
         $recent = $this->course(self::NOW - 5 * DAYSECS);
         $hidden = $this->course(self::NOW - 60 * DAYSECS, ['visible' => 0]);
-        foreach ([$course, $dated, $recent, $hidden] as $class) {
+        foreach ([$course, $recent, $hidden] as $class) {
             $this->classmate($class);
         }
+        $student = $this->classmate($dated);
         $rule = fn(\stdClass $in, string $text, array ...$conditions) => $this->rule($in->id, $conditions, [], [], 2, [
             'messageagent',
             json_encode(['title' => 'T', 'message' => ['text' => $text]]),
@@ -1555,6 +1584,13 @@ final class rule_schedule_test extends \advanced_testcase {
             $this->launched($repeat, $in->id, $generic, 1, self::NOW - 40 * DAYSECS);
             $this->trigger($repeat, $in->id, $generic, self::NOW - 39 * DAYSECS, self::NOW - 40 * DAYSECS);
         }
+        // So did one about a first visit, which no task looks for: only what is scheduled brings it back.
+        $visit = $rule($dated, 'Visit repeat', ['sessionstart', '{"time":0}']);
+        $DB->insert_record('notificationsagent_crseview', (object) [
+            'userid' => $student->id, 'courseid' => $dated->id, 'firstaccess' => self::NOW - 45 * DAYSECS,
+        ]);
+        $this->launched($visit, $dated->id, (int) $student->id, 1, self::NOW - 40 * DAYSECS);
+        $this->trigger($visit, $dated->id, (int) $student->id, self::NOW - 39 * DAYSECS, self::NOW - 40 * DAYSECS);
         $done = $rule($dated, 'Done', $start);
         $this->launched($done, $dated->id, $generic, 2, self::NOW - 40 * DAYSECS);
         $this->trigger($done, $dated->id, $generic, self::NOW - 39 * DAYSECS, self::NOW - 40 * DAYSECS);
@@ -1575,7 +1611,7 @@ final class rule_schedule_test extends \advanced_testcase {
         }
         $sent = array_map(fn($message) => trim(strip_tags($message->fullmessage)), $sink->get_messages());
         $this->assertEqualsCanonicalizing(
-            ['Date', 'Date', 'Date on Tuesdays', 'Page', 'Page on Tuesdays', 'Dated repeat'],
+            ['Date', 'Date', 'Date on Tuesdays', 'Page', 'Page on Tuesdays', 'Dated repeat', 'Visit repeat'],
             $sent
         );
         $this->assertSame(0, $DB->count_records('notificationsagent_launched', ['ruleid' => $done, 'timesfired' => 3]));

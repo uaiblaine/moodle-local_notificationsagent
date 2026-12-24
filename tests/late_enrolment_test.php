@@ -295,7 +295,8 @@ final class late_enrolment_test extends \advanced_testcase {
     }
 
     /**
-     * Two triggers of one rule and student due in the same run send once.
+     * Two triggers of one rule and student due in the same run send once, and leave nothing behind: a second evaluation would
+     * have who is told once of what they missed wait for another turn.
      *
      * Such rows were written before the late scheduling kept one per rule and student, and two observers racing in two
      * requests can still write them.
@@ -305,12 +306,14 @@ final class late_enrolment_test extends \advanced_testcase {
     public function test_cron_evaluates_a_rule_and_student_once_per_run(): void {
         global $DB;
 
-        $fireat = self::COURSE_END - 10 * DAYSECS;
-        $ruleid = $this->generic_rule(['coursestart' => '{"time":86400}', 'courseend' => '{"time":864000}'], 2);
+        $fireat = self::COURSE_END - 20 * DAYSECS;
+        $ruleid = $this->generic_rule(['coursestart' => '{"time":86400}', 'courseend' => '{"time":1728000}'], 2);
         $this->run_condition_tasks(['coursestart', 'courseend'], self::COURSE_START);
         $this->run_trigger_cron($fireat);
+        $this->run_trigger_cron($fireat + 5 * DAYSECS);
+        $this->assertSame(2, $this->generic_waves($ruleid));
 
-        $due = $fireat + HOURSECS;
+        $due = $fireat + 5 * DAYSECS + HOURSECS;
         $this->mock_clock_with_frozen($due);
         $twice = $this->getDataGenerator()->create_user();
         $once = $this->getDataGenerator()->create_user();
@@ -334,6 +337,10 @@ final class late_enrolment_test extends \advanced_testcase {
         $this->run_trigger_cron($due);
         $this->assertSame(1, $this->reports($ruleid, (int) $twice->id));
         // Control: the cron does evaluate a student's own trigger.
+        $this->assertSame(1, $this->reports($ruleid, (int) $once->id));
+
+        $this->run_trigger_cron($due + 5 * DAYSECS);
+        $this->assertSame(1, $this->reports($ruleid, (int) $twice->id));
         $this->assertSame(1, $this->reports($ruleid, (int) $once->id));
     }
 

@@ -1055,6 +1055,52 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
+     * Who assigns a course's rules may not send one elsewhere once its author has left the course, though the rule is assigned
+     * to the category too and the author still teaches a sibling course of it: the course's list no longer shows it.
+     */
+    public function test_assigning_refuses_a_rule_whose_author_left_for_a_sibling_course(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $category = (int) $this->coursea->category;
+        $this->assertEquals($category, $this->courseb->category);
+        $generator->enrol_user($this->teacherb->id, $this->coursea->id, 'editingteacher', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $this->setUser($this->teacherb);
+        $ruleid = $this->create_rule((int) $this->coursea->id);
+        $DB->insert_record('notificationsagent_context', [
+            'ruleid' => $ruleid,
+            'contextid' => CONTEXT_COURSECAT,
+            'objectid' => $category,
+        ]);
+
+        // Somebody who holds the door's right and the course's rules, and no right over every rule.
+        $target = $generator->create_course();
+        $assigner = $generator->create_user();
+        $roleid = create_role('Rule assigner', 'ruleassigner', '');
+        foreach (['assignrule', 'managecourserule'] as $capability) {
+            assign_capability('local/notificationsagent:' . $capability, CAP_ALLOW, $roleid, context_system::instance()->id);
+        }
+        foreach ([$this->coursea, $target] as $course) {
+            $generator->enrol_user($assigner->id, $course->id, $roleid);
+        }
+        $this->setUser($assigner);
+        $contexta = context_course::instance($this->coursea->id);
+        $this->assertTrue(has_capability('local/notificationsagent:assignrule', $contexta));
+        $this->assertTrue(has_capability('local/notificationsagent:managecourserule', $contexta));
+        $this->assertFalse(has_capability('local/notificationsagent:manageallrule', $contexta));
+
+        $args = ['ruleid' => $ruleid, 'categories' => [$category], 'courses' => [$target->id], 'forced' => 1];
+        $row = ['ruleid' => $ruleid, 'contextid' => CONTEXT_COURSE, 'objectid' => $target->id];
+        $this->assertSame('nopermissions', $this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $this->assertFalse($DB->record_exists('notificationsagent_context', $row));
+
+        // Control: its author back in the course, it is one of the course's rules.
+        $DB->set_field('user_enrolments', 'status', ENROL_USER_ACTIVE, ['userid' => $this->teacherb->id]);
+        $this->assertNull($this->warning($this->call('set_rule_assigned_contexts', $args)));
+        $this->assertTrue($DB->record_exists('notificationsagent_context', $row));
+    }
+
+    /**
      * An action runs for an owner whose role outlives a suspended enrolment only while the enrolment
      * is active; a manager of the category runs it without one.
      */
