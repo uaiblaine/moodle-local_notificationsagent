@@ -2892,6 +2892,21 @@ class rule {
     }
 
     /**
+     * Ask again about the evaluated student when the course begins, if it has not: it is too early for them, not too late.
+     *
+     * The class is asked by the nightly tasks. Somebody who joined after the rule went out has nothing else that asks.
+     *
+     * @param evaluationcontext $context The context
+     * @return void
+     */
+    public function wait_for_course(evaluationcontext $context): void {
+        $begins = (int) helper::get_course_dates((int) $context->get_courseid())->startdate;
+        if ($begins > notificationsagent::now()) {
+            $this->replace_trigger($context, ['startdate' => $begins, 'conditionid' => $context->get_triggercondition()]);
+        }
+    }
+
+    /**
      * Of some students, those the rule may write to now: not as often as it goes out yet, nor within its interval.
      *
      * @param int $courseid Course id

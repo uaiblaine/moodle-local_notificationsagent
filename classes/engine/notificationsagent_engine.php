@@ -154,7 +154,8 @@ class notificationsagent_engine {
 
         $transaction = $DB->start_delegated_transaction();
         try {
-            $fires = gate::admits($rule, $context) && !$rule->waits_for_interval($context) && $rule->evaluate($context);
+            $admitted = gate::admits($rule, $context);
+            $fires = $admitted && !$rule->waits_for_interval($context) && $rule->evaluate($context);
             $class = $fires && $subjectid === notificationsagent::GENERIC_USERID ? $rule->get_audience($context) : [];
             $reached = $rule->filter_reachable($courseid, $class);
             if ($class && !$reached) {
@@ -177,6 +178,8 @@ class notificationsagent_engine {
                     // Told once of what they missed. What is still to come reaches them with everybody.
                     notificationsagent::forget_user($ruleid, $courseid, $subjectid);
                 }
+            } else if (!$admitted && $late) {
+                $rule->wait_for_course($context);
             }
             $transaction->allow_commit();
         } catch (\Throwable $e) {
