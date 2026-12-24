@@ -34,6 +34,7 @@
 
 namespace local_notificationsagent\backup;
 
+use local_notificationsagent\notificationsagent;
 use local_notificationsagent\rule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -233,6 +234,53 @@ final class backup_restore_test extends \advanced_testcase {
         $this->restore_into_same_course($course, true);
         $this->assertEquals(2 * $reports, $DB->count_records('notificationsagent_report', ['courseid' => $course->id]));
         $this->assertEquals(2 * $launched, $DB->count_records('notificationsagent_launched', ['courseid' => $course->id]));
+    }
+
+    /**
+     * Whom a backup says the course's own count belongs to: nobody, as it is written now and as it was.
+     *
+     * @return array
+     */
+    public static function course_count_provider(): array {
+        return ['Now' => [notificationsagent::GENERIC_USERID], 'In an older backup' => [0]];
+    }
+
+    /**
+     * Restoring a course over itself remembers that a rule already went out to the whole course, within the bounds.
+     *
+     * @param int $nobody The user id the count is backed up under
+     * @return void
+     */
+    #[DataProvider('course_count_provider')]
+    public function test_restore_keeps_the_count_of_the_whole_course(int $nobody): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $ruleid = $this->get_rule_id(self::TEACHER_RULE);
+        $count = ['courseid' => $course->id, 'userid' => $nobody];
+        $DB->insert_record('notificationsagent_launched', (object) ($count + [
+            'ruleid' => $ruleid,
+            'timesfired' => rule::MAXIMUM_EXECUTION + 5,
+            'timecreated' => 1,
+            'timemodified' => 2,
+        ]));
+        $restored = static fn(): array => $DB->get_records_select(
+            'notificationsagent_launched',
+            'courseid = ? AND ruleid <> ?',
+            [$course->id, $ruleid]
+        );
+
+        $this->restore_into_same_course($course, false);
+        $this->assertSame([], $restored(), 'no history without users');
+
+        $this->restore_into_same_course($course, true);
+        $rows = array_values($restored());
+        $this->assertCount(1, $rows);
+        $this->assertEquals(notificationsagent::GENERIC_USERID, $rows[0]->userid);
+        $this->assertEquals(rule::MAXIMUM_EXECUTION, $rows[0]->timesfired);
+        $this->assertEquals(2, $rows[0]->timemodified);
     }
 
     /**
@@ -512,6 +560,8 @@ final class backup_restore_test extends \advanced_testcase {
         $this->setUser($otherteacher);
         $foreign = $this->create_rule((int) $othercourse->id, 'Other course rule');
         $this->setAdminUser();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->add_parts($owned, 'addusergroup', json_encode(['cmid' => $group->id]));
         foreach ([$template, $foreign] as $ruleid) {
             $DB->insert_record('notificationsagent_context', [
                 'ruleid' => $ruleid,
@@ -569,6 +619,12 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('notificationsagent_launched', $launched));
         $launched['courseid'] = $othercourse->id;
         $this->assertTrue($DB->record_exists('notificationsagent_launched', $launched));
+        // The restore deleted the group its own rule named, and then the rule: its owner has nothing to mend.
+        $notices = \core\task\manager::get_adhoc_tasks(\local_notificationsagent\task\notify_broken_rule_task::class);
+        $this->assertSame([$owned], array_values(array_map(static fn($task) => $task->get_custom_data()->ruleid, $notices)));
+        $sink = $this->redirectMessages();
+        reset($notices)->execute();
+        $this->assertSame([], $sink->get_messages());
         // Control: the course's own rule had no other assignment and is gone; the restored copies are in the course.
         $this->assertFalse($DB->record_exists('notificationsagent_rule', ['id' => $owned]));
         $this->assertEqualsCanonicalizing(

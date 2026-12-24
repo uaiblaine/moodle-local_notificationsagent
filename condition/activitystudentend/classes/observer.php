@@ -53,6 +53,10 @@ class notificationscondition_activitystudentend_observer {
         if (!local_notificationsagent\plugininfo\notificationscondition::is_plugin_enabled($pluginname)) {
             return;
         }
+        // Somebody else looking around as the user: they have not been there.
+        if (\core\session\manager::is_loggedinas()) {
+            return;
+        }
         $courseid = $event->courseid;
         $cmid = $event->contextinstanceid;
         $userid = $event->userid;

@@ -170,7 +170,7 @@ final class rule_eraser {
      * Delete the rows a deleted user leaves in the plugin's and its subplugins' tables.
      *
      * Rules the user created stay: a course's rules are the course's, and the privacy API erases them
-     * when the person asks.
+     * when the person asks. An action that wrote to the user is left with nobody to write to.
      *
      * @param int $userid User id
      * @return void
@@ -182,6 +182,7 @@ final class rule_eraser {
             $DB->delete_records($table, ['userid' => $userid]);
         }
         $DB->delete_records('notificationsagent_cache', ['userid' => $userid]);
+        recipient::forget([$userid], recipient::rules_addressing($userid));
 
         $dbman = $DB->get_manager();
         foreach (self::SUBPLUGIN_USER_ROWS as $table) {

@@ -32,10 +32,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-use local_notificationsagent\helper\helper;
 use local_notificationsagent\local\broken_rule;
-use local_notificationsagent\notificationplugin;
-use local_notificationsagent\rule;
 use notificationsaction_addusergroup\addusergroup;
 
 /**
@@ -48,28 +45,10 @@ class notificationsaction_addusergroup_observer {
      * @param \core\event\group_deleted $event
      */
     public static function group_deleted(\core\event\group_deleted $event) {
-        global $DB;
+        $courseid = (int) $event->courseid;
 
-        $groupid = $event->objectid;
-
-        $sql = 'SELECT mna.id, mna.ruleid AS ruleid
-                  FROM {notificationsagent_action} mna
-                 WHERE mna.pluginname = :name';
-
-        $dataobj = $DB->get_records_sql($sql, [
-                'name' => addusergroup::NAME,
-        ]);
-
-        foreach ($dataobj as $data) {
-            $subplugin = new addusergroup($data->ruleid, $data->id);
-            $params[notificationplugin::UI_ACTIVITY] = $groupid;
-            if ($subplugin->check_event_observer($params)) {
-                $result = $subplugin->validation($event->courseid);
-                if (!$result) {
-                    broken_rule::pause((int) $data->ruleid);
-                    helper::broken_rule_notify($event->courseid, $data->ruleid);
-                }
-            }
+        foreach (broken_rule::rules_with_action_naming(addusergroup::NAME, $courseid, (int) $event->objectid) as $ruleid) {
+            broken_rule::pause_and_notify_later($ruleid, $courseid);
         }
     }
 }

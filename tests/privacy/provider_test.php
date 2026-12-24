@@ -667,4 +667,115 @@ final class provider_test extends \advanced_testcase {
 
         return (object) ['ruleid' => (int) $ruleid, 'conditionid' => (int) $conditionid, 'actionid' => (int) $actionid];
     }
+
+    /**
+     * A person a rule writes to is found, exported and erased wherever the rule lives, as whoever wrote it is.
+     */
+    public function test_the_recipient_a_rule_names(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $othercourse = $generator->create_course();
+        [$teacher, $tutor, $kept] = [$generator->create_user(), $generator->create_user(), $generator->create_user()];
+        $rows = [
+            'course' => $this->create_rule_rows($teacher->id, [$course->id], []),
+            'shared' => $this->create_rule_rows($teacher->id, [$course->id, $othercourse->id], []),
+            'category' => $this->create_rule_rows($teacher->id, [SITEID], []),
+            'unassigned' => $this->create_rule_rows($teacher->id, [], []),
+        ];
+        $DB->insert_record('notificationsagent_context', (object) [
+            'ruleid' => $rows['category']->ruleid,
+            'contextid' => CONTEXT_COURSECAT,
+            'objectid' => $course->category,
+        ]);
+        $write = static function (int $actionid, \stdClass $user, string $text) use ($DB): void {
+            $DB->update_record('notificationsagent_action', (object) [
+                'id' => $actionid,
+                'pluginname' => 'usermessageagent',
+                'parameters' => json_encode(['title' => 'T', 'message' => ['text' => $text], 'user' => (string) $user->id]),
+            ]);
+        };
+        foreach ($rows as $name => $row) {
+            $DB->set_field('notificationsagent_rule', 'status', 0, ['id' => $row->ruleid]);
+            $write($row->actionid, $tutor, 'About ' . $name);
+        }
+        $others = $this->create_rule_rows($teacher->id, [$course->id], []);
+        $write($others->actionid, $kept, 'To somebody else');
+
+        $contexts = [
+            'course' => \context_course::instance($course->id),
+            'other' => \context_course::instance($othercourse->id),
+            'site' => \context_course::instance(SITEID),
+            'category' => \context_coursecat::instance($course->category),
+            'system' => \context_system::instance(),
+        ];
+        $contextids = array_column($contexts, 'id');
+        $found = provider::get_contexts_for_userid((int) $tutor->id)->get_contextids();
+        $this->assertEqualsCanonicalizing($contextids, $found);
+        foreach ($contexts as $name => $context) {
+            $userlist = new userlist($context, self::COMPONENT);
+            provider::get_users_in_context($userlist);
+            $this->assertContains((int) $tutor->id, $userlist->get_userids(), $name);
+        }
+
+        provider::export_user_data(new approved_contextlist($tutor, self::COMPONENT, $contextids));
+        $actions = writer::with_context($contexts['course'])->get_data(['notificationsagent_action'])->actions;
+        $this->assertCount(2, $actions);
+        $this->assertStringContainsString('About course', $actions[0]->parameters);
+        $this->assertStringContainsString('About shared', $actions[1]->parameters);
+
+        $recipient = static fn(\stdClass $row): int => (int) json_decode(
+            $DB->get_field('notificationsagent_action', 'parameters', ['id' => $row->actionid], MUST_EXIST)
+        )->user;
+        $status = static fn(\stdClass $row): int => (int) $DB->get_field(
+            'notificationsagent_rule',
+            'status',
+            ['id' => $row->ruleid],
+            MUST_EXIST
+        );
+        // Erasing one context leaves the person in the others.
+        provider::delete_data_for_user(new approved_contextlist($tutor, self::COMPONENT, [$contexts['course']->id]));
+        $this->assertSame(0, $recipient($rows['course']));
+        $this->assertSame(1, $status($rows['course']), 'the rule of one course is paused');
+        $this->assertSame(0, $recipient($rows['shared']));
+        $this->assertSame(0, $status($rows['shared']), 'the rule of two courses goes on');
+        $this->assertSame((int) $tutor->id, $recipient($rows['category']));
+        $this->assertSame((int) $tutor->id, $recipient($rows['unassigned']));
+
+        foreach (['category', 'system'] as $name) {
+            provider::delete_data_for_users(new approved_userlist($contexts[$name], self::COMPONENT, [(int) $tutor->id]));
+        }
+        $this->assertSame(0, $recipient($rows['category']));
+        $this->assertSame(0, $recipient($rows['unassigned']));
+        $this->assertSame([], provider::get_contexts_for_userid((int) $tutor->id)->get_contextids());
+        // Control: the rule that writes to somebody else is as it was.
+        $this->assertSame((int) $kept->id, $recipient($others));
+        $this->assertSame(0, $status($others));
+    }
+
+    /**
+     * The export of a student has the date of a message a rule sent to somebody else about them, and not its text.
+     */
+    public function test_export_withholds_a_message_to_somebody_else(): void {
+        global $DB;
+
+        $context = \context_course::instance(self::$course->id);
+        $teacher = $this->getDataGenerator()->create_user();
+        $rowid = $DB->get_field('notificationsagent_report', 'id', ['userid' => self::$user->id]);
+        $export = function (\stdClass $to) use ($DB, $context, $rowid): \stdClass {
+            $detail = json_encode(['title' => 'T', 'message' => 'At risk', 'user' => (string) $to->id]);
+            $DB->set_field('notificationsagent_report', 'actiondetail', $detail, ['id' => $rowid]);
+            writer::reset();
+            provider::export_user_data(new approved_contextlist(self::$user, self::COMPONENT, [$context->id]));
+
+            return writer::with_context($context)->get_data(['notificationsagent_report'])->records[0];
+        };
+
+        $record = $export($teacher);
+        $this->assertNull($record->actiondetail);
+        $this->assertNotEmpty($record->timestamp);
+        // Control: a message sent to the student is exported whole.
+        $this->assertStringContainsString('At risk', $export(self::$user)->actiondetail);
+    }
 }

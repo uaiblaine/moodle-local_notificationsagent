@@ -424,5 +424,17 @@ final class courseend_test extends \advanced_testcase {
      */
     public function test_validation(): void {
         $this->assertTrue(self::$subplugin->validation(self::$coursetest->id));
+
+        // A course with no end date never comes near its end.
+        $endless = self::getDataGenerator()->create_course(['enddate' => 0]);
+        $this->assertFalse(self::$subplugin->validation($endless->id));
+        $errors = [];
+        $this->assertFalse(self::$subplugin->validation($endless->id, $errors));
+        $expected = get_string('validation_editrule_form_dateend', 'notificationscondition_courseend');
+        $this->assertSame([$expected], array_values($errors));
+        $errors = [];
+        $this->assertTrue(self::$subplugin->validation(self::$coursetest->id, $errors));
+        $this->assertSame([], $errors);
+        $this->assertTrue(self::$subplugin->validation(SITEID));
     }
 }

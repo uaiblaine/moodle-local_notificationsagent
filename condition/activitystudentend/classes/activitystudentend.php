@@ -317,6 +317,7 @@ class activitystudentend extends notificationconditionplugin {
                  AND mlsl.userid = :userid
                 JOIN {modules} mm ON mcm.module = mm.id
                WHERE mlsl.eventname = {$eventname}
+                 AND mlsl.realuserid IS NULL
             ORDER BY mlsl.timecreated";
 
         $records = $DB->get_records_sql(

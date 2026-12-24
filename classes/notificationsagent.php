@@ -50,6 +50,8 @@ class notificationsagent {
     public const FORUM_NEWS_CMID = -1;
     /** @var int Default USERID for grading course item */
     public const USERID_COURSEITEM = -1;
+    /** @var int Seconds after which a rebuild still marked as in progress is taken for dead */
+    private const REBUILD_LIMIT = HOURSECS;
     /** @var int Users named in one statement */
     private const CHUNK = 1000;
 
@@ -599,6 +601,29 @@ class notificationsagent {
     }
 
     /**
+     * Whether a user holds a role of the student archetype in the course, enrolled or not.
+     *
+     * @param int $userid User id
+     * @param \context_course $context Course context
+     * @return bool
+     */
+    public static function has_student_role(int $userid, \context_course $context): bool {
+        global $DB;
+
+        $roleids = self::get_student_role_ids();
+        if ($userid <= 0 || !$roleids) {
+            return false;
+        }
+        [$rolesql, $params] = $DB->get_in_or_equal($roleids, SQL_PARAMS_NAMED, 'role');
+
+        return $DB->record_exists_select(
+            'role_assignments',
+            "contextid = :contextid AND userid = :userid AND roleid {$rolesql}",
+            ['contextid' => $context->id, 'userid' => $userid] + $params
+        );
+    }
+
+    /**
      * Return the MUC store for rule trigger rebuild state.
      *
      * @return \cache
@@ -619,40 +644,6 @@ class notificationsagent {
     }
 
     /**
-     * Load rebuild state for a rule and course from MUC.
-     *
-     * @param int $ruleid Rule identifier
-     * @param int $courseid Course identifier
-     * @return array{token: int, inprogress: bool}
-     */
-    private static function get_rebuild_state(int $ruleid, int $courseid): array {
-        $cache = self::get_rebuild_state_cache();
-        $state = $cache->get(self::get_rebuild_state_key($ruleid, $courseid));
-
-        if (!is_array($state)) {
-            return ['token' => 0, 'inprogress' => false];
-        }
-
-        return [
-            'token' => (int) ($state['token'] ?? 0),
-            'inprogress' => (bool) ($state['inprogress'] ?? false),
-        ];
-    }
-
-    /**
-     * Persist rebuild state for a rule and course in MUC.
-     *
-     * @param int $ruleid Rule identifier
-     * @param int $courseid Course identifier
-     * @param array $state Rebuild state: token (int) and inprogress (bool)
-     * @return void
-     */
-    private static function set_rebuild_state(int $ruleid, int $courseid, array $state): void {
-        $cache = self::get_rebuild_state_cache();
-        $cache->set(self::get_rebuild_state_key($ruleid, $courseid), $state);
-    }
-
-    /**
      * Increment and return the rebuild token for a rule and course.
      *
      * @param int $ruleid Rule identifier
@@ -660,11 +651,10 @@ class notificationsagent {
      * @return int New token value
      */
     public static function bump_rebuild_token(int $ruleid, int $courseid): int {
-        $state = self::get_rebuild_state($ruleid, $courseid);
-        $state['token'] = $state['token'] + 1;
-        self::set_rebuild_state($ruleid, $courseid, $state);
+        $token = self::get_rebuild_token($ruleid, $courseid) + 1;
+        self::get_rebuild_state_cache()->set(self::get_rebuild_state_key($ruleid, $courseid), $token);
 
-        return $state['token'];
+        return $token;
     }
 
     /**
@@ -672,23 +662,44 @@ class notificationsagent {
      *
      * @param int $ruleid Rule identifier
      * @param int $courseid Course identifier
-     * @return int
+     * @return int 0 when none is stored
      */
     public static function get_rebuild_token(int $ruleid, int $courseid): int {
-        return self::get_rebuild_state($ruleid, $courseid)['token'];
+        return (int) self::get_rebuild_state_cache()->get(self::get_rebuild_state_key($ruleid, $courseid));
+    }
+
+    /**
+     * Whether a later save asked for another rebuild of a rule in a course.
+     *
+     * Only a higher token says so. A cache may lose its entries at any moment, and a rebuild skipped for that would
+     * leave the rule with no trigger, since the save has deleted them; one done twice changes nothing.
+     *
+     * @param int $ruleid Rule identifier
+     * @param int $courseid Course identifier
+     * @param int $token Token of the rebuild
+     * @return bool
+     */
+    public static function is_rebuild_superseded(int $ruleid, int $courseid, int $token): bool {
+        return self::get_rebuild_token($ruleid, $courseid) > $token;
     }
 
     /**
      * Set whether a trigger rebuild is in progress for a rule and course.
+     *
+     * Kept apart from the token, which a save may raise meanwhile, and with its time: a process that is killed never
+     * takes the mark away.
      *
      * @param int $ruleid Rule identifier
      * @param int $courseid Course identifier
      * @param bool $inprogress Rebuild in progress flag
      */
     public static function set_rebuild_in_progress(int $ruleid, int $courseid, bool $inprogress): void {
-        $state = self::get_rebuild_state($ruleid, $courseid);
-        $state['inprogress'] = $inprogress;
-        self::set_rebuild_state($ruleid, $courseid, $state);
+        $key = self::get_rebuild_state_key($ruleid, $courseid) . '_busy';
+        if ($inprogress) {
+            self::get_rebuild_state_cache()->set($key, self::now());
+        } else {
+            self::get_rebuild_state_cache()->delete($key);
+        }
     }
 
     /**
@@ -699,7 +710,9 @@ class notificationsagent {
      * @return bool
      */
     public static function is_rebuild_in_progress(int $ruleid, int $courseid): bool {
-        return self::get_rebuild_state($ruleid, $courseid)['inprogress'];
+        $since = self::get_rebuild_state_cache()->get(self::get_rebuild_state_key($ruleid, $courseid) . '_busy');
+
+        return $since !== false && (int) $since > self::now() - self::REBUILD_LIMIT;
     }
 
     /**
@@ -917,6 +930,11 @@ class notificationsagent {
             !$duringrebuild
             && self::is_rebuild_in_progress($subplugin->rule->id, $courseid)
         ) {
+            return;
+        }
+
+        // The tasks bring every course of a category, and the engine would skip the rule there.
+        if ($subplugin->names_activity_of_another_course((int) $courseid)) {
             return;
         }
 

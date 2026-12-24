@@ -106,7 +106,7 @@ classes/engine/                        evaluates a rule for a course and user, r
 classes/notificationplugin.php         base of every subplugin (+ condition/action/ac bases)
 classes/external/                      the 9 web services (db/services.php)
 classes/task/                          hourly trigger cron, adhoc trigger rebuild, adhoc scheduling of rules that
-                                       came to a course without a save there
+                                       came to a course without a save there, adhoc notice of a paused rule
 classes/observer.php, db/events.php    events that re-evaluate rules
 classes/reportbuilder/                 the system report behind report.php
 classes/privacy/provider.php           privacy for the 8 own tables
@@ -134,6 +134,10 @@ yui/src/form/                          the rule form's YUI module (upstream code
 - **A rule's owner is `createdby`; the course capability is not ownership.** Students hold
   `deleterule`, `updaterulestatus`, `createrule` and `editrule` by default for their own rules,
   so every door that takes a rule id checks the rule's course and its owner or `manageallrule`.
+  A required rule (`forced = 0`) is not its owner's to change, and managing somebody else's rule is asked in every course it
+  is assigned to (`rule::may_manage_elsewhere()`), because a save rewrites it everywhere and changes its owner.
+- **The report row's user is who the rule was evaluated for; the recipient is in its JSON** (`local\recipient`). Every reader
+  of the row (report, export) asks `recipient::sql_is_another()`; a new action that names a person stores it under `UI_USER`.
 - **A trigger is a wake-up call, never a verdict.** `notificationsagent_cache` and `notificationsagent_triggers` say when to
   look; `evaluate()` of each condition reads the live fact, since a cached answer outlived it (a student who came back was
   told every day they had been away). Only `activitynewcontent` and `activitymodified` decide from their cache row, the one
@@ -143,6 +147,11 @@ yui/src/form/                          the rule form's YUI module (upstream code
   never moves the count.
 - **Every trigger the cron reads leaves the due set** (deleted or dated later): the queue has no lower bound, so a row left due
   would be read every hour ahead of the others. A hidden course and a paused rule are left out by the query and stay due.
+- **`rebuildstate` may vanish at any moment.** Only a higher token cancels a rebuild; a missing one never does.
+- **`cmid` is a group or a calendar event in three conditions.** Ask `get_activity_cmid()`, or
+  `names_activity_of_another_course()`, never the parameter.
+- **A group is also deleted by a course deletion and by a restore over the course**, and the rules go after it: its
+  observers use `broken_rule::pause_and_notify_later()`.
 - **A catch-up is not a save.** Tasks and rebuilds nobody asked for in the editor (`set_catchup(true)`) announce no date older
   than a week or than the upgrade (`catchupsince`); a new door that schedules rules goes through `schedule_rules_task`.
 

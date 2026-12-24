@@ -55,6 +55,10 @@ class notificationscondition_sessionstart_observer {
         if ($event->courseid == SITEID || !isloggedin()) {
             return;
         }
+        // Somebody else looking around as the user: they have not been there.
+        if (\core\session\manager::is_loggedinas()) {
+            return;
+        }
 
         $userid = $event->userid;
         $courseid = $event->courseid;

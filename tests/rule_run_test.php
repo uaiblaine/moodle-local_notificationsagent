@@ -770,6 +770,129 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * A tutor chosen as the recipient is told about each student; a student chosen as the recipient, about themselves.
+     *
+     * @return void
+     */
+    public function test_a_chosen_tutor_is_told_about_each_student(): void {
+        $tutor = $this->getDataGenerator()->create_and_enrol($this->course, 'teacher');
+        $context = \context_course::instance($this->course->id);
+        $this->assertFalse(has_capability('local/notificationsagent:managecourserule', $context, $tutor));
+        $away = [['sessionend', '{"time":' . DAYSECS . '}']];
+        $this->make_rule($away, [['usermessageagent', $this->message_to($tutor, '{User_FirstName} is away')]]);
+        $this->make_rule($away, [['usermessageagent', $this->message_to($this->bia, 'To Bia about {User_FirstName}')]]);
+        $this->view_course($this->ana, self::START);
+        $this->view_course($this->bia, self::START);
+
+        $this->hours(self::START + DAYSECS + HOURSECS, 2);
+
+        $this->assertEqualsCanonicalizing(['Ana is away', 'Bia is away', 'To Bia about Bia'], $this->texts());
+    }
+
+    /**
+     * Rules that name an activity of one course: alone, and beside a condition any course meets.
+     *
+     * @return array
+     */
+    public static function other_course_provider(): array {
+        return [
+            'The activity alone' => [false],
+            'Beside a date of the course' => [true],
+        ];
+    }
+
+    /**
+     * A category rule about an activity of one course says nothing in the others.
+     *
+     * @param bool $withdate Whether the rule has a condition that brings it to every course
+     * @return void
+     */
+    #[DataProvider('other_course_provider')]
+    public function test_a_rule_about_an_activity_stays_in_its_course(bool $withdate): void {
+        global $DB;
+
+        $other = $this->getDataGenerator()->create_course(['startdate' => self::START, 'enddate' => self::START + 90 * DAYSECS]);
+        $this->getDataGenerator()->create_and_enrol($other, 'student', ['firstname' => 'Caio']);
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
+        $ending = json_encode(['time' => 100 * DAYSECS, 'cmid' => $page->cmid]);
+        $conditions = [['activityend', $ending, 0, $page->cmid]];
+        if ($withdate) {
+            $conditions[] = ['coursestart', '{"time":0}'];
+        }
+        $ruleid = $this->make_rule($conditions, [['messageagent', self::MESSAGE]], 1, 1, null, [
+            'category' => $this->course->category,
+        ]);
+
+        $this->night(self::START + HOURSECS);
+        $scheduled = $DB->record_exists('notificationsagent_triggers', ['ruleid' => $ruleid, 'courseid' => $other->id]);
+        $this->assertSame($withdate, $scheduled, 'only the date is scheduled in the other course');
+        $this->hours(self::START + 2 * HOURSECS, 1);
+
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Hello Bia'], $this->texts());
+        $this->assertFalse($DB->record_exists('notificationsagent_triggers', ['courseid' => $other->id]));
+    }
+
+    /**
+     * Somebody logged in as a student leaves the student's pop-up and first visits to the student.
+     *
+     * @return void
+     */
+    public function test_a_login_as_a_student_is_not_the_student(): void {
+        global $DB;
+
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
+        $this->make_rule([['sessionstart', '{"time":' . DAYSECS . '}']], [['messageagent', self::MESSAGE]]);
+        $this->make_rule(
+            [['activitystudentend', json_encode(['time' => DAYSECS, 'cmid' => $page->cmid]), 0, $page->cmid]],
+            [['messageagent', self::MESSAGE]]
+        );
+        $popup = new \notificationsaction_bootstrapnotifications\bootstrapmessages();
+        $popup->set('userid', $this->ana->id)->set('courseid', $this->course->id)->set('message', 'For Ana')->save();
+        $anas = ['userid' => $this->ana->id];
+        $visit = function () use ($page): void {
+            $this->trigger_at(
+                \core\event\course_viewed::create(['context' => \context_course::instance($this->course->id)]),
+                self::START
+            );
+            $event = \mod_page\event\course_module_viewed::create([
+                'context' => \context_module::instance($page->cmid),
+                'objectid' => $page->id,
+            ]);
+            $this->trigger_at($event, self::START);
+        };
+
+        \core\session\manager::loginas($this->ana->id, \context_system::instance());
+        $visit();
+        foreach (['crseview', 'cmview', 'triggers'] as $table) {
+            $this->assertFalse($DB->record_exists('notificationsagent_' . $table, $anas), $table);
+        }
+        $this->assertTrue($DB->record_exists('notificationsagent_bootstrap', $anas));
+
+        // What the site's log says of that visit is not hers either.
+        foreach (
+            [
+                ['\\core\\event\\course_viewed', \context_course::instance($this->course->id), $this->course->id],
+                ['\\mod_page\\event\\course_module_viewed', \context_module::instance($page->cmid), $page->cmid],
+            ] as [$name, $context, $instanceid]
+        ) {
+            $DB->insert_record('logstore_standard_log', (object) [
+                'eventname' => $name, 'component' => 'core', 'action' => 'viewed', 'target' => 'course', 'crud' => 'r',
+                'edulevel' => 2, 'contextid' => $context->id, 'contextlevel' => $context->contextlevel,
+                'contextinstanceid' => $instanceid, 'userid' => $this->ana->id, 'courseid' => $this->course->id,
+                'timecreated' => self::START - DAYSECS, 'realuserid' => get_admin()->id,
+            ]);
+        }
+
+        // Control: her own visit shows the pop-up and starts both counts, from that moment.
+        $this->setUser($this->ana);
+        $visit();
+        $this->assertFalse($DB->record_exists('notificationsagent_bootstrap', $anas));
+        $this->assertEquals(self::START, $DB->get_field('notificationsagent_crseview', 'firstaccess', $anas));
+        $this->assertEquals(self::START, $DB->get_field('notificationsagent_cmview', 'firstaccess', $anas));
+        $this->assertSame(2, $DB->count_records('notificationsagent_triggers', $anas));
+    }
+
+    /**
      * An active rule, through the same rows a save writes.
      *
      * @param array $conditions Each: plugin name, parameters, complementary, item id

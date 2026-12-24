@@ -699,11 +699,50 @@ final class itemgraded_test extends \advanced_testcase {
         $item->set_hidden(time() + DAYSECS);
         $this->assertFalse($evaluate((int) $student->id));
 
+        // The date it was hidden until has passed: the gradebook shows it.
+        $item->set_hidden(time() - DAYSECS);
+        $this->assertTrue($evaluate((int) $student->id));
+
         $item->set_hidden(0);
         $this->assertTrue($evaluate((int) $student->id));
         $grade = \grade_grade::fetch(['itemid' => $item->id, 'userid' => $student->id]);
         $grade->set_hidden(1);
         $this->assertFalse($evaluate((int) $student->id));
+        $grade->set_hidden(time() - DAYSECS);
+        $this->assertTrue($evaluate((int) $student->id));
+    }
+
+    /**
+     * A grade that will meet the condition once it is shown is waited for until that day; no other grade is.
+     */
+    public function test_a_grade_hidden_until_a_date_is_waited_for(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+
+        $student = self::getDataGenerator()->create_and_enrol(self::$coursetest, 'student');
+        $assign = self::getDataGenerator()->create_module('assign', ['course' => self::$coursetest->id, 'grade' => 100]);
+        $item = \grade_item::fetch(['itemmodule' => 'assign', 'iteminstance' => $assign->id, 'courseid' => self::$coursetest->id]);
+        $item->update_final_grade($student->id, 80);
+        $estimate = function (string $operator, array $chosen) use ($student, $assign): ?int {
+            $context = new evaluationcontext();
+            $context->set_courseid(self::$coursetest->id);
+            $context->set_userid($student->id);
+            $context->set_complementary(false);
+            $context->set_params(json_encode(['cmid' => $assign->cmid, 'op' => $operator, 'grade' => 50] + $chosen));
+
+            return self::$subplugin->estimate_next_time($context);
+        };
+
+        foreach ([['gradeitemid' => (int) $item->id], []] as $chosen) {
+            $until = time() + DAYSECS;
+            $item->set_hidden($until);
+            $this->assertSame($until, $estimate('>', $chosen));
+            $this->assertNull($estimate('<', $chosen));
+            $item->set_hidden(1);
+            $this->assertNull($estimate('>', $chosen));
+            $item->set_hidden(0);
+            $this->assertEqualsWithDelta(time(), $estimate('>', $chosen), 60);
+        }
     }
 
     /**
