@@ -75,21 +75,11 @@ class activitymodified extends notificationconditionplugin {
      */
     public function evaluate(evaluationcontext $context): bool {
         // Params being like "time": "cmid":"" .
-        global $DB;
-
         $meetcondition = false;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
         $timeaccess = $context->get_timeaccess();
-        $conditionid = $this->get_id();
         $cmid = (json_decode($context->get_params()))->{self::UI_ACTIVITY};
 
-        $timelastsend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
+        $timelastsend = $this->get_recorded($context);
 
         if (empty($timelastsend)) {
             return self::get_any_new_content($cmid, $timeaccess);
@@ -226,6 +216,15 @@ class activitymodified extends notificationconditionplugin {
      * @return bool
      */
     public function is_generic() {
+        return true;
+    }
+
+    /**
+     * When the activity was modified is written down by the event alone; its files tell it for a minute.
+     *
+     * @return bool
+     */
+    public function is_known_by_event_only(): bool {
         return true;
     }
 

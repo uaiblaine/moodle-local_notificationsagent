@@ -199,6 +199,13 @@ abstract class notificationplugin {
     private $type;
 
     /**
+     * Whether the last save changed what the rule asks ({@see self::has_changed()}).
+     *
+     * @var bool
+     */
+    private $changed = false;
+
+    /**
      * The course module the last {@see self::validation()} found the element naming, or null.
      *
      * @var int|null
@@ -700,6 +707,15 @@ abstract class notificationplugin {
     }
 
     /**
+     * Whether the last save inserted or deleted the element, or gave it other parameters.
+     *
+     * @return bool
+     */
+    public function has_changed(): bool {
+        return $this->changed;
+    }
+
+    /**
      * Save data (insert/update/delete)
      *
      * An update or a delete writes only a row of the rule being saved: the element's id comes from
@@ -729,6 +745,7 @@ abstract class notificationplugin {
                 throw new moodle_exception('errorinserting', 'notificationplugin');
             }
             $this->set_id($dataplugin->id);
+            $this->changed = true;
             return true;
 
             // Update plugin.
@@ -739,7 +756,8 @@ abstract class notificationplugin {
                 throw new moodle_exception('errorupdating', 'notificationplugin');
             }
             // The dates worked out from the old parameters, and the events recorded for them, say nothing about the new ones.
-            if ($this->get_type() != self::TYPE_ACTION && $stored !== $dataplugin->parameters) {
+            $this->changed = $stored !== $dataplugin->parameters;
+            if ($this->get_type() != self::TYPE_ACTION && $this->changed) {
                 $DB->delete_records('notificationsagent_cache', ['conditionid' => $id]);
             }
             return true;
@@ -749,6 +767,7 @@ abstract class notificationplugin {
             if (!$DB->delete_records($table, ['id' => $id])) {
                 throw new moodle_exception('errordeleting', 'notificationplugin');
             }
+            $this->changed = true;
 
             if ($this->get_type() != self::TYPE_ACTION) {
                 if (!$DB->delete_records('notificationsagent_cache', ['conditionid' => $id])) {

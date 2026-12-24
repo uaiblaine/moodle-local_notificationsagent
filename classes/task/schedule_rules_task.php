@@ -89,8 +89,8 @@ class schedule_rules_task extends adhoc_task {
     /**
      * Schedule a rule, or every rule that applies, in one course.
      *
-     * A rule that a category brings to the course and that is evaluated student by student is left to the students'
-     * next event: the category may hold years of courses, and only a date never comes again.
+     * A rule about what each student does that a category brings to the course is left to the students' next event: the
+     * category may hold years of courses, and only a date never comes again.
      *
      * @param int $courseid Course id
      * @param int $ruleid Rule id, or 0 for every rule
@@ -110,7 +110,10 @@ class schedule_rules_task extends adhoc_task {
                     'notificationsagent_context',
                     ['ruleid' => $id, 'contextid' => CONTEXT_COURSE, 'objectid' => $courseid]
                 );
-                if ((!$assigned && !rule::is_rule_generic($id)) || self::is_scheduled($id, $courseid)) {
+                if (
+                    self::is_scheduled($id, $courseid)
+                    || (!$assigned && rule::create_instance($id)?->is_about_each_student())
+                ) {
                     continue;
                 }
             }

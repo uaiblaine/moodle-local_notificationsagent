@@ -159,15 +159,25 @@ yui/src/form/                          the rule form's YUI module (upstream code
 - **A group is also deleted by a course deletion and by a restore over the course**, and the rules go after it: its
   observers use `broken_rule::pause_and_notify_later()`.
 - **A save schedules nobody new outside its own course; it wakes what waits** (`rule::wake_triggers()`: due now, for the
-  engine to ask with the new conditions). A trigger is one user's, and tells nothing about the course or the class: read as
-  "the rule is under way here", one visit wrote to a class of last year. A row with `ruleoff` (interval, end, stop) is left.
+  engine to ask), and only when an element changed (`has_changed()`): thousands due at once hold the queue. A trigger is one
+  user's, and tells nothing about the course or the class: read as "the rule is under way here", one visit wrote to a class of
+  last year. A row with `ruleoff` (interval, end, stop) is left.
 - **A cache row belongs to the parameters it was worked out from**: an edit that changes them drops it
-  (`insert_update_delete()`), one that does not keeps the news a rule holds.
+  (`insert_update_delete()`), one that does not keeps the news a rule holds, in its own course too: no save or rebuild deletes
+  or estimates the rows of a condition that `is_known_by_event_only()`.
+- **An edit may turn a rule of the course into one about each student, or back.** The count, the interval and the news were
+  recorded under the other user: ask `rule::count_firings()`, `rule::get_last_fired()` and `get_recorded()`, never the
+  `launched` or cache row of the evaluated user. A save deletes elements first, so the dates that stay are scheduled.
+- **What a student does wakes a rule about them; nothing else does** (`rule::is_about_each_student()`, the one answer for
+  `schedule_rules_task` and `is_missed_moment()`). A category holds years of courses, so in a catch-up a day of the week, a date
+  of the calendar (`is_same_in_every_course()`), an exception or a restriction schedules no class there; only a course's own date
+  does. A new condition about each student needs an observer or a task of its own, or `is_woken_by_nothing()`.
+- **A `ruleoff` with no date is a stop from before the upgrade**: it holds back catch-ups, never an event of that student.
 - **A catch-up is not a save.** Tasks and rebuilds nobody asked for in the editor (`set_catchup(true)`) announce no date older
   than a week or than the upgrade (`catchupsince`); a new door that schedules rules goes through `schedule_rules_task`. The age
   is the whole rule's (`is_missed_moment()`), whichever condition or exception is scheduled: any of them brings the rule to be
-  evaluated. An exception or a restriction about each student is judged by the dates too; a condition about each student is not.
-  So an element that keeps a rule from firing must name its next date, be woken by an observer, or be asked again a day later
+  evaluated. An exception or a restriction about each student is judged by the dates too; a condition about each student is asked
+  no age. So an element that keeps a rule from firing must name its next date, be woken by an observer, or be asked again a day later
   (`rule::reschedule()`, `is_seen_by_task_only()`): a task will not bring an old date back. A condition only an event can date (`is_known_by_event_only()`) is left as it is.
 
 ## Testing notes

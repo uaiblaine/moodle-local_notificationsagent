@@ -194,6 +194,25 @@ abstract class notificationconditionplugin extends notificationplugin {
     }
 
     /**
+     * Whether a condition about a date is about one of the calendar, the same in every course, and so tells nothing of
+     * whether a course is under way.
+     *
+     * @return bool
+     */
+    public function is_same_in_every_course(): bool {
+        return false;
+    }
+
+    /**
+     * Whether neither an event nor a task of its own wakes a condition about each student.
+     *
+     * @return bool
+     */
+    public function is_woken_by_nothing(): bool {
+        return false;
+    }
+
+    /**
      * Whether only the event that writes the condition's rows knows what it is about, so nothing can estimate them again.
      *
      * @return bool
@@ -212,6 +231,34 @@ abstract class notificationconditionplugin extends notificationplugin {
     }
 
     /**
+     * When the latest event the condition recorded for the evaluated user happened.
+     *
+     * An edit may make a rule of the whole course one about each student, or the reverse: what it holds was recorded
+     * before under the other.
+     *
+     * @param evaluationcontext $context The evaluation context
+     *
+     * @return int 0 for none
+     */
+    protected function get_recorded(evaluationcontext $context): int {
+        global $DB;
+
+        $params = ['conditionid' => $this->get_id(), 'courseid' => $context->get_courseid()];
+        $usersql = '';
+        if ((int) $context->get_userid() !== notificationsagent::GENERIC_USERID) {
+            $usersql = ' AND userid IN (:userid, :generic)';
+            $params += ['userid' => (int) $context->get_userid(), 'generic' => notificationsagent::GENERIC_USERID];
+        }
+
+        return (int) $DB->get_field_select(
+            'notificationsagent_cache',
+            'MAX(startdate)',
+            'conditionid = :conditionid AND courseid = :courseid' . $usersql,
+            $params
+        );
+    }
+
+    /**
      * Whether something that happened at a moment came after the rule last fired for the evaluated user.
      *
      * For a condition whose fact is an event and leaves nothing to read again: what the rule has told once is not
@@ -223,9 +270,7 @@ abstract class notificationconditionplugin extends notificationplugin {
      * @return bool
      */
     protected static function is_untold($happened, evaluationcontext $context): bool {
-        $launched = $context->get_rule()?->get_launched($context);
-
-        return !$launched || $happened > $launched->timemodified;
+        return $happened > (int) $context->get_rule()?->get_last_fired($context);
     }
 
     /**
@@ -240,6 +285,8 @@ abstract class notificationconditionplugin extends notificationplugin {
      * @return void
      */
     public function save($action, $data, $complementary, &$arraytimer, $students = []) {
+        global $DB;
+
         $courseid = $data->courseid;
 
         $dataplugin = new \stdClass();
@@ -259,15 +306,24 @@ abstract class notificationconditionplugin extends notificationplugin {
                 return;
             }
 
-            // Delete cache for this condition.
-            notificationsagent::set_timer_cache(
-                ["(courseid = :courseid AND conditionid = :conditionid)"],
-                [],
-                [
-                    'courseid'    => $courseid,
-                    'conditionid' => $dataplugin->id,
-                ]
-            );
+            // Delete cache for this condition, but for the events it recorded: nothing would bring them back.
+            $recorded = null;
+            if ($this->is_known_by_event_only()) {
+                $recorded = $DB->get_field(
+                    'notificationsagent_cache',
+                    'MAX(startdate)',
+                    ['courseid' => $courseid, 'conditionid' => $dataplugin->id]
+                );
+            } else {
+                notificationsagent::set_timer_cache(
+                    ["(courseid = :courseid AND conditionid = :conditionid)"],
+                    [],
+                    [
+                        'courseid'    => $courseid,
+                        'conditionid' => $dataplugin->id,
+                    ]
+                );
+            }
 
             if (!notificationsagent::is_course_visible_for_rules($courseid)) {
                 return;
@@ -319,9 +375,9 @@ abstract class notificationconditionplugin extends notificationplugin {
                     $arraytimer[$student->id]['conditionid'] = $dataplugin->id;
                 }
             } else {
-                $cache = $this->estimate_next_time($contextevaluation);
+                $cache = $recorded ?: $this->estimate_next_time($contextevaluation);
                 $studentid = notificationsagent::GENERIC_USERID;
-                if (!empty($cache)) {
+                if (!empty($cache) && !$recorded) {
                     $insertdata[] = [
                             'userid' => $studentid,
                             'courseid' => $courseid,

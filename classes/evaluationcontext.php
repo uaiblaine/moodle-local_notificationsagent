@@ -295,9 +295,7 @@ class evaluationcontext {
      * @return bool $isevaluate Is the context evaluable?
      */
     public function is_evaluate($rule) {
-        $record = $rule->get_launched($this);
-
-        return (empty($record) ? 0 : (int) $record->timesfired) < (int) $rule->get_timesfired();
+        return $rule->count_firings($this) < (int) $rule->get_timesfired();
     }
 
     /**
