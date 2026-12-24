@@ -629,7 +629,7 @@ final class timeline {
 
         // The rule goes on for whom it began for, the student or the class.
         $personal = self::is_personal($rule);
-        $before = $told ?: ($personal ? [] : array_filter(
+        $before = array_merge($told, $personal ? [] : array_filter(
             array_merge([], ...array_values($this->sent[$r][$c] ?? [])),
             fn(int $hour): bool => $hour >= ($rule['shared'] ?? self::EVER)
         ));
