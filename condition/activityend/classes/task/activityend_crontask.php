@@ -70,6 +70,7 @@ class activityend_crontask extends scheduled_task {
             $context->set_params($subplugin->get_parameters());
             $context->set_complementary($subplugin->get_iscomplementary());
             $context->set_timeaccess($this->get_timestarted());
+            $context->set_catchup(true);
             if (!empty($courses)) {
                 foreach ($courses as $courseid) {
                     $context->set_courseid($courseid);

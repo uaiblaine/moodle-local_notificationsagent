@@ -105,7 +105,7 @@ final class activitycompleted_observer_test extends \advanced_testcase {
                 'enablecompletion' => true,
             ])
         );
-        self::$user = self::getDataGenerator()->create_user();
+        self::$user = self::getDataGenerator()->create_and_enrol(self::$course, 'student');
         self::setUser(self::$user);
         self::$context = new evaluationcontext();
         self::$context->set_userid(self::$user->id);

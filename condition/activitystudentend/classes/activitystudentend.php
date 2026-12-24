@@ -79,31 +79,20 @@ class activitystudentend extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
         $timeaccess = $context->get_timeaccess();
         $params = json_decode($context->get_params());
         $meetcondition = false;
 
         // Timestart es el tiempo de primer acceso más time.
-        $lastaccess = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
+        // Check own plugin table.
+        $lastaccess = self::get_cmlastaccess($userid, $courseid, $params->{self::UI_ACTIVITY});
 
         if (empty($lastaccess)) {
-            // Check own plugin table.
-            $lastaccess = self::get_cmlastaccess($userid, $courseid, $params->{self::UI_ACTIVITY});
-
-            if (empty($lastaccess)) {
-                return $meetcondition;
-            }
-            $lastaccess += $params->{self::UI_TIME};
+            return $meetcondition;
         }
+        $lastaccess += $params->{self::UI_TIME};
 
         ($timeaccess >= $lastaccess) ? $meetcondition = true : $meetcondition = false;
         return $meetcondition;

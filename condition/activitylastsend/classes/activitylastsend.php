@@ -76,24 +76,12 @@ class activitylastsend extends notificationconditionplugin {
      */
     public function evaluate(evaluationcontext $context): bool {
         // Params being like "time": "cmid":"" .
-        global $DB;
-        $meetcondition = false;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
+        $params = json_decode($context->get_params(), false);
+        $time = $params->{self::UI_TIME};
         $timeaccess = $context->get_timeaccess();
-        $conditionid = $this->get_id();
+        $lastsend = self::get_cmidfiles($params->{self::UI_ACTIVITY}, $context->get_userid(), $time, $timeaccess);
 
-        $timelastsend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
-
-        if (!empty($timelastsend)) {
-            ($timeaccess >= $timelastsend) ? $meetcondition = true : $meetcondition = false;
-        }
-        return $meetcondition;
+        return !empty($lastsend->timemodified) && $timeaccess >= $lastsend->timemodified + $time;
     }
 
     /** Estimate next time when this condition will be true.

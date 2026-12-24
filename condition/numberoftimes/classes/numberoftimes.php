@@ -37,6 +37,7 @@ namespace notificationscondition_numberoftimes;
 use local_notificationsagent\evaluationcontext;
 use local_notificationsagent\form\editrule_form;
 use local_notificationsagent\notificationconditionplugin;
+use local_notificationsagent\notificationsagent;
 
 /**
  * Class representing the numberoftimes condition plugin.
@@ -107,7 +108,23 @@ class numberoftimes extends notificationconditionplugin {
      * @param evaluationcontext $context |null collection of variables to evaluate the condition.
      */
     public function estimate_next_time(evaluationcontext $context) {
-        return null;
+        global $DB;
+
+        if ($context->is_complementary()) {
+            return null;
+        }
+        $params = json_decode((string) $context->get_params(), false);
+        $launched = $DB->get_record('notificationsagent_launched', [
+            'ruleid' => $this->rule->id,
+            'userid' => $context->get_userid(),
+            'courseid' => $context->get_courseid(),
+        ]);
+        // Never fired for the user, it is true already; fired its number of times, it will not be again.
+        if (!$launched || $launched->timesfired >= $params->{self::N_TIMES}) {
+            return null;
+        }
+
+        return max(notificationsagent::now(), $launched->timemodified + $params->{self::UI_TIME});
     }
 
     /**

@@ -171,7 +171,7 @@ final class usergroupadd_test extends \advanced_testcase {
         return [
                 'Without cache or group' => [1701598161, false, notificationplugin::COMPLEMENTARY_CONDITION, false, false],
                 'In group but without cache' => [1701511761, false, notificationplugin::COMPLEMENTARY_CONDITION, true, true],
-                'Cached but without group' => [1701691707, true, notificationplugin::COMPLEMENTARY_CONDITION, false, true],
+                'Cached but without group' => [1701691707, true, notificationplugin::COMPLEMENTARY_CONDITION, false, false],
                 'Cached and in group' => [1703498961, true, notificationplugin::COMPLEMENTARY_CONDITION, true, true],
         ];
     }

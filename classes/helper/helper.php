@@ -105,7 +105,7 @@ class helper {
     }
 
     /**
-     * Get the URL for a specific module in a course.
+     * Get the URL for a specific module in a course, or the course's for a module that is gone or has no page.
      *
      * @param int $courseid The ID of the course.
      * @param int $cmid The ID of the course module.
@@ -113,10 +113,7 @@ class helper {
      * @return moodle_url The URL of the course module.
      */
     public static function get_module_url($courseid, $cmid) {
-        return new moodle_url(
-            get_fast_modinfo($courseid)->get_cm($cmid)->url->get_path(),
-            ['id' => $cmid]
-        );
+        return get_fast_modinfo($courseid)->cms[$cmid]->url ?? self::get_course_url($courseid);
     }
 
     /**
@@ -130,7 +127,9 @@ class helper {
     public static function get_follow_link($context) {
         $conditions = $context->get_rule()->get_conditions();
         $condition = $conditions[$context->get_triggercondition()] ?? '';
-        $cmid = !empty($condition) ? ((json_decode($condition->get_parameters()))->cmid ?? '') : '';
+        // Asked of the condition: the same parameter names a group or a calendar event in some of them.
+        $cmid = !empty($condition)
+            ? $condition->get_activity_cmid(json_decode($condition->get_parameters(), true), $context->get_courseid()) : '';
 
         return !empty($cmid)
                 ? self::get_module_url($context->get_courseid(), $cmid)
@@ -346,39 +345,17 @@ class helper {
     }
 
     /**
-     * Get the course cache
+     * Get the dates of a course
+     *
+     * Read every time: a course reset and a restore write them with no event, so no copy can tell it is old.
      *
      * @param int $courseid The ID of the course.
      *
-     * @return \stdClass A course object
+     * @return \stdClass The course's id, start date and end date
      */
-    public static function get_cache_course($courseid) {
+    public static function get_course_dates($courseid) {
         global $DB;
-        $cache = \cache::make('local_notificationsagent', 'course');
-        $coursecache = $cache->get($courseid) ? $cache->get($courseid) : null;
-        if (is_null($coursecache)) {
-            if ($coursecache = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST)) {
-                $cache->set($courseid, $coursecache);
-            }
-        }
 
-        return $coursecache;
-    }
-
-    /**
-     * Set the course cache
-     *
-     * @param int $courseid The ID of the course.
-     *
-     * @return \stdClass A course object
-     */
-    public static function set_cache_course($courseid) {
-        global $DB;
-        $cache = \cache::make('local_notificationsagent', 'course');
-        if ($coursecache = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST)) {
-            $cache->set($courseid, $coursecache);
-        }
-
-        return $coursecache;
+        return $DB->get_record('course', ['id' => $courseid], 'id, startdate, enddate', MUST_EXIST);
     }
 }

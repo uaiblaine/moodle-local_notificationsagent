@@ -125,21 +125,20 @@ final class forumnoreply_test extends \advanced_testcase {
     #[DataProvider('dataprovider')]
     public function test_evaluate($timeaccess, $param, $expected, $complementary): void {
         $this->mock_clock_with_frozen($timeaccess);
+        $generator = self::getDataGenerator()->get_plugin_generator('mod_forum');
+        $forum = $generator->create_instance(['course' => self::$coursetest->id]);
+        $param = json_encode(['cmid' => (int) $forum->cmid] + json_decode($param, true));
         self::$context->set_params($param);
         self::$context->set_timeaccess($timeaccess);
         self::$context->set_complementary($complementary);
         self::$subplugin->set_id(self::CONDITIONID);
 
-        global $DB;
-        $params = json_decode(self::$context->get_params(), true);
-        $objdb = new \stdClass();
-        $objdb->userid = self::$user->id;
-        $objdb->courseid = self::$coursetest->id;
-        $objdb->startdate = self::COURSE_DATESTART + $params['time'];
-        $objdb->pluginname = self::$subtype;
-        $objdb->conditionid = self::CONDITIONID;
-        // Insert.
-        $DB->insert_record('notificationsagent_cache', $objdb);
+        $generator->create_discussion((object) [
+            'course' => self::$coursetest->id,
+            'forum' => $forum->id,
+            'userid' => self::$user->id,
+            'timemodified' => self::COURSE_DATESTART,
+        ]);
 
         // Test evaluate.
         $result = self::$subplugin->evaluate(self::$context);

@@ -313,12 +313,8 @@ class provider implements
                 $select .= " AND userid {$usersql}";
                 $params += $userparams;
             }
-            $launchedrules = $DB->get_fieldset_select('notificationsagent_launched', 'DISTINCT ruleid', $select, $params);
             foreach (self::COURSE_USER_TABLES as $table) {
                 $DB->delete_records_select($table, $select, $params);
-            }
-            if ($launchedrules) {
-                \cache::make('local_notificationsagent', 'launched')->delete_many(array_map('intval', $launchedrules));
             }
         }
 

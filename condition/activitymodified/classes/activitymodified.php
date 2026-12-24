@@ -96,7 +96,8 @@ class activitymodified extends notificationconditionplugin {
         }
 
         if (!empty($timelastsend)) {
-            ($timeaccess >= $timelastsend) ? $meetcondition = true : $meetcondition = false;
+            $meetcondition = $timeaccess >= $timelastsend
+                && ($context->is_complementary() || self::is_untold($timelastsend, $context));
         }
         return $meetcondition;
     }

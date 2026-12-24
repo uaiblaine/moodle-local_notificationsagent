@@ -109,7 +109,7 @@ final class late_enrolment_test extends \advanced_testcase {
         $this->getDataGenerator()->enrol_user($sent->id, $this->course->id, 'student');
         $ruleid = $this->generic_rule([$condition => $parameters], 1);
         $this->run_condition_tasks([$condition], self::COURSE_START);
-        $this->run_trigger_cron(self::COURSE_START, $fireat);
+        $this->run_trigger_cron($fireat);
 
         // The convenient facts all say "schedule": the generic notification fired and the student has no row of their own.
         $this->assertSame(1, $this->reports($ruleid, (int) $sent->id));
@@ -141,7 +141,7 @@ final class late_enrolment_test extends \advanced_testcase {
         $this->getDataGenerator()->enrol_user($newcomer->id, $this->course->id, 'student');
         $this->assertSame(1, $this->triggers($ruleid, (int) $newcomer->id));
 
-        $this->run_trigger_cron($fireat, $late);
+        $this->run_trigger_cron($late);
         $this->assertSame(1, $this->reports($ruleid, (int) $sent->id));
         $this->assertSame(1, $this->reports($ruleid, (int) $newcomer->id));
     }
@@ -161,7 +161,7 @@ final class late_enrolment_test extends \advanced_testcase {
         $this->getDataGenerator()->enrol_user($early->id, $this->course->id, 'student');
         $ruleid = $this->generic_rule(['coursestart' => '{"time":86400}'], 2);
         $this->run_condition_tasks(['coursestart'], self::COURSE_START);
-        $this->run_trigger_cron(self::COURSE_START, $fireat);
+        $this->run_trigger_cron($fireat);
         $this->assertSame(1, $this->reports($ruleid, (int) $early->id));
 
         // The second generic notification is still due and reaches the early student with everybody.
@@ -174,14 +174,14 @@ final class late_enrolment_test extends \advanced_testcase {
         $late = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($late->id, $this->course->id, 'student');
         $this->assertSame(1, $this->triggers($ruleid, (int) $late->id));
-        $this->run_trigger_cron($fireat, $fireat + HOURSECS);
+        $this->run_trigger_cron($fireat + HOURSECS);
         $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
 
         // The early student misses the second generic notification.
         $manual = enrol_get_plugin('manual');
         $instance = $DB->get_record('enrol', ['courseid' => $this->course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
         $manual->update_user_enrol($instance, $early->id, ENROL_USER_SUSPENDED);
-        $this->run_trigger_cron($fireat + HOURSECS, $fireat + $runtime);
+        $this->run_trigger_cron($fireat + $runtime);
         $this->assertSame(2, (int) $DB->get_field('notificationsagent_launched', 'timesfired', [
             'ruleid' => $ruleid,
             'courseid' => $this->course->id,
@@ -197,12 +197,12 @@ final class late_enrolment_test extends \advanced_testcase {
         role_unassign($copyrole, $early->id, $this->coursecontext->id);
         role_assign($copyrole, $early->id, $this->coursecontext->id);
         $this->assertSame(1, $this->triggers($ruleid, (int) $early->id));
-        $this->run_trigger_cron($fireat + $runtime, $back);
+        $this->run_trigger_cron($back);
         $this->assertSame(2, $this->reports($ruleid, (int) $early->id));
 
         role_unassign($copyrole, $early->id, $this->coursecontext->id);
         role_assign($copyrole, $early->id, $this->coursecontext->id);
-        $this->run_trigger_cron($back, $back + 7 * DAYSECS);
+        $this->run_trigger_cron($back + 7 * DAYSECS);
 
         // The students' own triggers come due again after the runtime: two sends each is the limit.
         $this->assertSame(2, $this->reports($ruleid, (int) $early->id));
@@ -218,7 +218,7 @@ final class late_enrolment_test extends \advanced_testcase {
         $fireat = self::COURSE_END - 10 * DAYSECS;
         $ruleid = $this->generic_rule(['coursestart' => '{"time":86400}', 'courseend' => '{"time":864000}'], 2);
         $this->run_condition_tasks(['coursestart', 'courseend'], self::COURSE_START);
-        $this->run_trigger_cron(self::COURSE_START, $fireat);
+        $this->run_trigger_cron($fireat);
         $this->assertSame(1, $this->generic_waves($ruleid));
 
         // Both observers have a condition of the rule to schedule from.
@@ -230,7 +230,7 @@ final class late_enrolment_test extends \advanced_testcase {
         $this->getDataGenerator()->enrol_user($late->id, $this->course->id, 'student');
         $this->assertSame(1, $this->triggers($ruleid, (int) $late->id));
 
-        $this->run_trigger_cron($fireat, $fireat + HOURSECS);
+        $this->run_trigger_cron($fireat + HOURSECS);
         $this->assertSame(1, $this->reports($ruleid, (int) $late->id));
     }
 
@@ -248,7 +248,7 @@ final class late_enrolment_test extends \advanced_testcase {
         $fireat = self::COURSE_END - 10 * DAYSECS;
         $ruleid = $this->generic_rule(['coursestart' => '{"time":86400}', 'courseend' => '{"time":864000}'], 2);
         $this->run_condition_tasks(['coursestart', 'courseend'], self::COURSE_START);
-        $this->run_trigger_cron(self::COURSE_START, $fireat);
+        $this->run_trigger_cron($fireat);
 
         $due = $fireat + HOURSECS;
         $this->mock_clock_with_frozen($due);
@@ -271,7 +271,7 @@ final class late_enrolment_test extends \advanced_testcase {
         }
         $this->assertSame(2, $this->triggers($ruleid, (int) $twice->id));
 
-        $this->run_trigger_cron($fireat, $due);
+        $this->run_trigger_cron($due);
         $this->assertSame(1, $this->reports($ruleid, (int) $twice->id));
         // Control: the cron does evaluate a student's own trigger.
         $this->assertSame(1, $this->reports($ruleid, (int) $once->id));
@@ -291,7 +291,7 @@ final class late_enrolment_test extends \advanced_testcase {
 
         $ruleid = $this->generic_rule([$condition => $parameters], 1);
         $this->run_condition_tasks([$condition], self::COURSE_START);
-        $this->run_trigger_cron(self::COURSE_START, $fireat);
+        $this->run_trigger_cron($fireat);
         $this->assertSame(1, $this->generic_waves($ruleid));
 
         $this->mock_clock_with_frozen($fireat + HOURSECS);
@@ -393,15 +393,13 @@ final class late_enrolment_test extends \advanced_testcase {
     }
 
     /**
-     * Run the trigger cron over the triggers due between two moments.
+     * Run the trigger cron.
      *
-     * @param int $lastrun When it last ran
      * @param int $time When it runs
      * @return void
      */
-    private function run_trigger_cron(int $lastrun, int $time): void {
+    private function run_trigger_cron(int $time): void {
         $this->mock_clock_with_frozen($time);
-        set_config('cronlastrun', $lastrun, 'local_notificationsagent');
         $task = \core\task\manager::get_scheduled_task(notificationsagent_trigger_cron::class);
         $task->set_timestarted($time);
         ob_start();

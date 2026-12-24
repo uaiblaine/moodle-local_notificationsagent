@@ -267,7 +267,6 @@ class privateforummessage extends notificationactionplugin {
         $placeholdershuman = json_decode($params);
         $postsubject = format_text($placeholdershuman->{self::UI_TITLE}, FORMAT_PLAIN);
         $postmessage = notificationactionplugin::get_message_by_timesfired($context, $placeholdershuman->{self::UI_MESSAGE});
-        $time = 0;
         $modinfo = get_fast_modinfo($context->get_courseid(), -1);
         $cm = $modinfo->cms[(int) $placeholdershuman->{self::UI_ACTIVITY}] ?? null;
         if (!$cm || $cm->modname !== 'forum' || !$this->owner_may_execute($context, $cm->context)) {
@@ -279,13 +278,7 @@ class privateforummessage extends notificationactionplugin {
         // Set up the Moodle Web Services client.
 
         $timenow = notificationsagent::now();
-        $pluginname = self::NAME;
-        $condition = $context->get_rule()->get_condition($pluginname);
-        if ($condition) {
-            $decode = $condition->get_parameters();
-            $param = json_decode($decode);
-            $time = $param->{self::UI_TIME};
-        }
+        $time = self::unanswered_time($context->get_rule(), (int) $cm->id);
 
         $sqlthreads = "SELECT DISTINCT fd.id AS discussionid, fp.id AS postid, fd.groupid
                       FROM {forum_discussions} fd
@@ -295,7 +288,7 @@ class privateforummessage extends notificationactionplugin {
                        AND fd.course = :course
                        AND fd.timestart >= :timestart
                        AND (fd.timeend = :timeend OR fd.timeend > :timenow)
-                       AND timemodified < :timenowandtime
+                       AND timemodified <= :threshold
                        AND fp2.id IS NULL
                        AND fd.userid = :usertrigger
             ";
@@ -306,7 +299,7 @@ class privateforummessage extends notificationactionplugin {
                 'timestart' => 0,
                 'timeend' => 0,
                 'timenow' => $timenow,
-                'timenowandtime' => $timenow + $time,
+                'threshold' => $timenow - $time,
                 'usertrigger' => $userid,
         ]);
 
@@ -338,6 +331,28 @@ class privateforummessage extends notificationactionplugin {
         }
 
         return $result;
+    }
+
+    /**
+     * How long a thread of the forum must have been without an answer for the rule to be about it.
+     *
+     * Every condition of a rule holds at once, so of several on this forum the longest decides. A rule with none on it
+     * answers any thread nobody has answered.
+     *
+     * @param rule $rule The rule
+     * @param int $cmid The forum
+     * @return int Seconds
+     */
+    private static function unanswered_time(rule $rule, int $cmid): int {
+        $time = 0;
+        foreach ($rule->get_conditions('forumnoreply') as $condition) {
+            $param = json_decode((string) $condition->get_parameters());
+            if ((int) ($param->{self::UI_ACTIVITY} ?? 0) === $cmid) {
+                $time = max($time, (int) ($param->{self::UI_TIME} ?? 0));
+            }
+        }
+
+        return $time;
     }
 
     /**

@@ -76,27 +76,13 @@ class activityend extends notificationconditionplugin {
      */
     public function evaluate(evaluationcontext $context): bool {
         // Params being like "time": "cmid":"" .
-        global $DB;
         $meetcondition = false;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
         $params = json_decode($context->get_params());
         $cmid = $params->{self::UI_ACTIVITY};
-        $coursecontext = \context_course::instance($courseid);
-        $pluginname = $this->get_subtype();
         $timeaccess = $context->get_timeaccess();
-        $conditionid = $this->get_id();
         $timeendactivity = notificationsagent::notificationsagent_condition_get_cm_dates($cmid)->timeend;
 
-        $timeend = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
-
-        if (empty($timeend)) {
-            $timeend = $timeendactivity - $params->{self::UI_TIME};
-        }
+        $timeend = $timeendactivity - $params->{self::UI_TIME};
 
         ($timeaccess >= $timeend && $timeaccess < $timeendactivity) ? $meetcondition = true : $meetcondition = false;
 
@@ -279,6 +265,29 @@ class activityend extends notificationconditionplugin {
         $humanvalue = str_replace($this->get_elements(), $paramstoreplace, $this->get_title());
 
         $content[] = $humanvalue;
+    }
+
+    /**
+     * The moment the condition becomes true.
+     *
+     * @param evaluationcontext $context Context with the course and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $timeend = notificationsagent::notificationsagent_condition_get_cm_dates($params->{self::UI_ACTIVITY})->timeend;
+
+        return $timeend ? $timeend - $params->{self::UI_TIME} : null;
+    }
+
+    /**
+     * The condition ends with the date it counts down to.
+     *
+     * @return bool
+     */
+    public function has_deadline(): bool {
+        return true;
     }
 
     /**

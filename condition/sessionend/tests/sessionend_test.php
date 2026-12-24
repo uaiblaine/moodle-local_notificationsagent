@@ -176,7 +176,7 @@ final class sessionend_test extends \advanced_testcase {
                 [1707987600, false, false, '{"time":864000}', notificationplugin::COMPLEMENTARY_CONDITION, false],
                 [1707987600, false, true, '{"time":864000}', notificationplugin::COMPLEMENTARY_CONDITION, true],
                 [1704099600, true, false, '{"time":864000}', notificationplugin::COMPLEMENTARY_CONDITION, false],
-                [1707987600, true, false, '{"time":864000}', notificationplugin::COMPLEMENTARY_CONDITION, true],
+                [1707987600, true, false, '{"time":864000}', notificationplugin::COMPLEMENTARY_CONDITION, false],
         ];
     }
 

@@ -77,30 +77,19 @@ class sessionstart extends notificationconditionplugin {
      * @return bool true if the condition is true, false otherwise.
      */
     public function evaluate(evaluationcontext $context): bool {
-        global $DB;
         $courseid = $context->get_courseid();
         $userid = $context->get_userid();
-        $pluginname = $this->get_subtype();
-        $conditionid = $this->get_id();
         $timeaccess = $context->get_timeaccess();
         $params = json_decode($context->get_params());
         $meetcondition = false;
 
-        $timestart = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
+        // Check own plugin table.
+        $firstacces = self::get_first_course_access($userid, $courseid);
 
-        if (empty($timestart)) {
-            // Check own plugin table.
-            $firstacces = self::get_first_course_access($userid, $courseid);
-
-            if (empty($firstacces)) {
-                return false;
-            }
-            $timestart = $firstacces + $params->{self::UI_TIME};
+        if (empty($firstacces)) {
+            return false;
         }
+        $timestart = $firstacces + $params->{self::UI_TIME};
 
         ($timeaccess >= $timestart) ? $meetcondition = true : $meetcondition = false;
 

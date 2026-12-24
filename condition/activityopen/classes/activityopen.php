@@ -76,26 +76,9 @@ class activityopen extends notificationconditionplugin {
      */
     public function evaluate(evaluationcontext $context): bool {
         // Params being like "time": "cmid":"" .
-        global $DB;
         $meetcondition = false;
-        $courseid = $context->get_courseid();
-        $userid = $context->get_userid();
-        $params = json_decode($context->get_params());
-        $cmid = $params->{self::UI_ACTIVITY};
-        $coursecontext = \context_course::instance($courseid);
-        $pluginname = $this->get_subtype();
         $timeaccess = $context->get_timeaccess();
-        $conditionid = $this->get_id();
-
-        $timestart = $DB->get_field(
-            'notificationsagent_cache',
-            'startdate',
-            ['conditionid' => $conditionid, 'courseid' => $courseid, 'userid' => $userid, 'pluginname' => $pluginname],
-        );
-
-        if (empty($timestart)) {
-            $timestart = notificationsagent::notificationsagent_condition_get_cm_dates($cmid)->timestart + $params->{self::UI_TIME};
-        }
+        $timestart = $this->get_moment($context);
         ($timeaccess >= $timestart) ? $meetcondition = true : $meetcondition = false;
 
         return $meetcondition;
@@ -114,7 +97,8 @@ class activityopen extends notificationconditionplugin {
         $cmstarttime = notificationsagent::notificationsagent_condition_get_cm_dates($cmid)->timestart;
         // Condition.
         if (!$context->is_complementary()) {
-            if ($timeaccess <= $cmstarttime + $params->{self::UI_TIME} && $timeaccess >= $cmstarttime) {
+            // An activity that has not opened yet is waited for too.
+            if ($timeaccess <= $cmstarttime + $params->{self::UI_TIME}) {
                 $timestart = $cmstarttime + $params->{self::UI_TIME};
             } else {
                 return notificationsagent::now();
@@ -233,6 +217,20 @@ class activityopen extends notificationconditionplugin {
         $humanvalue = str_replace($this->get_elements(), $paramstoreplace, $this->get_title());
 
         $content[] = $humanvalue;
+    }
+
+    /**
+     * The moment the condition becomes true.
+     *
+     * @param evaluationcontext $context Context with the course and the parameters set
+     *
+     * @return int|null
+     */
+    public function get_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+
+        return notificationsagent::notificationsagent_condition_get_cm_dates($params->{self::UI_ACTIVITY})->timestart
+            + $params->{self::UI_TIME};
     }
 
     /**

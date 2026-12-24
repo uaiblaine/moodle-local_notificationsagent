@@ -468,17 +468,10 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $launched = $DB->get_records('notificationsagent_launched');
         if ($expected) {
             $this->assertNotEmpty($launched);
-            $expectstudentlaunched = false;
-            foreach ($actiondata as $action) {
-                if (($action['pluginname'] ?? '') === 'usermessageagent') {
-                    $expectstudentlaunched = true;
-                    break;
-                }
-            }
             foreach ($launched as $launch) {
                 $this->assertEquals($launch->ruleid, self::$rule->get_id());
                 $this->assertEquals($launch->courseid, self::$course->id);
-                if ($genericuser == 2 || $genericuser == 3 || ($genericuser == 1 && $expectstudentlaunched)) {
+                if ($genericuser == 2 || $genericuser == 3) {
                     $expectedlaunchuserid = (int) self::$user->id;
                 } else {
                     $expectedlaunchuserid = notificationsagent::GENERIC_USERID;
@@ -997,7 +990,7 @@ final class notificationsagent_engine_test extends \advanced_testcase {
         $launched = $DB->get_record('notificationsagent_launched', [
             'ruleid' => $ruleid,
             'courseid' => self::$course->id,
-            'userid' => self::$user->id,
+            'userid' => notificationsagent::GENERIC_USERID,
         ]);
         $this->assertNotFalse($launched);
         $this->assertEquals(3, $launched->timesfired);

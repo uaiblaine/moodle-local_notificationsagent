@@ -64,6 +64,19 @@ named `<upstream release>+uai.<N>`.
 - `adminmanageplugins.php` alone decides access to the subplugin manager (`require_admin()` and the
   session key); the manager's duplicate check is gone.
 
+- Who a rule reaches is one question with one answer. A rule started by an event (a visit, a grade, a group) now reaches
+  the active students only, as the rules started by a task do: co-teachers, visitors and students whose enrolment ended are
+  no longer messaged or added to groups. A learner whose role does not have the student archetype was reached by event
+  rules until now and is not any more.
+- An availability restriction beside date conditions chooses the students the rule reaches, instead of being evaluated once
+  for nobody in particular. Rules with an inclusive restriction ("must belong to group A") never went out; they do now, when
+  their next date comes.
+- The conditions about dates (`activityend`, `activityopen`, `calendareventto`, `calendarstart`, `courseend`,
+  `coursestart`) are looked at every night instead of on day 30 of each month.
+- **Upgrade.** No rule sends old messages. Triggers the scheduled task had already passed by are deleted, a repetition that
+  had stopped stays stopped until the rule is saved again, and the nightly tasks announce no date from before the upgrade.
+  The firings a course-wide rule had counted for the person it writes to are counted for the course.
+
 ### Removed
 
 - Upstream's GitHub workflows (Moodle directory release, issue auto-assignment).
@@ -73,6 +86,31 @@ named `<upstream release>+uai.<N>`.
 - Switching the language on the rule editor no longer fails with "A required parameter (action)
   was missing", and switching it on the report keeps the course and rule: both pages now keep
   their parameters in the page URL the language menu reloads.
+
+- Every action of a course-wide rule runs for everybody it is for. Until now the second action reached one student only, and
+  a message to one named student sent every other action to that student alone.
+- A message to a named person in a repeating course-wide rule keeps the rule's interval; it was sent every hour, or every
+  night.
+- A student who enrols late no longer makes a rule post in the forum again or message the teacher again, and is never
+  written to more often than the rule fires.
+- "N days after the activity opens" waits for an activity that has not opened yet instead of going out within the hour, and
+  "N days after the calendar event" is scheduled for an event still to come.
+- A rule saved in a hidden course, resumed, restored or assigned to a course or category is scheduled there, and so is an
+  edited site rule in the courses it was scheduled in.
+- A trigger evaluated false leaves the queue. A few thousand of them due at one moment stopped every notification of the
+  site, and one could end a repeating rule for a student for good. `numberoftimes` names its next date.
+- A trigger that comes due while its course is hidden or its rule paused goes out when that ends.
+- A repeating rule asks each time whether its condition still holds (last access, unanswered thread, group, completion,
+  submission) and tells new content once. Leaving a group schedules the rules that name it as an exception.
+- A rule assigned to a hidden category no longer stops the event rules of other courses, and a category rule is found
+  whatever course ids exist.
+- The dates of a course are read from the course, so a reset or a restore is seen at once; a reset that changes them starts
+  the course's rules again.
+- `{Follow_Link}` in a rule on a group or a calendar event, or on an activity without a page, is the course's address instead
+  of an error that paused the rule.
+- The private forum reply answers only the threads that waited as long as the rule's "forum without reply" condition says.
+- Opening a course updates the schedule of that student only, on indexed columns, and the firing counts are read from the
+  database instead of a shared cache two web nodes could overwrite.
 
 Security, from the feature sweep of 2026-12-06 (`docs/security-sweep-2026-12-06.md`, D1-D13):
 
