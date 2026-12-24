@@ -45,6 +45,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[CoversClass(\local_notificationsagent_observer::class)]
 #[CoversFunction('local_notificationsagent_upgrade_named_recipients')]
 #[CoversFunction('local_notificationsagent_upgrade_restricted_rules')]
+#[CoversFunction('local_notificationsagent_upgrade_settle_news')]
 #[CoversFunction('local_notificationsagent_upgrade_settle_triggers')]
 #[Group('notificationsagent')]
 final class rule_schedule_test extends \advanced_testcase {
@@ -216,6 +217,8 @@ final class rule_schedule_test extends \advanced_testcase {
             'course end exception' => ['courseend', '{"time":' . DAYSECS . '}', 1],
             'days of the week' => ['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}', 0],
             'dates that have begun' => ['ondates', self::period(-2, 5), 0],
+            'group exception, asked of each student' => ['usergroupadd', '{"cmid":0}', 1],
+            'available activity exception' => ['activityavailable', '{"cmid":0}', 1],
         ];
     }
 
@@ -259,7 +262,10 @@ final class rule_schedule_test extends \advanced_testcase {
         foreach ([self::NOW, self::NOW + 5 * DAYSECS] as $night) {
             $this->clock->set_to($night);
             foreach (['coursestart', $name] as $task) {
-                $this->night($task);
+                // An element only events wake has no task.
+                if (class_exists("\\notificationscondition_{$task}\\task\\{$task}_crontask")) {
+                    $this->night($task);
+                }
             }
             $this->cron($night);
         }
@@ -267,6 +273,67 @@ final class rule_schedule_test extends \advanced_testcase {
         $this->assertSame([], $this->dates($ruleid, $olddirect->id));
         $this->assertCount(1, $sink->get_messages());
         $this->assertEquals([$students[2]], $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid]));
+    }
+
+    /**
+     * A rule of old dates with an exception about each student stays quiet by the door it came through and by the task
+     * that looks at what students submitted.
+     *
+     * @return void
+     */
+    public function test_an_exception_about_each_student_does_not_announce_what_is_long_past(): void {
+        global $CFG;
+
+        $CFG->enableavailability = 1;
+        $sink = $this->redirectMessages();
+        $rules = [];
+        foreach (['Old' => YEARSECS, 'Recent' => 3 * DAYSECS] as $name => $age) {
+            $course = $this->course(self::NOW - $age, ['visible' => 0]);
+            $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+            $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+            $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+            get_file_storage()->create_file_from_string([
+                'contextid' => \context_module::instance($assign->cmid)->id,
+                'component' => 'assignsubmission_file',
+                'filearea' => 'submission_files',
+                'itemid' => 1,
+                'filepath' => '/',
+                'filename' => 'work.txt',
+                'userid' => $student->id,
+                'timemodified' => self::NOW - DAYSECS,
+            ], 'Work');
+            $start = ['coursestart', '{"time":' . 2 * DAYSECS . '}'];
+            $outside = ['usergroupadd', json_encode(['cmid' => (int) $group->id]), 1];
+            $open = ['ac', json_encode([
+                'op' => '&',
+                'c' => [['type' => 'date', 'd' => '>=', 't' => self::NOW - 2 * YEARSECS]],
+                'showc' => [true],
+            ])];
+            $submitted = ['activitylastsend', json_encode(['time' => 7 * DAYSECS, 'cmid' => (int) $assign->cmid]), 1];
+            $graded = ['itemgraded', json_encode(['cmid' => (int) $assign->cmid, 'op' => '>=', 'grade' => 5]), 1];
+            $text = fn(string $text) => ['messageagent', json_encode(['title' => 'T', 'message' => ['text' => "$name $text"]])];
+            $rules[$name] = [
+                $this->rule($course->id, [$start, $outside], [], [], 1, $text('group')),
+                $this->rule($course->id, [$start, $outside, $open], [], [], 1, $text('restricted')),
+                $this->rule($course->id, [$start, $submitted], [], [], 1, $text('submitted')),
+                $this->rule($course->id, [$start, $graded], [], [], 1, $text('graded')),
+            ];
+            $courses[$name] = $course;
+            course_change_visibility($course->id, true);
+        }
+        $this->runAdhocTasks(schedule_rules_task::class);
+        foreach ($rules['Recent'] as $ruleid) {
+            $this->assertSame([self::NOW], $this->dates($ruleid, $courses['Recent']->id), 'control: this week is announced');
+        }
+        foreach ($rules['Old'] as $ruleid) {
+            $this->assertSame([], $this->dates($ruleid, $courses['Old']->id));
+        }
+        foreach (['coursestart', 'activitylastsend'] as $task) {
+            $this->night($task);
+        }
+        $this->cron(self::NOW + HOURSECS);
+        $sent = array_map(fn($message) => trim(strip_tags($message->fullmessage)), $sink->get_messages());
+        $this->assertEqualsCanonicalizing(['Recent group', 'Recent restricted', 'Recent submitted', 'Recent graded'], $sent);
     }
 
     /**
@@ -603,6 +670,70 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * Content added or changed before the upgrade, which the old engine had looked at and told nobody, is not told after
+     * it; what was still waiting for its day is.
+     *
+     * @return void
+     */
+    public function test_an_upgrade_tells_no_old_content(): void {
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/local/notificationsagent/db/upgradelib.php');
+        $CFG->enableavailability = 1;
+        $course = $this->course(self::NOW - 2 * YEARSECS);
+        $ana = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        groups_add_member($group->id, $ana->id);
+        $resource = $this->getDataGenerator()->create_module('resource', ['course' => $course->id]);
+        $DB->set_field('files', 'timemodified', self::NOW - YEARSECS, []);
+        $page = ['activitynewcontent', '{"modname":"page"}'];
+        $file = ['activitymodified', json_encode(['cmid' => (int) $resource->cmid])];
+        $everyday = ['weekdays', '{"weekdays":[0,1,2,3,4,5,6]}'];
+        $member = ['ac', json_encode(['op' => '&', 'c' => [['type' => 'group', 'id' => (int) $group->id]], 'showc' => [true]])];
+        $rule = fn(string $text, array ...$conditions) => $this->rule($course->id, $conditions, [], [], 1, [
+            'messageagent',
+            json_encode(['title' => 'T', 'message' => ['text' => $text]]),
+        ]);
+        $generic = notificationsagent::GENERIC_USERID;
+        $lastread = self::NOW - HOURSECS;
+
+        // Looked at for nobody in particular, so false, and left with nothing scheduled; the last one in the last run.
+        $this->happened($rule('Old page', $page, $everyday, $member), $course->id, $generic, self::NOW - YEARSECS);
+        $this->happened($rule('Old file', $file, $everyday, $member), $course->id, $generic, self::NOW - YEARSECS);
+        $this->happened($rule('Last page', $page, $everyday, $member), $course->id, $generic, $lastread);
+        // Fell due while its course was hidden, and passed by.
+        $passed = $rule('Passed page', $page, $everyday);
+        $this->happened($passed, $course->id, $generic, self::NOW - 30 * DAYSECS);
+        $this->trigger($passed, $course->id, $generic, self::NOW - 30 * DAYSECS);
+        // Added on a day the rule does not go out, and waiting for the next one.
+        $waiting = $rule('Waiting page', $page, $everyday, $member);
+        $this->happened($waiting, $course->id, $generic, self::NOW - 2 * DAYSECS);
+        $this->trigger($waiting, $course->id, $generic, self::NOW + HOURSECS);
+        // A new page is what holds this one back: forgetting it would let the rule go out.
+        $this->happened($rule('Except', $everyday, [...$page, 1]), $course->id, $generic, self::NOW - YEARSECS);
+        // A rule about each student was already asked of each: what waits for Ana still does.
+        $each = $rule('Each', $page, ['sessionend', '{"time":60}']);
+        $this->happened($each, $course->id, (int) $ana->id, self::NOW - 2 * DAYSECS);
+
+        local_notificationsagent_upgrade_restricted_rules();
+        local_notificationsagent_upgrade_named_recipients();
+        local_notificationsagent_upgrade_settle_triggers($lastread);
+        set_config('catchupsince', self::NOW, 'local_notificationsagent');
+        $this->assertTrue($DB->record_exists('notificationsagent_cache', ['userid' => $ana->id]));
+
+        $sink = $this->redirectMessages();
+        for ($day = 0; $day < 3; $day++) {
+            $this->clock->set_to(self::NOW + $day * DAYSECS);
+            $this->night('weekdays');
+            for ($hour = 0; $hour < 3; $hour++) {
+                $this->cron(self::NOW + $day * DAYSECS + $hour * HOURSECS);
+            }
+        }
+        $sent = array_map(fn($message) => trim(strip_tags($message->fullmessage)), $sink->get_messages());
+        $this->assertSame(['Waiting page'], $sent);
+    }
+
+    /**
      * Saving a repeating rule again does not make it repeat before its interval ends.
      *
      * @return void
@@ -752,6 +883,34 @@ final class rule_schedule_test extends \advanced_testcase {
             'userid' => $userid,
             'startdate' => $startdate,
             'ruleoff' => $ruleoff,
+        ]);
+    }
+
+    /**
+     * Write what the first condition of a rule about content recorded of an event.
+     *
+     * @param int $ruleid Rule id
+     * @param int $courseid Course id
+     * @param int $userid User id
+     * @param int $time When it happened
+     * @return void
+     */
+    private function happened(int $ruleid, int $courseid, int $userid, int $time): void {
+        global $DB;
+
+        $condition = $DB->get_record_select(
+            'notificationsagent_condition',
+            "ruleid = ? AND pluginname IN ('activitynewcontent', 'activitymodified')",
+            [$ruleid],
+            'id, pluginname',
+            MUST_EXIST
+        );
+        $DB->insert_record('notificationsagent_cache', (object) [
+            'conditionid' => $condition->id,
+            'pluginname' => $condition->pluginname,
+            'courseid' => $courseid,
+            'userid' => $userid,
+            'startdate' => $time,
         ]);
     }
 

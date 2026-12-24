@@ -1370,8 +1370,9 @@ class rule {
      *
      * The trigger that brought the rule here may be another condition's, or the row that marks the interval between
      * two firings: left behind, either would hold the rule for this user for good. An element that names no next
-     * date is waited for by its observer or its task; the restriction has neither beside other conditions, so it is
-     * asked again a day later.
+     * date is waited for by its observer. The restriction, and an exception only a task sees end, have none, and the
+     * tasks announce no old date, so they are asked again a day later. A student who came after a rule of dates went
+     * out is not asked again: once they meet the restriction, the next firing reaches them with everybody.
      *
      * @param notificationconditionplugin $element The condition that is false or the exception that is true
      * @param evaluationcontext $context The context, with the element's parameters set
@@ -1381,7 +1382,11 @@ class rule {
         $next = null;
         if ($element !== $this->get_ac()) {
             $next = $element->estimate_next_time($context);
-        } else if (!$this->get_isgeneric()) {
+            $askagain = $context->is_complementary() && $element->is_seen_by_task_only();
+        } else {
+            $askagain = !$this->get_isgeneric() || (int) $context->get_userid() === notificationsagent::GENERIC_USERID;
+        }
+        if (empty($next) && $askagain) {
             $next = notificationsagent::now() + DAYSECS;
         }
 

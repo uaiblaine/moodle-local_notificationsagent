@@ -203,6 +203,15 @@ abstract class notificationconditionplugin extends notificationplugin {
     }
 
     /**
+     * Whether nothing but its task sees the element change: no event tells it, and it cannot name the day.
+     *
+     * @return bool
+     */
+    public function is_seen_by_task_only(): bool {
+        return false;
+    }
+
+    /**
      * Whether something that happened at a moment came after the rule last fired for the evaluated user.
      *
      * For a condition whose fact is an event and leaves nothing to read again: what the rule has told once is not

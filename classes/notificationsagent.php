@@ -889,15 +889,16 @@ class notificationsagent {
      *
      * The question is the rule's, whichever condition or exception is scheduled: every one of them brings the whole
      * rule to be evaluated, and the past dates would be found true. A rule with several dates is due at the latest, so
-     * one that is not missed is enough. A condition about each student is not asked: what the student did, or did not
-     * do, is news whenever the course began.
+     * one that is not missed is enough. What a student did, or did not do, is news whenever the course began, so in a
+     * rule with a condition about each student nothing about a student is asked the age; an exception or a restriction
+     * about each student is no news of its own, and beside dates alone it is.
      *
      * @param notificationconditionplugin $subplugin The condition or exception to schedule
      * @param evaluationcontext $context Its evaluation context, with the course set
      * @return bool
      */
     private static function is_missed_moment(notificationconditionplugin $subplugin, evaluationcontext $context): bool {
-        if (!$context->is_catchup() || !$subplugin->is_generic()) {
+        if (!$context->is_catchup()) {
             return false;
         }
         $rule = $context->get_rule() ?? rule::create_instance((int) $subplugin->rule->id);
@@ -909,6 +910,9 @@ class notificationsagent {
 
         $missed = false;
         foreach ($rule->get_conditions() as $condition) {
+            if (!$subplugin->is_generic() && !$condition->is_generic()) {
+                return false;
+            }
             $asked = clone $context;
             $asked->set_params($condition->get_parameters());
             $asked->set_complementary(false);

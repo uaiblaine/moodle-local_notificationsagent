@@ -253,6 +253,109 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * Nobody meeting the restriction on the day delays a date rule: it goes out once somebody does, however old the date.
+     *
+     * @return void
+     */
+    public function test_a_restricted_date_rule_waits_for_somebody_to_meet_the_restriction(): void {
+        global $CFG;
+
+        $CFG->enableavailability = 1;
+        $group = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
+        groups_add_member($group->id, $this->ana->id);
+        $empty = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
+        $member = fn(\stdClass $group) => [
+            'ac',
+            json_encode(['op' => '&', 'c' => [['type' => 'group', 'id' => (int) $group->id]], 'showc' => [true]]),
+        ];
+        $start = ['coursestart', '{"time":0}'];
+        $weekly = $this->make_rule(
+            [$start, ['weekdays', '{"weekdays":[1]}'], $member($group)],
+            [['messageagent', '{"title":"T","message":{"text":"Monday {User_FirstName}"}}']],
+            10,
+            7
+        );
+        $first = $this->make_rule(
+            [$start, $member($empty)],
+            [['messageagent', '{"title":"T","message":{"text":"First {User_FirstName}"}}']]
+        );
+
+        $sent = [];
+        $told = 0;
+        for ($day = 0; $day <= 36; $day++) {
+            $this->clock->set_to(self::START + $day * DAYSECS - HOURSECS);
+            if ($day === 13) {
+                groups_remove_member($group->id, $this->ana->id);
+            } else if ($day === 23) {
+                groups_add_member($group->id, $this->ana->id);
+                groups_add_member($empty->id, $this->bia->id);
+            }
+            $this->night(self::START + $day * DAYSECS);
+            $this->hours(self::START + $day * DAYSECS, 3);
+            foreach (array_slice($this->texts(), $told) as $text) {
+                $sent[] = "$day $text";
+                $told++;
+            }
+        }
+        $expected = ['0 Monday Ana', '7 Monday Ana', '23 First Bia', '28 Monday Ana', '35 Monday Ana'];
+        $this->assertSame($expected, $sent);
+        $this->assertSame(4, $this->launched($weekly, notificationsagent::GENERIC_USERID));
+
+        // Of two who came after it went out, the one who does not meet the restriction is not asked about every day.
+        $caio = $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['firstname' => 'Caio']);
+        $davi = $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['firstname' => 'Davi']);
+        groups_add_member($empty->id, $davi->id);
+        $this->assertSame(1, $this->triggers($first, (int) $caio->id));
+        $this->hours(self::START + 36 * DAYSECS + 4 * HOURSECS, 1);
+        $this->assertSame(['First Davi'], array_slice($this->texts(), $told));
+        $this->assertSame(0, $this->triggers($first, (int) $caio->id));
+    }
+
+    /**
+     * Exceptions whose end no event tells: how each applies and how it ends.
+     *
+     * @return array
+     */
+    public static function exceptions_only_a_task_sees_end(): array {
+        return [
+            'activity available' => ['activityavailable'],
+            'submitted a while ago' => ['activitylastsend'],
+        ];
+    }
+
+    /**
+     * A date rule held back by such an exception goes out when the exception ends, however old the date is by then.
+     *
+     * @param string $exception Condition name
+     * @return void
+     */
+    #[DataProvider('exceptions_only_a_task_sees_end')]
+    public function test_a_date_rule_waits_for_an_exception_only_a_task_sees_end(string $exception): void {
+        $this->item = $this->getDataGenerator()->create_module('assign', ['course' => $this->course->id]);
+        $cmid = (int) $this->item->cmid;
+        $this->submit_file(self::START - 9 * DAYSECS);
+        $this->make_rule([
+            ['coursestart', '{"time":0}'],
+            [$exception, json_encode(['cmid' => $cmid, 'time' => 7 * DAYSECS]), 1, $cmid],
+        ], [['messageagent', self::MESSAGE]]);
+        for ($day = 0; $day <= 10; $day++) {
+            $this->night(self::START + $day * DAYSECS);
+            $this->hours(self::START + $day * DAYSECS, 2);
+        }
+        $this->assertNotContains('Hello Ana', $this->texts());
+
+        $this->clock->set_to(self::START + 11 * DAYSECS);
+        $exception === 'activityavailable'
+            ? set_coursemodule_visible($cmid, 0)
+            : $this->submit_file(self::START + 11 * DAYSECS);
+        for ($day = 11; $day <= 13; $day++) {
+            $this->night(self::START + $day * DAYSECS);
+            $this->hours(self::START + $day * DAYSECS, 2);
+        }
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Hello Bia'], $this->texts());
+    }
+
+    /**
      * Rules about a date still to come, saved through the rule form: the condition, its parameters and when it is due.
      *
      * @return array

@@ -223,4 +223,13 @@ class activityavailable extends notificationconditionplugin {
     public function is_generic() {
         return false;
     }
+
+    /**
+     * Whether nothing but its task sees the element change: an activity is hidden or restricted without an event for each student.
+     *
+     * @return bool
+     */
+    public function is_seen_by_task_only(): bool {
+        return true;
+    }
 }

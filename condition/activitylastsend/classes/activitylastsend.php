@@ -298,4 +298,13 @@ class activitylastsend extends notificationconditionplugin {
 
         return $records ? reset($records) : false;
     }
+
+    /**
+     * Whether nothing but its task sees the element change: a file is submitted without an event this plugin reads.
+     *
+     * @return bool
+     */
+    public function is_seen_by_task_only(): bool {
+        return true;
+    }
 }

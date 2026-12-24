@@ -155,7 +155,9 @@ yui/src/form/                          the rule form's YUI module (upstream code
 - **A catch-up is not a save.** Tasks and rebuilds nobody asked for in the editor (`set_catchup(true)`) announce no date older
   than a week or than the upgrade (`catchupsince`); a new door that schedules rules goes through `schedule_rules_task`. The age
   is the whole rule's (`is_missed_moment()`), whichever condition or exception is scheduled: any of them brings the rule to be
-  evaluated. A condition only an event can date (`is_known_by_event_only()`) is left as it is.
+  evaluated. An exception or a restriction about each student is judged by the dates too; a condition about each student is not.
+  So an element that keeps a rule from firing must name its next date, be woken by an observer, or be asked again a day later
+  (`rule::reschedule()`, `is_seen_by_task_only()`): a task will not bring an old date back. A condition only an event can date (`is_known_by_event_only()`) is left as it is.
 
 ## Testing notes
 
