@@ -1354,6 +1354,7 @@ final class rule_schedule_test extends \advanced_testcase {
         $this->runAdhocTasks(schedule_rules_task::class);
         foreach ($courses as $name => $course) {
             $this->assertSame([self::NOW], $this->dates($ruleid, $course->id), $name);
+            $this->assertTrue($DB->record_exists('notificationsagent_cache', ['courseid' => $course->id]), $name);
         }
 
         rule_assignment::set_assigned_contexts($ruleid, [$right->id], [$courses['kept course']->id]);
@@ -1370,7 +1371,11 @@ final class rule_schedule_test extends \advanced_testcase {
         $this->assertCount(4, $sink->get_messages());
 
         // Nothing is left there to pass for a schedule when the rule comes back.
-        $this->assertSame([], $this->dates($ruleid, $courses['wrong category']->id));
+        foreach ($courses as $name => $course) {
+            $kept = str_starts_with($name, 'kept');
+            $this->assertCount((int) $kept, $this->dates($ruleid, $course->id), $name);
+            $this->assertSame($kept, $DB->record_exists('notificationsagent_cache', ['courseid' => $course->id]), $name);
+        }
         rule_assignment::set_assigned_contexts($ruleid, [$right->id, $wrong->id], [$courses['kept course']->id]);
         $this->runAdhocTasks(schedule_rules_task::class);
         $this->assertSame([self::NOW + DAYSECS], $this->dates($ruleid, $courses['wrong category']->id));
@@ -1762,17 +1767,28 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * What a repeating rule asks, which says whose interval it waits out.
+     *
+     * @return array
+     */
+    public static function owners_of_an_interval(): array {
+        $start = ['coursestart', '{"time":' . 2 * DAYSECS . '}'];
+
+        return ['the course' => [[$start]], 'each student' => [[$start, ['usergroupadd', '{"cmid":0}', 1]]]];
+    }
+
+    /**
      * Saving a repeating rule again does not make it repeat before its interval ends.
      *
+     * @param array $conditions What it asks
      * @return void
      */
-    public function test_a_save_does_not_shorten_the_interval(): void {
-        global $DB;
-
+    #[DataProvider('owners_of_an_interval')]
+    public function test_a_save_does_not_shorten_the_interval(array $conditions): void {
         $course = $this->course(self::NOW - 5 * DAYSECS);
         $this->classmate($course);
         $sink = $this->redirectMessages();
-        $ruleid = $this->rule($course->id, [], [], [], 3);
+        $ruleid = $this->rule($course->id, $conditions, [], [], 3);
         $this->trigger($ruleid, $course->id, notificationsagent::GENERIC_USERID, self::NOW);
         $this->cron(self::NOW);
         $this->assertCount(1, $sink->get_messages());

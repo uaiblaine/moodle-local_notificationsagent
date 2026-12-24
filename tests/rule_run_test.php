@@ -400,6 +400,51 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * Who joins after new content was told, and is held back by an old submission, is told of it when the submission is taken
+     * back while the course is hidden: no task looks for a file that is gone, and only the rule itself asks about them again.
+     *
+     * @return void
+     */
+    public function test_a_newcomer_held_by_a_submission_is_asked_again_once_the_course_is_shown(): void {
+        global $DB;
+
+        $this->item = $this->getDataGenerator()->create_module('assign', ['course' => $this->course->id]);
+        $cmid = (int) $this->item->cmid;
+        $this->make_rule([
+            ['activitynewcontent', '{"modname":"page"}'],
+            ['activitylastsend', json_encode(['cmid' => $cmid, 'time' => DAYSECS]), 1, $cmid],
+        ], [['messageagent', self::MESSAGE]]);
+        $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
+        $this->hours(self::START, 2);
+        $told = ['Hello Ana', 'Hello Bia'];
+        $this->assertEqualsCanonicalizing($told, $this->texts());
+
+        // Somebody who had left the course after submitting comes back.
+        $this->clock->set_to(self::START + DAYSECS);
+        $caio = $this->getDataGenerator()->create_user(['firstname' => 'Caio']);
+        $this->submit_file(self::START - 5 * DAYSECS, $caio);
+        $this->getDataGenerator()->enrol_user($caio->id, $this->course->id, 'student');
+        // Core stamps the enrolment with the machine's time.
+        $DB->set_field('user_enrolments', 'timecreated', self::START + DAYSECS, ['userid' => $caio->id]);
+        $this->night(self::START + DAYSECS);
+        $this->hours(self::START + DAYSECS, 1);
+        $this->assertEqualsCanonicalizing($told, $this->texts());
+
+        $this->clock->set_to(self::START + DAYSECS + HOURSECS);
+        course_change_visibility($this->course->id, false);
+        $this->forget_course_visibility();
+        get_file_storage()->delete_area_files(\context_module::instance($cmid)->id, 'assignsubmission_file');
+        $this->night(self::START + 2 * DAYSECS);
+        $this->hours(self::START + 2 * DAYSECS, 2);
+        $this->assertEqualsCanonicalizing($told, $this->texts(), 'a hidden course waits');
+
+        course_change_visibility($this->course->id, true);
+        $this->runAdhocTasks(schedule_rules_task::class);
+        $this->hours(self::START + 2 * DAYSECS + 2 * HOURSECS, 1);
+        $this->assertEqualsCanonicalizing([...$told, 'Hello Caio'], $this->texts());
+    }
+
+    /**
      * Rules about a date still to come, saved through the rule form: the condition, its parameters and when it is due.
      *
      * @return array
@@ -591,6 +636,28 @@ final class rule_run_test extends \advanced_testcase {
         $this->assertSame(1, $this->launched($ruleid, notificationsagent::GENERIC_USERID), 'the interval holds');
         $this->hours(self::START + DAYSECS, 3);
         $this->assertSame(2, $this->launched($ruleid, notificationsagent::GENERIC_USERID));
+    }
+
+    /**
+     * A repeating rule evaluated student by student tells each of them what is new once, and again when there is more.
+     *
+     * @return void
+     */
+    public function test_new_content_is_told_to_each_student_once(): void {
+        $group = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
+        $this->make_rule([
+            ['activitynewcontent', '{"modname":"page"}'],
+            ['usergroupadd', json_encode(['cmid' => (int) $group->id]), 1, (int) $group->id],
+        ], [['messageagent', self::MESSAGE]], 5);
+        $this->fact('activitynewcontent', true, self::START);
+        for ($day = 0; $day < 3; $day++) {
+            $this->hours(self::START + $day * DAYSECS, 3);
+        }
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Hello Bia'], $this->texts());
+
+        $this->fact('activitynewcontent', true, self::START + 3 * DAYSECS);
+        $this->hours(self::START + 3 * DAYSECS, 3);
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Hello Bia', 'Hello Ana', 'Hello Bia'], $this->texts());
     }
 
     /**
@@ -1713,12 +1780,13 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
-     * A file of the student's in the activity.
+     * A file of a student's in the activity.
      *
      * @param int $time When
+     * @param \stdClass|null $student The student; Ana by default
      * @return void
      */
-    private function submit_file(int $time): void {
+    private function submit_file(int $time, ?\stdClass $student = null): void {
         get_file_storage()->create_file_from_string([
             'contextid' => \context_module::instance($this->item->cmid)->id,
             'component' => 'assignsubmission_file',
@@ -1726,7 +1794,7 @@ final class rule_run_test extends \advanced_testcase {
             'itemid' => $time,
             'filepath' => '/',
             'filename' => 'work.txt',
-            'userid' => $this->ana->id,
+            'userid' => ($student ?? $this->ana)->id,
             'timemodified' => $time,
             'timecreated' => $time,
         ], 'Work');
