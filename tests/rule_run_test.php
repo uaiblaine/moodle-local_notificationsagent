@@ -327,6 +327,35 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * New content for a group that has no members yet waits for the first one: nothing but the rule itself asks again, for no
+     * task looks for content.
+     *
+     * @return void
+     */
+    public function test_new_content_waits_for_somebody_to_meet_the_restriction(): void {
+        global $CFG;
+
+        $CFG->enableavailability = 1;
+        $group = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
+        $ruleid = $this->make_rule([
+            ['activitynewcontent', '{"modname":"page"}'],
+            ['ac', json_encode(['op' => '&', 'c' => [['type' => 'group', 'id' => (int) $group->id]], 'showc' => [true]])],
+        ], [['messageagent', self::MESSAGE]]);
+        $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
+        for ($day = 0; $day < 3; $day++) {
+            $this->night(self::START + $day * DAYSECS);
+            $this->hours(self::START + $day * DAYSECS, 3);
+        }
+        $this->assertSame([], $this->texts());
+
+        groups_add_member($group->id, $this->bia->id);
+        $this->night(self::START + 3 * DAYSECS);
+        $this->hours(self::START + 3 * DAYSECS, 3);
+        $this->assertSame(['Hello Bia'], $this->texts());
+        $this->assertSame(1, $this->launched($ruleid, notificationsagent::GENERIC_USERID));
+    }
+
+    /**
      * Exceptions whose end no event tells: how each applies and how it ends.
      *
      * @return array
