@@ -1740,6 +1740,35 @@ final class rule_access_test extends \advanced_testcase {
     }
 
     /**
+     * The copy of a rule offered to the site, or approved for it, is offered to nobody; an edit leaves the offer as it is.
+     *
+     * @return void
+     */
+    public function test_a_copy_of_an_offered_rule_is_its_writers(): void {
+        global $DB;
+
+        $ruleid = $this->create_paused_valid_rule();
+        $offer = ['shared' => rule::SHARED_RULE, 'defaultrule' => 0];
+        $DB->update_record('notificationsagent_rule', (object) ($offer + ['id' => $ruleid]));
+        $contexta = context_course::instance($this->coursea->id);
+        $stored = fn(int $id): array => array_map('intval', (array) $DB->get_record(
+            'notificationsagent_rule',
+            ['id' => $id],
+            'shared, defaultrule',
+            MUST_EXIST
+        ));
+
+        $clone = rule::require_editor_allowed($contexta, rule::RULE_CLONE, $ruleid, rule::RULE_TYPE);
+        $clone->save_form($this->editor_post($clone, []));
+        $this->assertNotEquals($ruleid, $clone->get_id());
+        $this->assertSame(['shared' => rule::UNSHARED_RULE, 'defaultrule' => 1], $stored((int) $clone->get_id()));
+
+        $edited = rule::require_editor_allowed($contexta, rule::RULE_EDIT, $ruleid, rule::RULE_TYPE);
+        $edited->save_form($this->editor_post($edited, []));
+        $this->assertSame($offer, $stored($ruleid));
+    }
+
+    /**
      * A clone is the cloner's rule: its elements are judged against the cloner, not against the owner of the source.
      * A non-editing teacher who may view and create rules (not manage them) clones an editing teacher's rule and
      * names another user as the recipient of a user message: refused; the editing teacher cloning their own rule

@@ -52,9 +52,9 @@ final class timeline {
     /** @var string[] Elements about the calendar: true on some days, in every course */
     private const CALENDAR = ['weekdays', 'weekend', 'dates'];
     /** @var string[] Elements about something the student does, or does not do */
-    private const ACTS = ['away', 'first', 'done'];
+    private const ACTS = ['away', 'first', 'done', 'submitted'];
     /** @var string[] Elements asked of each student */
-    private const PERSONAL = ['away', 'first', 'done', 'grouped'];
+    private const PERSONAL = ['away', 'first', 'done', 'submitted', 'grouped'];
 
     /** @var array The timeline */
     public array $spec;
@@ -85,7 +85,7 @@ final class timeline {
             foreach ($spec['people'][$c] as $s => $person) {
                 $this->people[$c][$s] = $person + [
                     'from' => null, 'active' => $person['from'] !== null, 'first' => null, 'visits' => [], 'done' => null,
-                    'grouped' => null, 'changed' => self::EVER,
+                    'submitted' => null, 'grouped' => null, 'changed' => self::EVER,
                 ];
             }
         }
@@ -166,6 +166,8 @@ final class timeline {
                 [[], true], [[['weekdays', [$int(0, 6)]]], true], [[['weekdays', [$int(0, 6), $int(0, 6)]]], false],
                 [[['dates', $int(-3, 8), $int(9, 14)]], $chance(30)],
                 [$home === 'site' ? [['start', 3]] : [['done']], false],
+                [$home === 'site' ? [['news']] : [['submitted', $int(0, 6)]], false],
+                [$home === 'site' ? [['first', 2]] : [['submitted', $int(1, 3)], ['weekdays', [$int(0, 6), $int(0, 6)]]], false],
                 [$home === 'site' ? [['away', 3]] : [['grouped']], false],
             ]);
             $exceptions = !$chance(35) ? [] : [$pick(array_merge(
@@ -197,7 +199,7 @@ final class timeline {
             $rulewhere = $rules[$r]['home'] === 'site' ? $pick(['site', 'site', $c]) : $rules[$r]['home'];
             array_push($ops, ...match ($pick([
                 'visit', 'visit', 'visit', 'visit', 'visit', 'save', 'save', 'save', 'assign', 'pause', 'hide',
-                'enrol', 'enrol', 'leave', 'news', 'done', 'law', 'group', 'stop', 'move', 'suspend',
+                'enrol', 'enrol', 'leave', 'news', 'done', 'submitted', 'submitted', 'law', 'group', 'stop', 'move', 'suspend',
             ])) {
                 'visit' => [[$at, 'visit', $c, $s]],
                 'save' => [[$at, 'save', $r, $rulewhere, $pick([
@@ -217,6 +219,7 @@ final class timeline {
                 'suspend' => [[$at, 'suspend', $c, $s], [$later, 'activate', $c, $s]],
                 'news' => [[$at, 'news', $c]],
                 'done' => [[$at, 'done', $c, $s]],
+                'submitted' => [[$at, 'submitted', $c, $s]],
                 'law' => [[$at, 'law', $s]],
                 'group' => [[$at, 'group', $c, $s]],
                 'stop' => [[$at, 'stop'], [min($at + $int(6, 260), self::LENGTH - 5), 'start']],
@@ -276,6 +279,7 @@ final class timeline {
             'leave' => $enrolled,
             'activate' => $enrolled && !$person['active'],
             'visit' => $person['active'] && $course['visible'],
+            'submitted' => $person['active'] && $course['visible'],
             'done' => $person['active'] && $course['visible'] && $person['done'] === null,
             default => $person['active'],
         };
@@ -288,7 +292,8 @@ final class timeline {
                 $person['visits'][] = $at;
                 return true;
             case 'done':
-                $person['done'] = $at;
+            case 'submitted':
+                $person[$name] = $at;
                 return true;
             case 'enrol':
                 $person = ['from' => $at, 'active' => true] + $person;

@@ -803,6 +803,72 @@ final class rule_schedule_test extends \advanced_testcase {
     }
 
     /**
+     * A save of a rule in a course that is over tells what is so then, and not what others do about the students later.
+     *
+     * @return void
+     */
+    public function test_a_save_after_the_end_does_not_bring_what_others_do_later(): void {
+        global $DB;
+
+        $course = $this->course(self::NOW - 60 * DAYSECS, ['enddate' => self::NOW - 10 * DAYSECS]);
+        [$ana, $bia] = [$this->classmate($course), $this->classmate($course)];
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $ruleid = $this->rule($course->id, [['usergroupadd', json_encode(['cmid' => (int) $group->id])]]);
+        $DB->set_field('notificationsagent_condition', 'cmid', $group->id, ['ruleid' => $ruleid]);
+        notificationsagent::invalidate_conditions_cache();
+        $join = function (\stdClass $student) use ($DB, $group): void {
+            groups_add_member($group->id, $student->id);
+            $DB->set_field('groups_members', 'timeadded', $this->clock->time(), ['userid' => $student->id]);
+        };
+        $sink = $this->redirectMessages();
+        $join($ana);
+        $this->cron(self::NOW + HOURSECS);
+        $this->assertCount(0, $sink->get_messages(), 'the course is over');
+
+        $this->save($ruleid, (int) $course->id, ['usergroupadd' => ['cmid' => $group->id]]);
+        $this->runAdhocTasks(rebuild_rule_triggers_task::class);
+        $this->cron(self::NOW + 2 * HOURSECS);
+        $join($bia);
+        $this->cron(self::NOW + 3 * HOURSECS);
+        $this->assertEquals([$ana->id], $DB->get_fieldset('notificationsagent_report', 'userid', ['ruleid' => $ruleid]));
+        $this->assertCount(1, $sink->get_messages());
+    }
+
+    /**
+     * A rule held on some days for longer than a week, a holiday, goes out when they are over; one held by something else for as
+     * long does not.
+     *
+     * @return void
+     */
+    public function test_a_rule_held_on_some_days_goes_out_when_they_are_over(): void {
+        global $DB;
+
+        $course = $this->course(self::NOW - 2 * DAYSECS);
+        $ana = $this->classmate($course);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        groups_add_member($group->id, $ana->id);
+        $start = ['coursestart', '{"time":' . 2 * DAYSECS . '}'];
+        $holiday = $this->rule(SITEID, [$start, ['ondates', self::period(-1, 12), 1]], [], [$course->id]);
+        $outside = $this->rule(SITEID, [
+            $start,
+            ['usergroupadd', json_encode(['cmid' => (int) $group->id]), 1],
+        ], [], [$course->id]);
+        $DB->set_field('notificationsagent_condition', 'cmid', $group->id, ['pluginname' => 'usergroupadd']);
+        notificationsagent::invalidate_conditions_cache();
+        $sink = $this->redirectMessages();
+        $this->night('coursestart');
+        for ($day = 0; $day <= 12; $day++) {
+            $this->cron(self::NOW + $day * DAYSECS);
+        }
+        $this->assertCount(0, $sink->get_messages());
+        groups_remove_member($group->id, $ana->id);
+        $this->cron(self::NOW + 13 * DAYSECS);
+        $this->assertEquals([$holiday], $DB->get_fieldset('notificationsagent_report', 'ruleid', ['courseid' => $course->id]));
+        $this->assertCount(1, $sink->get_messages());
+        $this->assertSame([], $this->dates($outside, $course->id));
+    }
+
+    /**
      * A restriction that was all a rule asked, and that a student no longer meets, is asked again.
      *
      * @return void

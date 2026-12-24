@@ -1,2 +1,2 @@
 # Nothing looks again on the day a hidden grade is shown.
-s~return \$meets && \$until > notificationsagent::now\(\) \? \$until : null;~return null;~;
+s~\$estimate = \$until > notificationsagent::now\(\) \? \$until : null;~\$estimate = null;~;

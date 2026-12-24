@@ -246,6 +246,36 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * When a rule was saved in a course is of that course and that rule: a backup leaves it out, and keeps the counts.
+     *
+     * @return void
+     */
+    public function test_a_backup_leaves_out_when_a_rule_was_saved(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course_with_rules();
+        $ruleid = $this->get_rule_id(self::TEACHER_RULE);
+        foreach ([rule::SAVED_USERID => 0, notificationsagent::GENERIC_USERID => 3] as $userid => $times) {
+            $DB->delete_records('notificationsagent_launched', ['ruleid' => $ruleid, 'userid' => $userid]);
+            $DB->insert_record('notificationsagent_launched', (object) [
+                'ruleid' => $ruleid, 'courseid' => $course->id, 'userid' => $userid, 'timesfired' => $times,
+                'timecreated' => 1, 'timemodified' => 2,
+            ]);
+        }
+        $this->restore_into_same_course($course, true);
+        $restored = $DB->get_records_select_menu(
+            'notificationsagent_launched',
+            'courseid = ? AND ruleid <> ?',
+            [$course->id, $ruleid],
+            '',
+            'userid, timesfired'
+        );
+        $this->assertEquals([notificationsagent::GENERIC_USERID => 3], $restored);
+    }
+
+    /**
      * Restoring a course over itself remembers that a rule already went out to the whole course, within the bounds.
      *
      * @param int $nobody The user id the count is backed up under
