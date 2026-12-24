@@ -1033,7 +1033,8 @@ class notificationsagent {
             $DB->insert_record('notificationsagent_triggers', (object) [
                 'userid' => $userid,
                 'courseid' => $courseid,
-                'startdate' => $record->startdate,
+                // What is long past is due now, and a message may say when it went out.
+                'startdate' => max((int) $record->startdate, self::now()),
                 'conditionid' => $record->conditionid,
                 'ruleid' => $ruleid,
             ]);

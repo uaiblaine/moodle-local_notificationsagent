@@ -151,6 +151,11 @@ named `<upstream release>+uai.<N>`.
 - A rule that asks only a restriction goes on once a student meets it again.
 - A trigger that comes due while its course is hidden or its rule paused goes out when that ends within a week, new content
   included.
+- New content told alone to somebody who joined late is still told to the rest of the class, and only once to them.
+- `itemgraded` tells the students of a blind-marked assignment when its identities are revealed, however long before that each
+  was graded.
+- A repetition that waits more than a week for `numberoftimes`, or for the date of an exception ("except 14 days before the
+  event"), goes on also in a course with no end date.
 - A repeating rule asks each time whether its condition still holds (last access, unanswered thread, group, completion,
   submission) and tells new content once. Leaving a group schedules the rules that name it as an exception.
 - A rule assigned to a hidden category no longer stops the event rules of other courses, and a category rule is found

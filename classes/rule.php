@@ -1420,7 +1420,41 @@ class rule {
     }
 
     /**
+     * Whether the rule has gone out, since a moment, to every student a course has now.
+     *
+     * @param int $courseid Course id
+     * @param int $since The moment
+     * @return bool False when it went out to nobody
+     */
+    public function has_told_everybody(int $courseid, int $since): bool {
+        $told = $this->get_told($courseid, $since);
+
+        return $told && !array_diff_key(notificationsagent::get_usersbycourse(context_course::instance($courseid)), $told);
+    }
+
+    /**
+     * Whom the rule has gone out to since a moment, whether alone or with the course.
+     *
+     * @param int $courseid Course id
+     * @param int $since The moment
+     * @return array Keyed by user id
+     */
+    private function get_told(int $courseid, int $since): array {
+        global $DB;
+
+        return $DB->get_records_select_menu(
+            'notificationsagent_launched',
+            'ruleid = :ruleid AND courseid = :courseid AND userid > 0 AND timesfired > 0 AND timemodified >= :since',
+            ['ruleid' => $this->get_id(), 'courseid' => $courseid, 'since' => $since],
+            '',
+            'userid, timemodified'
+        );
+    }
+
+    /**
      * The students of the course a date rule is for: all of them, or those its availability restriction lets through.
+     *
+     * Of a rule about new content, those who were not told of it yet: who joined late, or was told before an edit, was.
      *
      * @param evaluationcontext $context The context
      * @return array Users keyed by id
@@ -1436,6 +1470,15 @@ class rule {
                     $asked->set_userid($student->id);
                     return $ac->evaluate($asked);
                 });
+            }
+            foreach ($this->get_conditions() as $condition) {
+                if ($condition->tells() === notificationconditionplugin::TELLS_CONTENT) {
+                    $asked = clone $context;
+                    $asked->set_params($condition->get_parameters());
+                    $added = $condition->get_moment($asked);
+                    $told = $added ? $this->get_told((int) $context->get_courseid(), $added) : [];
+                    $students = array_diff_key($students, $told);
+                }
             }
             $context->set_audience($students);
         }

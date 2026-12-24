@@ -216,28 +216,31 @@ abstract class notificationconditionplugin extends notificationplugin {
     /**
      * When the latest event the condition recorded in the course happened.
      *
-     * It is the course's, whoever it was recorded for: a rule of the whole course, or each student of one that is not.
+     * It is the course's, whoever it was recorded for: a rule of the whole course, or each student of one that is not. Some
+     * events are one student's only.
      *
      * @param evaluationcontext $context The evaluation context
+     * @param bool $ofuser Only what was recorded for the evaluated user
      *
      * @return int 0 for none
      */
-    protected function get_recorded(evaluationcontext $context): int {
+    protected function get_recorded(evaluationcontext $context, bool $ofuser = false): int {
         global $DB;
 
         return (int) $DB->get_field(
             'notificationsagent_cache',
             'MAX(startdate)',
             ['conditionid' => $this->get_id(), 'courseid' => $context->get_courseid()]
+                + ($ofuser ? ['userid' => $context->get_userid()] : [])
         );
     }
 
     /**
-     * Whether something that happened at a moment came after the rule last went out for the evaluated user or, for the course as
-     * a whole, for anybody in it.
+     * Whether something that happened at a moment came after the rule last went out for the evaluated user.
      *
      * For a condition whose fact is an event and leaves nothing to read again: what the rule has told once is not
-     * news when it repeats.
+     * news when it repeats. For the course as a whole there has to be somebody to tell, too: an edit may have made the rule the
+     * course's after it told each student.
      *
      * @param int $happened When it happened
      * @param evaluationcontext $context The evaluation context
@@ -245,18 +248,18 @@ abstract class notificationconditionplugin extends notificationplugin {
      * @return bool
      */
     protected static function is_untold($happened, evaluationcontext $context): bool {
-        global $DB;
-
+        $rule = $context->get_rule();
+        if (!$rule) {
+            return true;
+        }
+        $courseid = (int) $context->get_courseid();
         $userid = (int) $context->get_userid();
-        $ruleid = (int) $context->get_rule()?->get_id();
+        [$times, $last] = $rule->get_history($courseid, $userid);
+        if ($times && $last >= $happened) {
+            return false;
+        }
 
-        return !$DB->record_exists_select(
-            'notificationsagent_launched',
-            'ruleid = :ruleid AND courseid = :courseid AND timesfired > 0 AND timemodified >= :happened'
-                . ($userid === notificationsagent::GENERIC_USERID ? '' : ' AND userid = :userid'),
-            ['ruleid' => $ruleid, 'courseid' => $context->get_courseid(), 'happened' => $happened]
-                + ($userid === notificationsagent::GENERIC_USERID ? [] : ['userid' => $userid])
-        );
+        return $userid !== notificationsagent::GENERIC_USERID || !$rule->has_told_everybody($courseid, (int) $happened);
     }
 
     /**

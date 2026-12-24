@@ -88,6 +88,7 @@ class notificationscondition_itemgraded_observer {
             $context->set_complementary($subplugin->get_iscomplementary());
             $context->set_courseid($courseid);
             $context->set_userid($userid);
+            $context->set_observer(true);
 
             notificationsagent::generate_cache_triggers($subplugin, $context);
         }

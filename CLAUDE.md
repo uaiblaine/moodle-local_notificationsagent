@@ -154,7 +154,12 @@ yui/src/form/                          the rule form's YUI module (upstream code
 - **A new condition says what it `tells()` and since when (`get_moment()`)**: null for what has not come about, 0 for a time nobody
   recorded. A date, content, an act of the student or a fact by others about them; one that tells nothing (days of the
   calendar, a count) only chooses when. An act is what still counts after a course's end. It needs an observer or a task to
-  wake it.
+  wake it. A moment is when it reached the student: where core keeps another (a grade marked blind), the event's own cache row
+  has it, and `estimate_next_time()` returns that moment, not now, so no later look makes it news again.
+- **Content is told student by student, also by a firing for the course**: `get_audience()` leaves out who was told since it was
+  added. "Told" for the class is its own row, or everybody's; never somebody's.
+- **`gate` asks the other elements about the days gone by** (`waited_for_its_days()`), with `set_timeaccess()`: a condition that
+  tells nothing, and an exception about a date, must answer from the context's time.
 - **The history is per person** (`notificationsagent_launched`): a firing for the whole course writes a row for the course (-1)
   and one for each student reached, so an edit that turns a course's rule into each student's, or back, needs nothing. User 0
   keeps when the rule was last saved in the course (`rule::SAVED_USERID`, no firings; not in backups). Read it through

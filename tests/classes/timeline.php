@@ -31,7 +31,7 @@ namespace local_notificationsagent\tests;
  * hour: 0 is the Monday the timeline begins, and what came before is negative.
  *
  * A timeline is plain data, so it can be printed, cut down and kept as a test:
- * - courses: start, end (null for none), cat (0, 1 below it, or 2 beside it), news (hours);
+ * - courses: start, end (null for none), cat (0, 1 below it, or 2 beside it), news (hours), exam (the hour of an event);
  * - people: by course and student, from (when they enrolled), first and last visit, grouped;
  * - law: by student, whether they meet the restriction;
  * - rules: home (a course or 'site'), cats, courses, conditions, exceptions, law, times, every (days), made, tutor;
@@ -49,12 +49,12 @@ final class timeline {
     public const LENGTH = 624;
     /** @var int Long before anything */
     private const EVER = -1000000;
-    /** @var string[] Elements about the calendar: true on some days, in every course */
-    private const CALENDAR = ['weekdays', 'weekend', 'dates'];
+    /** @var string[] Elements that only choose when, days or not */
+    private const WHEN = ['weekdays', 'weekend', 'dates', 'exam', 'count'];
     /** @var string[] Elements about something the student does, or does not do */
     private const ACTS = ['away', 'first', 'done', 'submitted'];
     /** @var string[] Elements asked of each student */
-    private const PERSONAL = ['away', 'first', 'done', 'submitted', 'grouped'];
+    private const PERSONAL = ['away', 'first', 'done', 'submitted', 'grouped', 'graded', 'count'];
 
     /** @var array The timeline */
     public array $spec;
@@ -81,11 +81,11 @@ final class timeline {
     public function __construct(array $spec) {
         $this->spec = $spec;
         foreach ($spec['courses'] as $c => $course) {
-            $this->courses[$c] = $course + ['visible' => true, 'changed' => self::EVER, 'news' => []];
+            $this->courses[$c] = $course + ['visible' => true, 'changed' => self::EVER, 'news' => [], 'exam' => null];
             foreach ($spec['people'][$c] as $s => $person) {
                 $this->people[$c][$s] = $person + [
                     'from' => null, 'active' => $person['from'] !== null, 'first' => null, 'visits' => [], 'done' => null,
-                    'submitted' => null, 'grouped' => null, 'changed' => self::EVER,
+                    'submitted' => null, 'grouped' => null, 'graded' => null, 'changed' => self::EVER,
                 ];
             }
         }
@@ -130,6 +130,7 @@ final class timeline {
         ];
         $people = [];
         foreach ($courses as $c => $course) {
+            $courses[$c]['exam'] = $int(3, 25) * self::DAY + $int(0, 23);
             $courses[$c]['news'] = $course['start'] < -200 && $chance(40) ? [$int($course['start'], -30)] : [];
             for ($s = 0; $s < 4; $s++) {
                 $from = $chance(80) ? max($course['start'] - 48, self::EVER) : null;
@@ -170,10 +171,13 @@ final class timeline {
                 [$home === 'site' ? [['news']] : [['submitted', $int(0, 6)]], false],
                 [$home === 'site' ? [['first', 2]] : [['submitted', $int(1, 3)], ['weekdays', [$int(0, 6), $int(0, 6)]]], false],
                 [$home === 'site' ? [['away', 3]] : [['grouped']], false],
+                [$home === 'site' ? [['news']] : [['graded']], false],
+                [[['away', $int(1, 5)], ['count', $int(2, 3), $int(2, 12)]], false],
+                [[$home === 'site' ? ['first', 1] : ['graded'], ['count', $int(2, 3), $int(2, 12)]], false],
             ]);
             $exceptions = !$chance(35) ? [] : [$pick(array_merge(
                 [['weekend'], ['first', $int(0, 2)], ['away', $int(2, 7)], ['dates', $int(-1, 4), $int(5, 12)]],
-                $home === 'site' ? [] : [['grouped']]
+                $home === 'site' ? [] : [['grouped'], ['exam', $int(2, 16)], ['exam', $int(2, 16)]]
             ))];
             $used = array_column($conditions, 0);
             $exceptions = array_values(array_filter($exceptions, fn($element) => !in_array($element[0], $used)));
@@ -200,7 +204,8 @@ final class timeline {
             $rulewhere = $rules[$r]['home'] === 'site' ? $pick(['site', 'site', $c]) : $rules[$r]['home'];
             $what = $pick([
                 'visit', 'visit', 'visit', 'visit', 'visit', 'save', 'save', 'save', 'assign', 'pause', 'hide',
-                'enrol', 'enrol', 'leave', 'news', 'done', 'submitted', 'submitted', 'law', 'group', 'stop', 'move', 'suspend',
+                'enrol', 'enrol', 'leave', 'news', 'news', 'graded', 'graded', 'done',
+                'submitted', 'submitted', 'law', 'group', 'stop', 'move', 'suspend',
                 'noise', 'noise', 'noise',
             ]);
             array_push($ops, ...match ($what) {
@@ -220,7 +225,14 @@ final class timeline {
                 'enrol' => [[$at, 'enrol', $c, $s]],
                 'leave' => [[$at, 'leave', $c, $s], ...($chance(60) ? [[$later, 'enrol', $c, $s]] : [])],
                 'suspend' => [[$at, 'suspend', $c, $s], [$later, 'activate', $c, $s]],
-                'news' => [[$at, 'news', $c]],
+                // Something new, more of it a little later, and somebody who joins after that.
+                'news' => [
+                    [$at, 'news', $c],
+                    ...($chance(50) ? [[min($at + $int(1, 60), self::LENGTH - 5), 'news', $c]] : []),
+                    ...($chance(50) ? [[min($at + $int(1, 90), self::LENGTH - 5), 'enrol', $c, $s]] : []),
+                ],
+                // Marked some hours before the gradebook has it.
+                'graded' => [[$at, 'graded', $c, $s, $chance(50) ? 0 : $int(24, 500)]],
                 // Somebody writes a trigger for no reason: for a student, or for the whole course.
                 'noise' => [[$at, 'noise', $r, $c, $chance(50) ? $s : null]],
                 'done' => [[$at, 'done', $c, $s]],
@@ -289,6 +301,7 @@ final class timeline {
             'visit' => $person['active'] && $course['visible'],
             'submitted' => $person['active'] && $course['visible'],
             'done' => $person['active'] && $course['visible'] && $person['done'] === null,
+            'graded' => $person['active'] && $person['graded'] === null,
             default => $person['active'],
         };
         if (!$can) {
@@ -301,13 +314,14 @@ final class timeline {
                 return true;
             case 'done':
             case 'submitted':
+            case 'graded':
                 $person[$name] = $at;
                 return true;
             case 'enrol':
                 $person = ['from' => $at, 'active' => true] + $person;
                 break;
             case 'leave':
-                $person = ['from' => null, 'active' => false, 'visits' => [], 'grouped' => null] + $person;
+                $person = ['from' => null, 'active' => false, 'visits' => [], 'grouped' => null, 'graded' => null] + $person;
                 break;
             case 'group':
                 $person['grouped'] = $person['grouped'] === null ? $at : null;
@@ -469,34 +483,46 @@ final class timeline {
     }
 
     /**
-     * Whether a day of the calendar is one of an element's.
+     * Whether an element that only chooses when is true at a moment.
      *
      * @param array $element The element
+     * @param int $c Course
+     * @param int[] $told Hours of the messages of the rule to the student
      * @param int $at Hour
      * @return bool
      */
-    private static function is_day(array $element, int $at): bool {
+    private function is_time(array $element, int $c, array $told, int $at): bool {
         $day = (int) floor($at / self::DAY);
         $weekday = (($day % 7) + 8) % 7;
+        $exam = $this->courses[$c]['exam'];
 
         return match ($element[0]) {
             'weekdays' => in_array($weekday, $element[1]),
             'weekend' => $weekday === 0 || $weekday === 6,
             'dates' => $day >= $element[1] && $day <= $element[2],
+            // Some days before an event of the course.
+            'exam' => $exam !== null && $at >= $exam - $element[1] * self::DAY && $at <= $exam,
+            // Fewer than some times, and the last one at least some days ago.
+            'count' => !$told || (count($told) < $element[1] && $at >= max($told) + $element[2] * self::DAY),
         };
     }
 
     /**
-     * Whether the calendar lets a rule go out at a moment.
+     * Whether what only chooses when lets a rule go out to a student at a moment.
      *
-     * @param array $rule The rule
+     * @param int $r Rule
+     * @param int $c Course
+     * @param int $s Student
      * @param int $at Hour
      * @return bool
      */
-    private static function is_open(array $rule, int $at): bool {
+    private function is_open(int $r, int $c, int $s, int $at): bool {
         foreach (['conditions' => true, 'exceptions' => false] as $list => $wanted) {
-            foreach ($rule[$list] as $element) {
-                if (in_array($element[0], self::CALENDAR) && self::is_day($element, $at) !== $wanted) {
+            foreach ($this->rules[$r][$list] as $element) {
+                if (
+                    in_array($element[0], self::WHEN)
+                    && $this->is_time($element, $c, $this->sent[$r][$c][$s] ?? [], $at) !== $wanted
+                ) {
                     return false;
                 }
             }
@@ -548,12 +574,12 @@ final class timeline {
             return null;
         }
         foreach ($rule['exceptions'] as $element) {
-            if (!in_array($element[0], self::CALENDAR) && $this->since($element, $c, $s, $at)) {
+            if (!in_array($element[0], self::WHEN) && $this->since($element, $c, $s, $at)) {
                 return null;
             }
         }
         foreach ($rule['conditions'] as $element) {
-            if (in_array($element[0], self::CALENDAR)) {
+            if (in_array($element[0], self::WHEN)) {
                 continue;
             }
             if (!$since = $this->since($element, $c, $s, $at)) {
@@ -569,7 +595,7 @@ final class timeline {
             if ($element[0] !== 'start') {
                 $due['earliest'] = min($due['earliest'] ?? PHP_INT_MAX, $since[1]);
             }
-            if (in_array($element[0], ['news', 'grouped'])) {
+            if (in_array($element[0], ['news', 'grouped', 'graded'])) {
                 $due['other'] = max($due['other'] ?? self::EVER, $since[1]);
             }
         }
@@ -615,7 +641,7 @@ final class timeline {
             return 'R1 who';
         }
         $due = $this->due($r, $c, $s, $at);
-        if (!$due || !self::is_open($rule, $at)) {
+        if (!$due || !$this->is_open($r, $c, $s, $at)) {
             return 'R1 not due or not for them';
         }
 
@@ -648,9 +674,9 @@ final class timeline {
         $recent = fn(?int $hour): bool => $hour !== null && $at - $hour <= self::WEEK;
         $underway = $this->is_under_way($c, $s, $at);
         // Until a week ago no day was one of the rule's: it was not late, it had to wait.
-        $waited = function (?int $from) use ($rule, $at): bool {
+        $waited = function (?int $from) use ($r, $c, $s, $at): bool {
             for ($hour = $from ?? $at; $hour < $at - self::WEEK; $hour += self::DAY - ((($hour % 24) + 24) % 24)) {
-                if (self::is_open($rule, $hour)) {
+                if ($this->is_open($r, $c, $s, $hour)) {
                     return false;
                 }
             }
@@ -718,19 +744,25 @@ final class timeline {
         $steadyall = max($steady, $changed);
         $in = fn(int $from, int $hours): bool => $at - $from >= $hours && $at - $from < $hours + 6;
         // The first moment the calendar lets it out, and that it still was due then.
-        $out = function (int $from) use ($rule, $r, $c, $s): ?int {
+        $out = function (int $from) use ($r, $c, $s): ?int {
             for ($hour = $from; $hour < $from + 40 * self::DAY; $hour += self::DAY - ((($hour % 24) + 24) % 24)) {
-                if (self::is_open($rule, $hour)) {
+                if ($this->is_open($r, $c, $s, $hour)) {
                     return $this->due($r, $c, $s, $hour) ? $hour : null;
                 }
             }
             return null;
         };
-        $calendar = (bool) array_intersect(self::CALENDAR, array_column([...$rule['conditions'], ...$rule['exceptions']], 0));
+        $calendar = (bool) array_intersect(self::WHEN, array_column([...$rule['conditions'], ...$rule['exceptions']], 0));
 
         if ($told) {
-            $course = array_merge([], ...array_values($this->sent[$r][$c]));
-            if ($steadyall >= max($told) || max($course) !== max($told) || $person['from'] > min($course)) {
+            $first = min(array_merge([], ...array_values($this->sent[$r][$c])));
+            // Who came after it first went out is told apart from the class, which goes on without them.
+            $class = array_filter(
+                $this->sent[$r][$c],
+                fn(int $of): bool => $of === $s || (!self::is_personal($rule) && $this->people[$c][$of]['from'] <= $first),
+                ARRAY_FILTER_USE_KEY
+            );
+            if ($steadyall >= max($told) || max(array_merge([], ...$class)) !== max($told) || $person['from'] > $first) {
                 return null;
             }
             if (!self::is_personal($rule) && $changed > ($due['at'] ?? self::EVER)) {
@@ -749,7 +781,7 @@ final class timeline {
             $next = $out($person['from']);
 
             return $steady < $person['from'] && $changed <= $person['from'] && $next !== null && $in($next, $calendar ? 26 : 3)
-                && (!$calendar || self::is_open($rule, $next + 23)) ? 'R6 joined late' : null;
+                && (!$calendar || $this->is_open($r, $c, $s, $next + 23)) ? 'R6 joined late' : null;
         }
         if ($course && !self::is_personal($rule) && $person['from'] < min($course)) {
             // It had left them out: when it next goes out for the course they are told with it.
@@ -760,13 +792,14 @@ final class timeline {
             $from = $out(max($steadyall, $this->courses[$c]['start']));
             $undated = $this->courses[$c]['end'] === null && $at >= $this->courses[$c]['start'] + self::LASTS;
 
-            return !$undated && $from !== null && $in($from, 26) && self::is_open($rule, $from + 25) ? 'R6 restriction' : null;
+            return !$undated && $from !== null && $in($from, 26) && $this->is_open($r, $c, $s, $from + 25)
+                ? 'R6 restriction' : null;
         }
         $next = $out($due['at']);
         $ready = $about ? $due['earliest'] - 1 : $due['at'] - 26;
 
         return $next !== null && $steadyall <= $ready && $in($next, 26) && $next - $due['at'] <= self::WEEK - 26
-            && ($calendar ? self::is_open($rule, $next + 23) : true) ? 'R6 due' : null;
+            && ($calendar ? $this->is_open($r, $c, $s, $next + 23) : true) ? 'R6 due' : null;
     }
 
     // What the version before the upgrade had done.
@@ -834,7 +867,7 @@ final class timeline {
         $made = $rule['made'];
         $due = $made;
         foreach ($rule['conditions'] as $element) {
-            if (in_array($element[0], self::CALENDAR)) {
+            if (in_array($element[0], self::WHEN)) {
                 continue;
             }
             if ($element[0] === 'news') {
@@ -855,21 +888,23 @@ final class timeline {
         }
         $due = max($due, $this->people[$c][$s]['from']);
         $hours = [];
-        for ($i = 0; $i < 400 && !self::is_open($rule, $due); $i++) {
+        for ($i = 0; $i < 400 && !$this->is_open($r, $c, $s, $due); $i++) {
             $due += self::DAY;
         }
         while ($due <= $until && count($hours) < $rule['times'] && $i < 400) {
             foreach ($rule['exceptions'] as $element) {
-                if (!in_array($element[0], self::CALENDAR) && $this->since($element, $c, $s, $due)) {
+                if (!in_array($element[0], self::WHEN) && $this->since($element, $c, $s, $due)) {
                     return [$hours, $due];
                 }
             }
             $hours[] = $due;
+            // What the rule asks of its own messages is read from here.
+            $this->sent[$r][$c][$s] = $hours;
             $due += $rule['every'] * self::DAY;
             if ($news !== null) {
                 break;
             }
-            for (; $i < 400 && !self::is_open($rule, $due); $i++) {
+            for (; $i < 400 && !$this->is_open($r, $c, $s, $due); $i++) {
                 $due += self::DAY;
             }
         }

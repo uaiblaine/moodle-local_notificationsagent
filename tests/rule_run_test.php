@@ -565,6 +565,117 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * Somebody who joins late and is told alone of what is new takes it away from nobody else, and is told of it once.
+     *
+     * @return void
+     */
+    public function test_a_late_student_takes_no_news_from_the_others(): void {
+        $this->make_rule([['activitynewcontent', '{"modname":"page"}']], [['messageagent', self::MESSAGE]], 5, 3);
+        $page = function (int $time): void {
+            $this->clock->set_to($time);
+            $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
+        };
+        $page(self::START);
+        $this->hours(self::START, 2);
+        $this->assertSame(['Hello Ana', 'Hello Bia'], $this->texts());
+
+        $page(self::START + DAYSECS);
+        $this->clock->set_to(self::START + DAYSECS + HOURSECS);
+        $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['firstname' => 'Caio']);
+        $this->hours(self::START + DAYSECS + HOURSECS, 2);
+        $this->assertSame(['Hello Ana', 'Hello Bia', 'Hello Caio'], $this->texts());
+
+        // The cron comes back when the late student's own interval is over too.
+        $this->hours(self::START + 5 * DAYSECS, 3);
+        $this->assertSame(['Hello Ana', 'Hello Bia', 'Hello Caio', 'Hello Ana', 'Hello Bia'], $this->texts());
+
+        $page(self::START + 9 * DAYSECS);
+        $this->hours(self::START + 9 * DAYSECS, 3);
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Hello Bia', 'Hello Caio'], array_slice($this->texts(), 5));
+    }
+
+    /**
+     * The grades of a blind-marked assignment reach the students when its identities are revealed, whenever each was given.
+     *
+     * @return void
+     */
+    public function test_grades_given_weeks_before_they_are_revealed_are_told(): void {
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
+        // Core stamps the grades with the machine's time.
+        $now = time();
+        $this->clock->set_to($now - 12 * DAYSECS);
+        $course = $this->getDataGenerator()->create_course(['startdate' => $now - 30 * DAYSECS, 'enddate' => $now + 90 * DAYSECS]);
+        $module = $this->getDataGenerator()->create_module('assign', ['course' => $course->id, 'blindmarking' => 1]);
+        $assign = new \assign(\context_module::instance($module->cmid), false, false);
+        $item = \grade_item::fetch(['itemmodule' => 'assign', 'iteminstance' => $module->id, 'courseid' => $course->id]);
+        $this->make_rule([[
+            'itemgraded',
+            json_encode(['cmid' => (int) $module->cmid, 'gradeitemid' => (int) $item->id, 'op' => '>=', 'grade' => 50]),
+            0,
+            (int) $module->cmid,
+        ]], [['messageagent', self::MESSAGE]], 1, 1, $course);
+        foreach (['Early' => [11, 80], 'Late' => [1, 80], 'Low' => [1, 20]] as $name => [$days, $mark]) {
+            $student = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => $name]);
+            $grade = $assign->get_user_grade($student->id, true);
+            $DB->update_record('assign_grades', (object) [
+                'id' => $grade->id, 'grade' => $mark, 'timemodified' => $now - $days * DAYSECS,
+            ]);
+        }
+        $this->hours($now - HOURSECS, 1);
+        $this->assertSame([], $this->texts(), 'nobody has a grade yet');
+
+        $this->clock->set_to($now);
+        $this->assertNotFalse($assign->reveal_identities());
+        $marked = $DB->get_field_sql('SELECT MIN(timemodified) FROM {grade_grades} WHERE itemid = ?', [$item->id]);
+        $this->assertEquals($now - 11 * DAYSECS, $marked, 'the gradebook keeps when it was given');
+        $this->hours($now, 2);
+        $this->assertEqualsCanonicalizing(['Hello Early', 'Hello Late'], $this->texts());
+    }
+
+    /**
+     * What a repetition may have to wait for longer than a week, in a course with no end date.
+     *
+     * @return array Each: the element beside "opened the course", and the days of the messages
+     */
+    public static function long_waits(): array {
+        return [
+            'a number of times' => [['numberoftimes', '{"time":' . 14 * DAYSECS . ',"times":3}'], [0, 14]],
+            'a date it leaves out the days before' => [
+                ['calendareventto', '{"time":' . 14 * DAYSECS . ',"cmid":0}', 1],
+                [0, 1, 16],
+            ],
+        ];
+    }
+
+    /**
+     * A repetition that waited for its own number of times, or for a date an exception is about, was not late.
+     *
+     * @param array $element The element
+     * @param int[] $days The days of the messages
+     * @return void
+     */
+    #[DataProvider('long_waits')]
+    public function test_a_repetition_waits_as_long_as_the_rule_says(array $element, array $days): void {
+        $course = $this->getDataGenerator()->create_course(['startdate' => self::START, 'enddate' => 0]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Dora']);
+        $event = $this->getDataGenerator()->create_event([
+            'eventtype' => 'course', 'courseid' => $course->id, 'timestart' => self::START + 16 * DAYSECS,
+        ]);
+        $element[1] = str_replace('"cmid":0', '"cmid":' . $event->id, $element[1]);
+        $this->make_rule([['sessionstart', '{"time":0}'], $element], [['messageagent', self::MESSAGE]], 3, 1, $course);
+        $this->view_course($student, self::START, $course);
+        $sent = [];
+        for ($hour = 0; $hour <= 20 * 24; $hour += 6) {
+            $before = count($this->texts());
+            $this->hours(self::START + $hour * HOURSECS, 1);
+            $sent = array_merge($sent, array_fill(0, count($this->texts()) - $before, intdiv($hour, 24)));
+        }
+        $this->assertSame($days, $sent);
+    }
+
+    /**
      * A second condition that is false when the repeat is due delays the repeat and does not end it.
      *
      * @return void
