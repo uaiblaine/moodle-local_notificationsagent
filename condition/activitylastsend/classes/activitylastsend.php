@@ -127,6 +127,21 @@ class activitylastsend extends notificationconditionplugin {
     }
 
     /**
+     * When the student's latest file had been there as long as the condition says.
+     *
+     * @param evaluationcontext $context
+     *
+     * @return int|null
+     */
+    public function get_news_moment(evaluationcontext $context): ?int {
+        $params = json_decode($context->get_params());
+        $time = $params->{self::UI_TIME};
+        $file = self::get_cmidfiles($params->{self::UI_ACTIVITY}, $context->get_userid(), $time, $context->get_timeaccess());
+
+        return $file ? (int) $file->timemodified + (int) $time : null;
+    }
+
+    /**
      * Get the UI elements for the subplugin.
      *
      * @param \MoodleQuickForm $mform The mform object.

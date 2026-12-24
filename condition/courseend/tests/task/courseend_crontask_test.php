@@ -88,6 +88,8 @@ final class courseend_crontask_test extends \advanced_testcase {
     public function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
+        // The task schedules nobody in a course that has ended.
+        $this->mock_clock_with_frozen(self::COURSE_DATESTART);
         $rule = new rule();
         self::$rule = $rule;
         self::$user = self::getDataGenerator()->create_user();

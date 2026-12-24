@@ -791,7 +791,7 @@ class notificationsagent {
 
         if (
             !self::owes_late_run($ruleid, $courseid, $userid, (int) $subplugin->rule->timesfired)
-            || self::is_ruleoff($ruleid, $userid, $courseid, true)
+            || self::is_ruleoff($ruleid, $userid, $courseid, fn(): int => self::now())
             || !rule::create_instance($ruleid)->has_action_for($userid)
         ) {
             return false;
@@ -829,6 +829,40 @@ class notificationsagent {
             ]],
             [$userid, $courseid, $ruleid]
         );
+
+        return true;
+    }
+
+    /**
+     * Record for a student who joins a course the latest event a condition recorded there, for the course or for a classmate.
+     *
+     * For a condition whose rows are the one record of an event ({@see notificationconditionplugin::is_known_by_event_only()}):
+     * joining is no such event, so there is nothing to tell a newcomer that the others were not told of.
+     *
+     * @param notificationconditionplugin $subplugin The condition
+     * @param int $courseid Course id
+     * @param int $userid The student
+     * @return bool Whether there was an event to record
+     */
+    public static function copy_recorded_event(notificationconditionplugin $subplugin, int $courseid, int $userid): bool {
+        global $DB;
+
+        $conditionid = (int) $subplugin->get_id();
+        $recorded = (int) $DB->get_field(
+            'notificationsagent_cache',
+            'MAX(startdate)',
+            ['conditionid' => $conditionid, 'courseid' => $courseid]
+        );
+        if (!$recorded) {
+            return false;
+        }
+        self::set_timer_cache(...self::replace_rows($conditionid, $courseid, [$userid], [$userid => [
+            'userid' => $userid,
+            'courseid' => $courseid,
+            'startdate' => $recorded,
+            'pluginname' => $subplugin->get_subtype(),
+            'conditionid' => $conditionid,
+        ]]));
 
         return true;
     }
@@ -880,7 +914,23 @@ class notificationsagent {
     }
 
     /**
+     * Whether a course is over: its end date has passed or, with none, it began longer ago than a course of the site lasts.
+     *
+     * @param int $courseid Course id
+     * @return bool
+     */
+    public static function is_course_over(int $courseid): bool {
+        $dates = helper::get_course_dates($courseid);
+        $lasts = (int) get_config('moodlecourse', 'courseduration') ?: YEARSECS;
+
+        return ((int) $dates->enddate ?: (int) $dates->startdate + $lasts) <= self::now();
+    }
+
+    /**
      * Whether a catch-up leaves an element of a rule alone in a course: it is not the element's to wake, or comes too late.
+     *
+     * Nothing is scheduled by itself in a course whose end date has passed, whatever the rule asks. Without an end date only
+     * the rule can tell, by the age of its dates.
      *
      * The tasks and the rebuilds nobody asked for in the rule's editor schedule what is still to come and what passed
      * in the last week; a course that began a year ago is not told so because its category got a rule today. A moment
@@ -896,6 +946,9 @@ class notificationsagent {
      * week, an exception or a restriction bring nobody: a category may hold years of courses, and each student is woken by
      * what they do. Only a date of the course itself, which tells that the course is under way, schedules its class.
      *
+     * A rule with neither, of days of the week or of a restriction alone, has the course to go by: outside the course it was
+     * written in it needs an end date still to come, or a start since the upgrade and no longer ago than a course lasts.
+     *
      * @param notificationconditionplugin $subplugin The condition or exception to schedule
      * @param evaluationcontext $context Its evaluation context, with the course set
      * @return bool
@@ -903,6 +956,11 @@ class notificationsagent {
     private static function is_missed_moment(notificationconditionplugin $subplugin, evaluationcontext $context): bool {
         if (!$context->is_catchup()) {
             return false;
+        }
+        $courseid = (int) $context->get_courseid();
+        $dates = helper::get_course_dates($courseid);
+        if ($dates->enddate && self::is_course_over($courseid)) {
+            return true;
         }
         $rule = $context->get_rule() ?? rule::create_instance((int) $subplugin->rule->id);
         if (!$rule) {
@@ -917,6 +975,7 @@ class notificationsagent {
 
         $abouteach = $rule->is_about_each_student();
         $leave = $abouteach;
+        $upgraded = (int) get_config('local_notificationsagent', 'catchupsince');
         foreach ($rule->get_conditions() as $condition) {
             if ($abouteach && $condition->is_same_in_every_course()) {
                 continue;
@@ -928,17 +987,17 @@ class notificationsagent {
             if ($moment === null) {
                 continue;
             }
-            $since = (int) get_config('local_notificationsagent', 'catchupsince');
-            if (!$condition->has_deadline()) {
-                $since = max($since, self::now() - WEEKSECS);
-            }
+            $since = $condition->has_deadline() ? $upgraded : max($upgraded, self::now() - WEEKSECS);
             if ($moment >= $since) {
                 return false;
             }
             $leave = true;
         }
+        if ($leave || $dates->enddate || (int) $rule->get_default_context() === $courseid) {
+            return $leave;
+        }
 
-        return $leave;
+        return $dates->startdate < $upgraded || self::is_course_over($courseid);
     }
 
     /**
@@ -946,7 +1005,7 @@ class notificationsagent {
      *
      * While the rule waits out its interval for a user, only the cache is written: what happens meanwhile is read
      * when the interval ends. A catch-up and a rebuild leave alone a condition whose rows are the one record of an event.
-     * An event of a student brings back a rule that had stopped for them.
+     * What a student did brings back a rule that had stopped for them ({@see self::is_ruleoff()}).
      *
      * @param object $subplugin
      * @param evaluationcontext $context
@@ -1040,16 +1099,30 @@ class notificationsagent {
             }
         }
 
-        $theirs = $contextuser > 0 && !$context->is_catchup() && $insertdata;
+        $theirs = $contextuser > 0 && !$context->is_catchup();
+        $news = function (int $userid) use ($subplugin, $context, $insertdata, $theirs): int {
+            if (!isset($insertdata[$userid])) {
+                return 0;
+            }
+            if ($theirs) {
+                return self::now();
+            }
+            if ($subplugin->get_iscomplementary()) {
+                return 0;
+            }
+            $asked = clone $context;
+            $asked->set_userid($userid);
+            return (int) $subplugin->get_news_moment($asked);
+        };
         $transaction = $DB->start_delegated_transaction();
         foreach (array_chunk($written, self::CHUNK) as $chunk) {
             self::set_timer_cache(...self::replace_rows($subplugin->get_id(), $courseid, $chunk, $insertdata));
-            $free = array_diff($chunk, self::get_users_ruleoff($ruleid, $courseid, $chunk, $theirs));
+            $free = array_diff($chunk, self::get_users_ruleoff($ruleid, $courseid, $chunk, $news));
             if ($free) {
                 self::set_time_trigger(...self::replace_rows($subplugin->get_id(), $courseid, $free, $insertdata));
             }
         }
-        self::consolidate_rule_triggers($ruleid, $courseid, $written, $theirs);
+        self::consolidate_rule_triggers($ruleid, $courseid, $written, $news);
 
         $transaction->allow_commit();
     }
@@ -1085,15 +1158,20 @@ class notificationsagent {
      * @param int $ruleid Rule identifier
      * @param int $courseid Course identifier
      * @param int[]|null $userids The users whose rows changed; null for everybody
-     * @param bool $theirs Whether an event of the user's own brings them ({@see self::is_ruleoff()})
+     * @param \Closure|null $news When what brings a user happened ({@see self::is_ruleoff()})
      * @return void
      */
-    public static function consolidate_rule_triggers($ruleid, $courseid, ?array $userids = null, bool $theirs = false) {
+    public static function consolidate_rule_triggers(
+        $ruleid,
+        $courseid,
+        ?array $userids = null,
+        ?\Closure $news = null
+    ) {
         global $DB;
 
         if ($userids !== null && count($userids) > self::CHUNK) {
             foreach (array_chunk($userids, self::CHUNK) as $chunk) {
-                self::consolidate_rule_triggers($ruleid, $courseid, $chunk, $theirs);
+                self::consolidate_rule_triggers($ruleid, $courseid, $chunk, $news);
             }
             return;
         }
@@ -1136,7 +1214,7 @@ class notificationsagent {
             ) {
                 continue;
             }
-            if (self::is_ruleoff($ruleid, $userid, $courseid, $theirs)) {
+            if (self::is_ruleoff($ruleid, $userid, $courseid, $news)) {
                 continue;
             }
 
@@ -1240,18 +1318,18 @@ class notificationsagent {
     /**
      *  Is the rule off?
      *
-     * A mark with no date is that of a rule that had stopped before an upgrade. It keeps every catch-up away and ends
-     * with something the user does, which is news to the rule.
+     * A mark with no date is that of a rule that had stopped before an upgrade. It ends with news of the user's from after
+     * it and after the upgrade: an event of theirs, or what a task found, where the condition knows when that happened.
      *
      * @param int $ruleid Rule id
      * @param int $userid User id
      * @param int $courseid Course id
-     * @param bool $theirs Whether an event of the user's own asks
+     * @param \Closure|null $news Given a user id, when the news that brings the user happened; 0 for none
      *
      * @return bool
      */
-    public static function is_ruleoff($ruleid, $userid, $courseid, bool $theirs = false) {
-        return self::get_users_ruleoff($ruleid, $courseid, [$userid], $theirs) !== [];
+    public static function is_ruleoff($ruleid, $userid, $courseid, ?\Closure $news = null) {
+        return self::get_users_ruleoff($ruleid, $courseid, [$userid], $news) !== [];
     }
 
     /**
@@ -1260,21 +1338,31 @@ class notificationsagent {
      * @param int $ruleid Rule id
      * @param int $courseid Course id
      * @param int[] $userids User ids, at most {@see self::CHUNK}
-     * @param bool $theirs Whether an event of the user's own asks
+     * @param \Closure|null $news Given a user id, when the news that brings the user happened; 0 for none
      * @return int[]
      */
-    private static function get_users_ruleoff($ruleid, $courseid, array $userids, bool $theirs): array {
+    private static function get_users_ruleoff($ruleid, $courseid, array $userids, ?\Closure $news): array {
         global $DB;
 
         [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'user');
 
-        return $DB->get_fieldset_select(
+        $marks = $DB->get_records_select(
             'notificationsagent_triggers',
-            'DISTINCT userid',
-            "ruleid = :ruleid AND courseid = :courseid AND ruleoff IS NOT NULL AND userid {$usersql}"
-                . ($theirs ? ' AND startdate IS NOT NULL' : ''),
-            ['ruleid' => $ruleid, 'courseid' => $courseid] + $params
+            "ruleid = :ruleid AND courseid = :courseid AND ruleoff IS NOT NULL AND userid {$usersql}",
+            ['ruleid' => $ruleid, 'courseid' => $courseid] + $params,
+            '',
+            'id, userid, startdate, ruleoff'
         );
+        $upgraded = (int) get_config('local_notificationsagent', 'catchupsince');
+        $off = [];
+        foreach ($marks as $mark) {
+            $happened = $mark->startdate === null && $news ? $news((int) $mark->userid) : 0;
+            if ($happened <= $mark->ruleoff || $happened < $upgraded) {
+                $off[$mark->userid] = (int) $mark->userid;
+            }
+        }
+
+        return $off;
     }
 
     /**

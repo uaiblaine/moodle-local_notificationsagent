@@ -231,6 +231,20 @@ abstract class notificationconditionplugin extends notificationplugin {
     }
 
     /**
+     * When what a task found for the evaluated student became news, for a condition that can tell.
+     *
+     * It brings back a rule that had stopped for the student ({@see notificationsagent::is_ruleoff()}). An exception, which
+     * holds a rule back, is not asked.
+     *
+     * @param evaluationcontext $context The evaluation context
+     *
+     * @return int|null
+     */
+    public function get_news_moment(evaluationcontext $context): ?int {
+        return null;
+    }
+
+    /**
      * When the latest event the condition recorded for the evaluated user happened.
      *
      * An edit may make a rule of the whole course one about each student, or the reverse: what it holds was recorded

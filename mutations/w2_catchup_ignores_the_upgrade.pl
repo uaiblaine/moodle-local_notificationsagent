@@ -1,2 +1,2 @@
 # A catch-up announces dates from before the upgrade.
-s~\$since = \(int\) get_config\('local_notificationsagent', 'catchupsince'\);~\$since = 0;~;
+s~\$since = \$condition->has_deadline\(\) \? \$upgraded : max\(\$upgraded, ~\$since = \$condition->has_deadline() ? 0 : max(0, ~;

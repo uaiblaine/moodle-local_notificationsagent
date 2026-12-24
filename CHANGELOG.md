@@ -86,7 +86,9 @@ named `<upstream release>+uai.<N>`.
   `coursestart`) are looked at every night instead of on day 30 of each month.
 - **Upgrade.** No rule sends old messages. Triggers the scheduled task had already passed by are deleted, a repetition that
   had stopped stays stopped until the rule is saved in its course or the student does something it is about, and the nightly
-  tasks announce no date from before the upgrade.
+  tasks announce no date from before the upgrade. A new thread without reply or a new submission counts as something the
+  student does; a rule about an activity that becomes available has to be saved. A site rule that asks only a restriction, or
+  days of the week, starts by itself in the courses with an end date still to come and in those that begin after the upgrade.
   The firings a course-wide rule had counted for the person it writes to, or student by student because of its availability
   restriction, are counted for the course. Content added or changed before the upgrade that a rule of dates had told nobody
   of, for its restriction or for an exception about each student, is forgotten, unless none of the rule's days had come
@@ -101,6 +103,12 @@ named `<upstream release>+uai.<N>`.
 - A rule that an assignment, a resume or a nightly task would schedule is judged by all its dates: when the latest one is long
   past, neither an exception, one about each student included, nor a condition about days of the week sends it to courses
   that began long ago.
+- Nothing is scheduled by itself in a course whose end date has passed: not by a nightly task, an assignment, a resume or
+  showing the course. What students do there and a save of the rule in the course still work.
+- A rule with neither a date nor a condition about each student ("department is Law", "on Mondays") that a
+  category or an assignment brings to a course needs the course to be under way: an end date still to come or, with no end
+  date, a start since the upgrade and no longer ago than the site's course duration. The nightly task for restrictions wrote
+  to every class of the category, those of past years included.
 - A rule of dates whose availability restriction nobody meets on the day asks again every day, and goes out once somebody
   does.
 
@@ -133,7 +141,11 @@ named `<upstream release>+uai.<N>`.
 - A rule that had stopped for a student before the upgrade starts again with what that student does next.
 - A rule edited in its course keeps the new content it was holding, as a site rule does.
 - Adding an exception about each student to a repeating rule, or taking it out, keeps its count and its interval; the whole
-  class was written to again at once. Taking it out in the rule's course no longer leaves the rule with nothing scheduled.
+  class was written to again at once. Taking it out no longer leaves the rule with nothing scheduled, in its own course nor in
+  the others of a site rule, where the fourth and later messages never went out.
+- A student who enrols is told of new or changed content only when there is some. A rule with an exception about each student
+  told every newcomer that a page had been added when none had.
+- A rule that asks only a restriction goes on once a student meets it again.
 - A trigger that comes due while its course is hidden or its rule paused goes out when that ends, new content included.
 - A repeating rule asks each time whether its condition still holds (last access, unanswered thread, group, completion,
   submission) and tells new content once. Leaving a group schedules the rules that name it as an exception.

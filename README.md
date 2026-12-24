@@ -61,6 +61,14 @@ or until a privacy request erases them.
   Exceptions, days of the week and "on dates" days that have begun are not dates of their own: "two days after the course
   start, except at the weekend" is not sent to a course of last year. Neither is "two days after the course start, except
   who is in group A".
+- Nothing is scheduled by itself in a course whose end date has passed. What a student does there, and saving the rule in the
+  course, still work. Correct a wrong end date, then save the rule.
+- A rule with neither a date nor a condition about each student, such as "department is Law" or "on Mondays", has no age of
+  its own. Assigned to a category or to a course, it is scheduled where the course is under way: its end date is
+  still to come or, with no end date, it began after the plugin was upgraded and no longer ago than the site's default course
+  duration (_Course default settings_). Give a course that stays open for years an end date far ahead, or write the rule in
+  the course itself, where only a past end date stops it. An "on dates" rule whose days are still to come reaches every
+  course it is assigned to that has not ended.
 - A rule with a condition about what each student does, or does not do, is started by that student. Beside such a condition,
   days of the week, dates of the calendar and exceptions start nobody: "has not entered for 7 days, on Mondays", assigned to
   a category, reaches a student of last year's course only after they open it again. A course saved or assigned by itself has
@@ -69,10 +77,14 @@ or until a privacy request erases them.
   an exception or the restriction changed, what the rule was waiting for there, a date or a student, is asked again within
   the hour; an interval between two messages goes on to its end. A rule that has ended or stopped somewhere does not start
   again for the class; it does for a student after their next event. A student the edited rule newly covers is reached after
-  their next event or the nightly look at the dates.
+  their next event or the nightly look at the dates. When an edit takes out what made a rule of dates one evaluated student by
+  student, such as an exception, whoever waited waits with the class from then on, and the next message reaches everybody.
 - An edit keeps the count and the interval of a rule, also when an exception about each student is added or removed: nobody
   is written to more often than the rule fires. New content the rule was holding for its day is kept while the condition about
   it does not change.
+- A student who enrols is told of new or changed content when the class has been told of some, not because they enrolled.
+- A rule that an old version had stopped for a student starts again with their next event, an unanswered thread or a submission
+  from after the upgrade. A rule about an activity that becomes available starts again when it is saved.
 - When nobody meets the availability restriction on the day a rule is due, the rule asks again every day and goes out once
   somebody does. A repeating rule goes on from there.
 - A message to a chosen person who is not a student of the course, such as a tutor, is sent for each student a rule is
