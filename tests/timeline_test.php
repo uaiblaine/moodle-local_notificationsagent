@@ -243,6 +243,13 @@ final class timeline_test extends \advanced_testcase {
                 ], [[7, 'create', 0]]),
                 [[24, 48, 360]],
             ],
+            'an upgraded repetition its days held for long goes on when its course begins' => [
+                self::spec([[360, null]], [[-48, null]], [
+                    'conditions' => [['weekdays', [0, 2]]], 'exceptions' => [['dates', 0, 8]], 'times' => 2, 'every' => 2,
+                    'made' => -2328,
+                ], [], true),
+                [[-24, 360]],
+            ],
             'who joins late is told of a rule for some days of the week' => [
                 self::spec([[-645, null]], [[-693, -76]], ['conditions' => [['weekdays', [1, 4]]]], [
                     [4, 'create', 0], [200, 'enrol', 0, 1],

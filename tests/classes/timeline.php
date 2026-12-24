@@ -771,7 +771,9 @@ final class timeline {
             }
             $next = $out(max(max($told) + $rule['every'] * self::DAY, $due['at'] ?? self::EVER));
 
-            return $next !== null && $in($next, $calendar ? 26 : 3) ? 'R6 repetition' : null;
+            // Held for long, it is for a course under way, and goes on when the course begins.
+            return $next !== null && $next >= $this->courses[$c]['start'] && $in($next, $calendar ? 26 : 3)
+                ? 'R6 repetition' : null;
         }
 
         $about = $due['earliest'] !== null;
