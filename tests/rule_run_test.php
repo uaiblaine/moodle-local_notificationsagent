@@ -841,6 +841,135 @@ final class rule_run_test extends \advanced_testcase {
     }
 
     /**
+     * After a reset with new dates the first visits of the last term are forgotten, the log's included; without, they stay.
+     *
+     * @return void
+     */
+    public function test_a_reset_forgets_the_first_visits(): void {
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
+        $first = $this->make_rule([['sessionstart', '{"time":' . 3 * DAYSECS . '}']], [['messageagent', self::MESSAGE]]);
+        $this->make_rule([[
+            'activitystudentend',
+            json_encode(['time' => 3 * DAYSECS, 'cmid' => (int) $page->cmid]),
+            0,
+            $page->cmid,
+        ]], [['messageagent', '{"title":"T","message":{"text":"Read"}}']]);
+        $read = function (int $time) use ($page): void {
+            $this->clock->set_to($time);
+            $this->setUser($this->ana);
+            $this->trigger_at(\mod_page\event\course_module_viewed::create([
+                'context' => \context_module::instance($page->cmid),
+                'objectid' => $page->id,
+            ]), $time);
+            $this->setAdminUser();
+        };
+        $this->view_course($this->ana, self::START);
+        $read(self::START);
+        $this->hours(self::START + 3 * DAYSECS, 2);
+        $this->assertEqualsCanonicalizing(['Hello Ana', 'Read'], $this->texts());
+
+        $term = self::START + 60 * DAYSECS;
+        $this->clock->set_to($term);
+        reset_course_userdata((object) [
+            'id' => $this->course->id, 'courseid' => $this->course->id,
+            'reset_start_date_old' => self::START, 'reset_end_date_old' => self::START + 90 * DAYSECS,
+            'reset_start_date' => $term,
+        ]);
+        $this->runAdhocTasks();
+        $this->night($term);
+        $this->hours($term, 2);
+        $this->assertCount(2, $this->texts(), 'nobody has been there this term');
+        $this->assertSame(0, $this->triggers($first, (int) $this->ana->id));
+
+        // Control: she comes for the first time.
+        $this->view_course($this->ana, $term + DAYSECS);
+        $read($term + DAYSECS);
+        $this->hours($term + 4 * DAYSECS, 2);
+        $this->assertCount(4, $this->texts());
+    }
+
+    /**
+     * Exceptions about when a student was in the course, and visits that keep them false.
+     *
+     * @return array
+     */
+    public static function exceptions_about_visits(): array {
+        return ['last visit' => ['sessionend'], 'first visit' => ['sessionstart']];
+    }
+
+    /**
+     * An exception about a visit leaves the rule to its own date for who is not excepted, and holds it back for who is.
+     *
+     * @param string $exception Condition name
+     * @return void
+     */
+    #[DataProvider('exceptions_about_visits')]
+    public function test_an_exception_does_not_wait_for_itself(string $exception): void {
+        $this->make_rule(
+            [['coursestart', '{"time":' . 2 * DAYSECS . '}'], [$exception, '{"time":' . 7 * DAYSECS . '}', 1]],
+            [['messageagent', self::MESSAGE]]
+        );
+        // Ana comes every day from the first one on; Bia was last there a fortnight before.
+        $this->view_course($this->bia, self::START - 14 * DAYSECS);
+        $sent = [];
+        for ($day = 0; $day < 12; $day++) {
+            $this->view_course($this->ana, self::START + $day * DAYSECS);
+            $this->night(self::START + $day * DAYSECS + HOURSECS);
+            $before = count($this->texts());
+            $this->hours(self::START + $day * DAYSECS + 2 * HOURSECS, 3);
+            foreach (array_slice($this->texts(), $before) as $text) {
+                $sent[] = "{$day} {$text}";
+            }
+        }
+        $this->assertSame(['2 Hello Ana'], $sent);
+    }
+
+    /** @var int The rule {@see self::pause_rule()} pauses */
+    private static int $pauses = 0;
+
+    /**
+     * Somebody pauses a rule while the trigger task is at another one.
+     *
+     * @return void
+     */
+    public static function pause_rule(): void {
+        global $DB;
+
+        $DB->set_field('notificationsagent_rule', 'status', rule::PAUSE_RULE, ['id' => self::$pauses]);
+    }
+
+    /**
+     * A rule paused after the trigger task read what was due is not sent, and waits.
+     *
+     * @return void
+     */
+    public function test_a_rule_paused_while_the_task_runs_is_not_sent(): void {
+        global $DB;
+
+        $forum = $this->getDataGenerator()->create_module('forum', ['course' => $this->course->id]);
+        $start = [['coursestart', '{"time":0}']];
+        $this->make_rule($start, [
+            ['forummessage', json_encode(['title' => 'T', 'message' => ['text' => 'Post'], 'cmid' => $forum->cmid])],
+        ]);
+        self::$pauses = $this->make_rule($start, [['messageagent', self::MESSAGE]]);
+        foreach ($DB->get_records('notificationsagent_condition') as $condition) {
+            $this->put_trigger($condition->ruleid, $condition->id, notificationsagent::GENERIC_USERID, self::START);
+        }
+        \core\event\manager::phpunit_replace_observers([[
+            'eventname' => '\mod_forum\event\assessable_uploaded',
+            'callback' => self::class . '::pause_rule',
+        ]]);
+        $this->hours(self::START, 1);
+        $this->assertSame(1, $DB->count_records('forum_discussions'), 'the first rule ran');
+        $this->assertSame([], $this->texts());
+        $this->assertSame(1, $this->triggers(self::$pauses, notificationsagent::GENERIC_USERID));
+
+        $DB->set_field('notificationsagent_rule', 'status', rule::RESUME_RULE, ['id' => self::$pauses]);
+        $this->hours(self::START + HOURSECS, 1);
+        $this->assertCount(2, $this->texts());
+    }
+
+    /**
      * A course view costs the same whatever the number of students the rule has already seen.
      *
      * @return void

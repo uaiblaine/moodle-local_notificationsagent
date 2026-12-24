@@ -1,2 +1,0 @@
-# The upgrade takes whatever the old tasks had scheduled for a rule that waits.
-s~('conditionid = \? AND courseid = \? AND startdate <= \?)',~$1 AND NOT EXISTS (SELECT 1 FROM {notificationsagent_triggers} t JOIN {notificationsagent_condition} n ON n.ruleid = t.ruleid WHERE n.id = {notificationsagent_cache}.conditionid AND t.startdate IS NOT NULL AND t.courseid = {notificationsagent_cache}.courseid AND t.userid = {notificationsagent_cache}.userid)',~;

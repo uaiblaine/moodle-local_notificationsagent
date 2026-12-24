@@ -82,31 +82,42 @@ final class timeline_test extends \advanced_testcase {
     }
 
     /**
+     * The seeds to draw, a few at a time: a long transaction makes the database slow.
+     *
+     * @return array Each: the first seed and how many
+     */
+    public static function seeds(): array {
+        $many = (int) (getenv('NOTIFICATIONSAGENT_TIMELINES') ?: 24);
+        $first = (int) (getenv('NOTIFICATIONSAGENT_SEED') ?: 1);
+        $batches = [];
+        for ($seed = $first; $seed < $first + $many; $seed += 12) {
+            $batches["from {$seed}"] = [$seed, min(12, $first + $many - $seed)];
+        }
+
+        return $batches;
+    }
+
+    /**
      * No promise is broken in timelines drawn at random.
      *
+     * @param int $first The first seed
+     * @param int $many How many
      * @return void
      */
-    public function test_the_promises_hold(): void {
-        $many = (int) (getenv('NOTIFICATIONSAGENT_TIMELINES') ?: 12);
-        $first = (int) (getenv('NOTIFICATIONSAGENT_SEED') ?: 1);
-        $cut = getenv('NOTIFICATIONSAGENT_SHRINK');
-        $cut = $cut === false ? 1 : (int) $cut;
+    #[DataProvider('seeds')]
+    public function test_the_promises_hold(int $first, int $many): void {
         $found = [];
         for ($seed = $first; $seed < $first + $many; $seed++) {
             $spec = timeline::draw($seed);
             foreach (array_keys($this->live($spec)) as $broken) {
                 $kind = preg_replace('/ of .*/', '', $broken);
-                $found[$kind] ??= 0;
-                $found[$kind]++;
-                if ($found[$kind] <= $cut) {
-                    fwrite(STDERR, "\n{$broken}\n" . json_encode($this->shrink($spec, $kind)) . "\n");
-                } else {
-                    fwrite(STDERR, "\n{$broken} (seed {$seed})");
-                }
+                $found[$kind][] = "{$broken} (seed {$seed})"
+                    . (isset($found[$kind]) ? '' : ': ' . json_encode($this->shrink($spec, $kind)));
             }
         }
         if (getenv('NOTIFICATIONSAGENT_TIMELINES')) {
-            fwrite(STDERR, "\n{$many} timelines from {$first}, {$this->messages} messages, broken: " . json_encode($found) . "\n");
+            $counts = json_encode(array_map('count', $found));
+            fwrite(STDERR, "\n{$many} timelines from {$first}, {$this->messages} messages, broken: {$counts}\n");
         }
         $this->assertGreaterThan(0, $this->messages);
         $this->assertSame([], $found);
@@ -369,6 +380,7 @@ final class timeline_test extends \advanced_testcase {
                 $this->ids['course'][$c] = $id;
                 $this->ids['group'][$c] = $generator->create_group(['courseid' => $id])->id;
                 $this->ids['page'][$c] = $generator->create_module('page', ['course' => $id], ['completion' => 1])->cmid;
+                $this->ids['assign'][$c] = $generator->create_module('assign', ['course' => $id])->cmid;
                 foreach ($spec['people'][$c] as $s => $person) {
                     if ($person['from'] === null) {
                         continue;
@@ -486,6 +498,14 @@ final class timeline_test extends \advanced_testcase {
                     ]);
                 });
                 break;
+            case 'submitted':
+                get_file_storage()->create_file_from_string([
+                    'contextid' => \context_module::instance($this->ids['assign'][$first])->id,
+                    'component' => 'assignsubmission_file', 'filearea' => 'submission_files', 'filepath' => '/',
+                    'filename' => 'work.txt', 'itemid' => $op[0] * 10 + $op[3], 'userid' => $userid,
+                    'timecreated' => $this->clock->time(), 'timemodified' => $this->clock->time(),
+                ], 'Work');
+                break;
             case 'group':
                 $this->do(function () use ($userid, $first, $op): void {
                     global $DB;
@@ -595,7 +615,7 @@ final class timeline_test extends \advanced_testcase {
 
         $names = [
             'start' => 'coursestart', 'away' => 'sessionend', 'first' => 'sessionstart', 'news' => 'activitynewcontent',
-            'done' => 'activitycompleted', 'grouped' => 'usergroupadd', 'weekdays' => 'weekdays', 'weekend' => 'weekend',
+            'done' => 'activitycompleted', 'submitted' => 'activitylastsend', 'grouped' => 'usergroupadd', 'weekdays' => 'weekdays', 'weekend' => 'weekend',
             'dates' => 'ondates',
         ];
         $rule = $this->timeline->rules[$r];
@@ -628,6 +648,9 @@ final class timeline_test extends \advanced_testcase {
                     'news' => ['modname' => 'page'],
                     'done' => ['cmid' => $this->ids['page'][$rule['home']]],
                     'grouped' => ['cmid' => $this->ids['group'][$rule['home']]],
+                    'submitted' => [
+                        'cmid' => $this->ids['assign'][$rule['home']], 'days' => $element[1], 'hours' => 0, 'minutes' => 0,
+                    ],
                     'weekend' => [],
                     default => ['days' => $element[1], 'hours' => 0, 'minutes' => 0],
                 };

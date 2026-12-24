@@ -1,2 +1,2 @@
-# The copy of a required rule is required, and out of its writer's hands.
-s~\$this->ruleaction == self::RULE_CLONE \? self::NONFORCED_RULE : \$rule->forced~\$rule->forced~;
+# The copy of an offered or required rule is offered or required, and out of its writer's hands.
+s~if \(\$this->ruleaction != self::RULE_CLONE\) \{~if (true) {~;

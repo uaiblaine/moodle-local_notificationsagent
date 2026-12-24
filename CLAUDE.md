@@ -102,7 +102,8 @@ report.php, exportrule.php,            report, JSON export and import (importrul
 importrule.php, adminmanageplugins.php  door; classes/form/import_form.php the modal one)
 classes/rule.php                       the rule: load, permission, save_form_*, delete, share
 classes/notificationsagent.php         static helpers: triggers, cache, rule lists per course/user
-classes/engine/                        evaluates a rule for a course and user, runs its actions
+classes/engine/                        evaluates a rule for a course and user, runs its actions; gate.php says whether
+                                       it comes too late
 classes/notificationplugin.php         base of every subplugin (+ condition/action/ac bases)
 classes/external/                      the 9 web services (db/services.php)
 classes/task/                          hourly trigger cron, adhoc trigger rebuild, adhoc scheduling of rules that
@@ -138,58 +139,55 @@ yui/src/form/                          the rule form's YUI module (upstream code
   is assigned to (`rule::may_manage_elsewhere()`), because a save rewrites it everywhere and changes its owner.
 - **The report row's user is who the rule was evaluated for; the recipient is in its JSON** (`local\recipient`). Every reader
   of the row (report, export) asks `recipient::sql_is_another()`; a new action that names a person stores it under `UI_USER`.
-- **A trigger is a wake-up call, never a verdict.** `notificationsagent_cache` and `notificationsagent_triggers` say when to
-  look; `evaluate()` of each condition reads the live fact, since a cached answer outlived it (a student who came back was
-  told every day they had been away). Nor is one still to come proof that something waits: the nightly tasks date it again
-  for the next of the rule's days, so the upgrade asks the rule's own dates (`db/upgradelib.php`). Only
-  `activitynewcontent` and `activitymodified` decide from their cache row, the one record of the event, and only while it
-  is newer than the last firing (`is_untold()`).
-- **The trigger's user is the subject of the whole run**: evaluated, counted and re-scheduled under that id
-  (`GENERIC_USERID` for a rule of dates). Whom an action writes to is decided per action in the engine's `recipients()` and
-  never moves the count.
+- **Seven promises, in this order; the earlier one wins** (README, "When a rule goes out"; a reader of a change judges by them):
+  1. *Who*: active students of a course the rule runs in at that moment, admitted by its restriction and exceptions, and the
+     people an action names, told about such a student. 2. *Over*: nothing in a course past its end date, except by what the
+  student does there or a save in that course. 3. *Old*: nothing that fell due over a week ago, except by a save in that
+  course. 4. *Often*: never more than its number of times nor within its interval. 5. *Quiet*: what is done elsewhere, the
+  nights and an upgrade never write to whom the rule had finished with, nor to the class of a course not under way. 6. *Kept*:
+  what waits and is still right goes out; who joins late is told once. 7. *Upgraded*: what reached people goes on. In doubt
+  between silence and a message to people it may not be for: silence, and the README says that a save in the course sends it.
+- **`engine\gate` is the one place that asks 2, 3 and 5**, just before the engine evaluates, from facts: course dates, when each
+  condition became true (`get_moment()`), what was sent (`rule::get_history()`), the last save there (`get_time_saved()`). A
+  trigger is a wake-up call, never a verdict: whoever writes one may be wrong. Never add an age, a mark or a "catch-up" case to
+  a writer. `generate_cache_triggers()` asks the gate for a whole class only to write no trigger it would drop.
+- **A new condition says what it `tells()` and since when (`get_moment()`)**: null for what has not come about, 0 for a time nobody
+  recorded. A date, content, an act of the student or a fact by others about them; one that tells nothing (days of the
+  calendar, a count) only chooses when. An act is what still counts after a course's end. It needs an observer or a task to
+  wake it.
+- **The history is per person** (`notificationsagent_launched`): a firing for the whole course writes a row for the course (-1)
+  and one for each student reached, so an edit that turns a course's rule into each student's, or back, needs nothing. User 0
+  keeps when the rule was last saved in the course (`rule::SAVED_USERID`, no firings; not in backups). Read it through
+  `get_history()`; what another count would say (the report) is only for `record_save()` and the upgrade.
+- **More times, set elsewhere, are not for whom the rule had finished with**: `rule::update()` lifts their count with it, and a
+  save in their course counts again from the report.
+- **A student's own trigger of a course-wide rule** is a latecomer's (`rule::owes()`, told once), that of somebody it had begun for
+  before an edit, or else the course's: the engine then runs it for everybody.
 - **Every trigger the cron reads leaves the due set** (deleted or dated later): the queue has no lower bound, so a row left due
   would be read every hour ahead of the others. A hidden course and a paused rule are left out by the query and stay due.
 - **Whether a rule is for a course is asked when it is due, not when a trigger is written.** `rule::runs_in_course()` (a rule,
   not a template; assigned to the course or a category of its path) is the one answer, asked by the engine before anything
-  else, so no door that assigns, moves or forgets has to clean up. The pause and the course's visibility are not part of it:
-  the query leaves those triggers waiting.
+  else, so no door that assigns, moves or forgets has to clean up.
+- **Newcomers are one observer's** (`local_notificationsagent_observer::role_assigned`), whatever the rule asks and also while it
+  is paused or the course hidden. An upstream sync that brings back a `role_assigned` in a condition is dropped.
 - **`rebuildstate` may vanish at any moment.** Only a higher token cancels a rebuild; a missing one never does.
 - **`cmid` is a group or a calendar event in three conditions.** Ask `get_activity_cmid()`, or
   `names_activity_of_another_course()`, never the parameter.
 - **A group is also deleted by a course deletion and by a restore over the course**, and the rules go after it: its
   observers use `broken_rule::pause_and_notify_later()`.
-- **A save schedules nobody new outside its own course; it wakes what waits** (`rule::wake_triggers()`: due now, for the
-  engine to ask), and only when an element changed (`has_changed()`): thousands due at once hold the queue. A trigger is one
-  user's, and tells nothing about the course or the class: read as "the rule is under way here", one visit wrote to a class of
-  last year. A row with `ruleoff` (interval, end, stop) is left.
-- **A cache row belongs to the parameters it was worked out from**: an edit that changes them drops it
-  (`insert_update_delete()`), one that does not keeps the news a rule holds, in its own course too: no save or rebuild deletes
-  or estimates the rows of a condition that `is_known_by_event_only()`.
-- **An edit may turn a rule of the course into one about each student, or back.** The count, the interval and the news were
-  recorded under the other user: ask `rule::count_firings()`, `rule::get_last_fired()` and `get_recorded()`, never the
-  `launched` or cache row of the evaluated user. A save deletes elements first, so the dates that stay are scheduled.
-- **What a student does wakes a rule about them; nothing else does** (`rule::is_about_each_student()`, the one answer for
-  `schedule_rules_task` and `is_missed_moment()`). A category holds years of courses, so in a catch-up a day of the week, a date
-  of the calendar (`is_same_in_every_course()`), an exception or a restriction schedules no class there; only a course's own date
-  does. A new condition about each student needs an observer or a task of its own, or `is_woken_by_nothing()`.
-- **A `ruleoff` with no date is a stop from before the upgrade.** News of that student ends it, from after the stop and the
-  upgrade: an event, or what a task found where the condition can date it (`get_news_moment()`). `activityavailable` cannot.
-- **A catch-up schedules nobody in a course that is over** (`is_missed_moment()`, first line: a past end date). A rule with no
-  date and no condition about each student has only the course to go by (`is_course_over()`, and a start since the upgrade when
-  there is no end date), except in the course it was written in. Every task that schedules, `ac_crontask` too, is a catch-up.
-- **An edit that makes a rule the whole course's gives the course one trigger for those of its students**
-  (`hand_triggers_to_courses()`): the engine takes a student's trigger of such a rule for a latecomer's. Not from a rule about
-  each student, nor in a course that is over: there one student would bring the class.
-- **Joining a course is no news of its content**: a newcomer gets the record of the class (`copy_recorded_event()`), or none.
-- **A catch-up is not a save.** Tasks and rebuilds nobody asked for in the editor (`set_catchup(true)`) announce no date older
-  than a week or than the upgrade (`catchupsince`); a new door that schedules rules goes through `schedule_rules_task`. The age
-  is the whole rule's (`is_missed_moment()`), whichever condition or exception is scheduled: any of them brings the rule to be
-  evaluated. An exception or a restriction about each student is judged by the dates too; a condition about each student is asked
-  no age. So an element that keeps a rule from firing must name its next date, be woken by an observer, or be asked again a day later
-  (`rule::reschedule()`, `is_seen_by_task_only()`): a task will not bring an old date back. A condition only an event can date (`is_known_by_event_only()`) is left as it is.
+- **A save wakes what waits elsewhere, and schedules only its own course** (`rule::wake_triggers()`), and only when an element
+  changed (`has_changed()`): thousands due at once hold the queue. A row with `ruleoff` waits out an interval and is left.
+- **A cache row belongs to the parameters it was worked out from**: an edit that changes them drops it. The rows of a condition
+  that tells of content are the one record of the event: no save or rebuild deletes or estimates them.
+- **An exception names no date for the moment it becomes true**: triggers are due at the latest of a rule's dates, so the rule
+  would wait for the one moment it is held back.
 
 ## Testing notes
 
+- `tests/timeline_test.php` lives timelines drawn at random through the plugin's doors, and `tests/classes/timeline.php` judges
+  every message by the seven promises alone, never by the code. After a change to scheduling, sending, saving or the upgrade
+  run thousands: `NOTIFICATIONSAGENT_TIMELINES=2000 NOTIFICATIONSAGENT_SEED=5000`, in the environment of PHPUnit. A broken one is
+  printed cut down to what matters: make it a case of `found()`. Change the judge only when the README changes.
 - Whole rules over several cron runs are in `tests/rule_run_test.php`, the doors that schedule a rule and the upgrade in
   `tests/rule_schedule_test.php`. Core stamps events and checks enrolment dates with the machine's time, not the clock's.
 - Tests freeze time through core's clock (`notificationsagent::now()`, `get_clock()`), so use
